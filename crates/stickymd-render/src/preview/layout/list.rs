@@ -56,7 +56,7 @@ pub(super) fn attach_marker(
     kind: &RenderBlockKind,
 ) {
     let line_top = |content: &super::LayoutChunk| match &content.content {
-        LayoutContent::Text(_) => Some(content.y),
+        LayoutContent::Text(text) => Some(content.y + text.line_box_top()),
         _ => None,
     };
     if let Some(offset) = block

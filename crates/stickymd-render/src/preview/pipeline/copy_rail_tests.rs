@@ -39,7 +39,8 @@ fn frame(text: &str, width: u32, scale: f32) -> (PreviewPipeline, PreviewFrame) 
         &mut pipeline,
         text,
         Generation::initial(),
-        (width, 4000),
+        // Tall enough for every block of the corpus at the narrowest width and largest scale.
+        (width, 20_000),
         scale,
         0.0,
     );

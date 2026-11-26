@@ -2,7 +2,7 @@
 //!
 //! plan_ref: docs/plan/06_markdown_math_rendering.md#native-preview-layout
 
-use cosmic_text::{Color, FontSystem, LayoutRun, LegacyRenderer, Renderer, SwashCache};
+use cosmic_text::{Color, FontSystem, LegacyRenderer, Renderer, SwashCache};
 
 use super::TextLayout;
 
@@ -64,24 +64,15 @@ impl TextLayout {
             callback,
         };
         for row in &self.shaped.rows[first..last] {
-            let line = &self.shaped.buffer.lines[row.logical_line];
-            let layout =
-                &line.layout_opt().expect("TextLayout contains shaped rows")[row.layout_row];
-            let run = LayoutRun {
-                line_i: row.logical_line,
-                text: line.text(),
-                rtl: line
-                    .shape_opt()
-                    .expect("TextLayout contains shaped lines")
-                    .rtl,
-                glyphs: &layout.glyphs,
-                decorations: &layout.decorations,
-                line_y: row.baseline,
-                line_top: row.top,
-                line_height: row.height,
-                line_w: layout.w,
-            };
+            let run = self
+                .shaped
+                .run(row)
+                .expect("TextLayout rows name laid-out lines");
             for glyph in run.glyphs {
+                // An object's stand-in only holds its place; the object paints itself.
+                if self.is_object_glyph(glyph) {
+                    continue;
+                }
                 // Most glyphs are inside the clip and need no extra lookup. For
                 // long unwrapped lines use conservative font ink bounds; color,
                 // bitmap and variable fonts fall back to actual raster placement.
@@ -210,7 +201,7 @@ mod tests {
                     } else {
                         std::sync::Arc::get_mut(&mut layout.shaped)
                             .unwrap()
-                            .buffer
+                            .buffer_mut()
                             .draw(&mut fonts, &mut cache, color, &mut callback);
                     }
                     pixels
@@ -264,7 +255,7 @@ mod tests {
             } else {
                 std::sync::Arc::get_mut(&mut layout.shaped)
                     .unwrap()
-                    .buffer
+                    .buffer_mut()
                     .draw(&mut fonts, &mut cache, color, &mut callback);
             }
             pixels
@@ -343,7 +334,7 @@ mod tests {
                     } else {
                         std::sync::Arc::get_mut(&mut layout.shaped)
                             .unwrap()
-                            .buffer
+                            .buffer_mut()
                             .draw(fonts, cache, color, &mut callback);
                     }
                     pixels
