@@ -133,8 +133,15 @@ impl<H: Host> DesktopShell<H> {
         let x = (position.x as f32 - pane.x as f32).clamp(0.0, pane.width as f32);
         let y =
             (position.y as f32 - pane.y as f32).clamp(0.0, pane.height as f32) + frame.scroll_y();
-        self.preview_selection.active = frame.hit_test(x, y);
-        self.request_preview_paint();
+        // Where the frame shows nothing selectable (a screen of thematic breaks), the end stays
+        // put rather than jumping to the document start (plan 09 #drag-selection-autoscroll).
+        let Some(active) = frame.try_hit_test(x, y) else {
+            return;
+        };
+        if active != self.preview_selection.active {
+            self.preview_selection.active = active;
+            self.request_preview_paint();
+        }
     }
 
     /// Clears the Preview selection (plan 09 Esc row 5).

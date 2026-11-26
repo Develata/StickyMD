@@ -13,6 +13,8 @@ use super::projection::{
 };
 
 #[cfg(test)]
+mod hit_visible_tests;
+#[cfg(test)]
 mod preedit_tests;
 
 pub(super) struct PreeditViewport {
@@ -91,6 +93,20 @@ impl SourceProjection {
             .hit(local_x, local_y)
             .map_or(self.canonical.len(), |cursor| self.global_byte(cursor));
         self.nearest_grapheme_boundary(byte)
+    }
+
+    /// `hit_test` for a point that may lie below the visible rows, as a pointer dragged past the
+    /// pane does (plan 09 #drag-selection-autoscroll). Below its last run cosmic-text answers the
+    /// end of that run's whole logical line, which for a wrapped paragraph can be screens further
+    /// down; when the last visible row does not end its line, `y_px` is held half a pixel inside
+    /// that row. A row that ends its line keeps the plain answer, its own end. O(visible rows).
+    pub fn hit_test_visible(&self, x_px: f32, y_px: f32) -> usize {
+        let wrapped_bottom = self.buffer.layout_runs().last().and_then(|run| {
+            let row_end = run.glyphs.iter().map(|glyph| glyph.end).max().unwrap_or(0);
+            (row_end < run.text.len()).then_some(run.line_top + run.line_height)
+        });
+        let y_px = wrapped_bottom.map_or(y_px, |bottom| y_px.min(self.padding() + bottom - 0.5));
+        self.hit_test(x_px, y_px)
     }
 
     pub fn caret_rect(&self, byte: usize) -> Option<EditorRect> {

@@ -8,8 +8,10 @@
 use std::time::{Duration, Instant};
 
 use stickymd_app::config::ViewMode;
+use stickymd_app::flow::window::state::WindowEffect;
 use stickymd_app::instruction::PreviewIntent;
-use stickymd_render::preview::{PreviewPipeline, PreviewTheme};
+use stickymd_app::ports::{PreviewCompletion, PreviewViewport};
+use stickymd_render::preview::PreviewPipeline;
 use stickymd_render::source::SourceProjection;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, MouseButton};
@@ -17,6 +19,7 @@ use winit::event::{ElementState, MouseButton};
 use crate::geometry::PaneRect;
 use crate::scroll::{ScrollPane, autoscroll_pixels, overshoot};
 use crate::shell::headless_tests::{HeadlessApp, TestClock, clocked_fixture_with};
+use crate::testing::HostCall;
 
 const VIEW: PhysicalSize<u32> = PhysicalSize::new(800, 300);
 const PANES: [ScrollPane; 2] = [ScrollPane::Source, ScrollPane::Preview];
@@ -28,7 +31,12 @@ fn long_note() -> String {
 /// A Split view over a long note at DPI 1, with sync off, a Source projection and a current
 /// Preview frame, on a clock at 0.
 fn split() -> (HeadlessApp, TestClock) {
-    let (mut app, clock) = clocked_fixture_with(&long_note());
+    split_over(&long_note())
+}
+
+/// `split` over `text`.
+fn split_over(text: &str) -> (HeadlessApp, TestClock) {
+    let (mut app, clock) = clocked_fixture_with(text);
     app.app
         .config
         .update(|config| {
@@ -51,23 +59,42 @@ fn split() -> (HeadlessApp, TestClock) {
     (app, clock)
 }
 
-/// The Preview frame for the current offset arrives and is shown, as a worker receipt would be.
+/// The worker's receipt for the current Preview viewport arrives through the real completion
+/// entry and is shown.
 fn show_frame(app: &mut HeadlessApp) {
-    let pane = app.view_geometry().unwrap().preview.unwrap();
+    let viewport = app.preview_viewport().unwrap();
+    deliver(app, viewport);
+    assert!(app.preview_request_shown());
+    assert!(app.preview_hit_geometry_is_current());
+}
+
+/// The worker's receipt for `viewport` arrives through the real completion entry.
+fn deliver(app: &mut HeadlessApp, viewport: PreviewViewport) {
     let frame = PreviewPipeline::new()
         .build(
             &app.app.coordinator.snapshot(),
-            pane.width,
-            pane.height,
-            1.0,
-            app.preview_scroll_y,
-            app.preview_selection,
-            PreviewTheme::Light,
+            viewport.width_px,
+            viewport.height_px,
+            viewport.scale,
+            viewport.scroll_y,
+            viewport.selection,
+            viewport.theme,
         )
         .unwrap();
-    app.preview_frame = Some(frame);
-    app.preview_frame_viewport = app.preview_viewport();
-    assert!(app.preview_hit_geometry_is_current());
+    let generation = app.app.coordinator.view().generation;
+    app.handle_preview_completion(PreviewCompletion {
+        generation,
+        viewport,
+        result: Ok(frame),
+    });
+}
+
+/// A pointer move; a Preview drag then receives the frame for the selection it changed.
+fn move_to(app: &mut HeadlessApp, position: PhysicalPosition<f64>) {
+    app.handle_cursor_moved(position);
+    if app.preview_dragging {
+        show_frame(app);
+    }
 }
 
 fn rect(app: &HeadlessApp, pane: ScrollPane) -> PaneRect {
@@ -143,7 +170,7 @@ fn a_drag_past_the_bottom_follows_the_pointer_and_scrolls_on_ticks() {
         assert!(dragging(&app, pane), "{pane:?}");
         let (anchor, pressed) = selection(&app, pane);
         let below = at(rect, 40.0, f64::from(VIEW.height) + 60.0);
-        app.handle_cursor_moved(below);
+        move_to(&mut app, below);
         let (kept, edge) = selection(&app, pane);
         assert_eq!(kept, anchor, "{pane:?}: the anchor stays");
         assert!(
@@ -208,7 +235,7 @@ fn a_drag_past_the_top_scrolls_up_and_extends_upward() {
         let (anchor, pressed) = selection(&app, pane);
         // Into the toolbar, still inside the window.
         let above = at(rect, 40.0, f64::from(rect.y) - 30.0);
-        app.handle_cursor_moved(above);
+        move_to(&mut app, above);
         let (_, edge) = selection(&app, pane);
         assert!(
             edge < pressed,
@@ -241,7 +268,10 @@ fn a_drag_inside_the_pane_does_not_scroll() {
         let rect = rect(&app, pane);
         press(&mut app, at(rect, 20.0, f64::from(rect.y) + 10.0));
         let (_, pressed) = selection(&app, pane);
-        app.handle_cursor_moved(at(rect, 40.0, f64::from(rect.y + rect.height) - 0.5));
+        move_to(
+            &mut app,
+            at(rect, 40.0, f64::from(rect.y + rect.height) - 0.5),
+        );
         let (_, active) = selection(&app, pane);
         assert!(active > pressed, "{pane:?}: the drag inside still selects");
         assert_eq!(app.drag_autoscroll_wake_ms(), None, "{pane:?}");
@@ -262,18 +292,18 @@ fn returning_inside_stops_the_ticks() {
         let (mut app, clock) = split();
         let rect = rect(&app, pane);
         press(&mut app, at(rect, 20.0, f64::from(rect.y) + 10.0));
-        app.handle_cursor_moved(at(rect, 40.0, f64::from(VIEW.height) + 20.0));
+        move_to(&mut app, at(rect, 40.0, f64::from(VIEW.height) + 20.0));
         pass(&mut app, &clock, pane, 16);
         let scrolled = offset(&mut app, pane);
         assert!(scrolled > 0.0, "{pane:?}");
-        app.handle_cursor_moved(at(rect, 40.0, f64::from(rect.y) + 30.0));
+        move_to(&mut app, at(rect, 40.0, f64::from(rect.y) + 30.0));
         assert_eq!(app.drag_autoscroll_wake_ms(), None, "{pane:?}");
         // Source may reveal the caret's row on the move itself; a later pass scrolls nothing.
         let inside = offset(&mut app, pane);
         pass(&mut app, &clock, pane, 200);
         assert_eq!(offset(&mut app, pane), inside, "{pane:?}");
         clock.set(300);
-        app.handle_cursor_moved(at(rect, 40.0, f64::from(VIEW.height) + 20.0));
+        move_to(&mut app, at(rect, 40.0, f64::from(VIEW.height) + 20.0));
         assert_eq!(app.drag_autoscroll_wake_ms(), Some(316), "{pane:?}");
     }
 }
@@ -292,13 +322,15 @@ fn the_drag_and_its_ticks_end_on_release_blur_view_switch_resize_and_disabled_in
             "input-disabled",
             "release-while-disabled",
             "move-while-disabled",
+            "input-effect",
+            "minimize",
         ] {
             let (mut app, clock) = split();
             let canonical = app.app.coordinator.snapshot();
             let rect = rect(&app, pane);
             press(&mut app, at(rect, 20.0, f64::from(rect.y) + 10.0));
             let below = at(rect, 40.0, f64::from(VIEW.height) + 60.0);
-            app.handle_cursor_moved(below);
+            move_to(&mut app, below);
             pass(&mut app, &clock, pane, 16);
             assert!(offset(&mut app, pane) > 0.0, "{pane:?} {end}");
             match end {
@@ -321,9 +353,15 @@ fn the_drag_and_its_ticks_end_on_release_blur_view_switch_resize_and_disabled_in
                     app.shell_input_enabled = false;
                     app.handle_mouse_button(ElementState::Released, MouseButton::Left);
                 }
+                // Input goes away and comes back with no pointer event between (a failed hide).
+                "input-effect" => {
+                    app.apply_window_effect(WindowEffect::SetEditorInputEnabled(false));
+                    app.apply_window_effect(WindowEffect::SetEditorInputEnabled(true));
+                }
+                "minimize" => app.resize(PhysicalSize::new(0, 0)),
                 "move-while-disabled" => {
                     app.shell_input_enabled = false;
-                    app.handle_cursor_moved(at(rect, 40.0, f64::from(rect.y) + 30.0));
+                    move_to(&mut app, at(rect, 40.0, f64::from(rect.y) + 30.0));
                 }
                 _ => unreachable!(),
             }
@@ -338,7 +376,7 @@ fn the_drag_and_its_ticks_end_on_release_blur_view_switch_resize_and_disabled_in
             );
             clock.set(500);
             app.advance_and_next_wake(Instant::now());
-            app.handle_cursor_moved(at(rect, 60.0, f64::from(VIEW.height) + 90.0));
+            move_to(&mut app, at(rect, 60.0, f64::from(VIEW.height) + 90.0));
             clock.set(600);
             app.advance_and_next_wake(Instant::now());
             assert_eq!(
@@ -356,5 +394,192 @@ fn the_drag_and_its_ticks_end_on_release_blur_view_switch_resize_and_disabled_in
             );
             assert_eq!(app.app.coordinator.snapshot(), canonical, "{pane:?} {end}");
         }
+    }
+}
+
+/// One paragraph wrapped over many screens in Source: a pointer below the window selects to the
+/// last visible row, not to the paragraph's end, and the move scrolls nothing (Codex review 1).
+#[test]
+fn below_a_wrapped_paragraph_the_source_end_stays_on_screen() {
+    let text = "word ".repeat(3000);
+    let (mut app, clock) = split_over(&text);
+    let pane = ScrollPane::Source;
+    let rect = rect(&app, pane);
+    let before = offset(&mut app, pane);
+    press(&mut app, at(rect, 20.0, f64::from(rect.y) + 10.0));
+    move_to(&mut app, at(rect, 40.0, f64::from(VIEW.height) + 60.0));
+    let (_, edge) = selection(&app, pane);
+    assert!(
+        edge > 0 && edge < text.len() / 20,
+        "the end jumped to {edge}"
+    );
+    let moved = offset(&mut app, pane);
+    assert!(
+        moved - before < 0.005,
+        "the move scrolled from {before} to {moved}"
+    );
+    for tick in 1..=6 {
+        pass(&mut app, &clock, pane, tick * 16);
+    }
+    let (_, active) = selection(&app, pane);
+    assert!(
+        active > edge && active < text.len() / 10,
+        "{edge} -> {active}"
+    );
+}
+
+/// A Preview frame slower than the ticks: a tick whose last scroll is not shown yet waits instead
+/// of asking for a newer offset, a stale receipt does not release it, and the shown receipt does,
+/// with the time waited scrolled at once up to the cap (Codex review 2).
+#[test]
+fn preview_ticks_wait_for_the_frame_of_their_last_scroll() {
+    let (mut app, clock) = split();
+    let pane = ScrollPane::Preview;
+    let rect = rect(&app, pane);
+    press(&mut app, at(rect, 20.0, f64::from(rect.y) + 10.0));
+    let below = at(rect, 40.0, f64::from(VIEW.height) + 60.0);
+    move_to(&mut app, below);
+    let step = f64::from(autoscroll_pixels(overshoot(rect, below.y), 1.0, 16));
+    let stale = app.preview_viewport().unwrap();
+    clock.set(16);
+    app.advance_and_next_wake(Instant::now());
+    let first = offset(&mut app, pane);
+    assert!((first - step).abs() < 0.01);
+    for now in [32, 48] {
+        clock.set(now);
+        app.advance_and_next_wake(Instant::now());
+        assert_eq!(offset(&mut app, pane), first, "{now}: outran the frame");
+        assert_eq!(app.drag_autoscroll_wake_ms(), Some(now + 16), "{now}");
+    }
+    deliver(&mut app, stale);
+    clock.set(64);
+    app.advance_and_next_wake(Instant::now());
+    assert_eq!(
+        offset(&mut app, pane),
+        first,
+        "a stale receipt released the tick"
+    );
+    show_frame(&mut app);
+    let (_, shown) = selection(&app, pane);
+    clock.set(80);
+    app.advance_and_next_wake(Instant::now());
+    let caught_up = f64::from(autoscroll_pixels(overshoot(rect, below.y), 1.0, 64));
+    assert!(
+        (offset(&mut app, pane) - first - caught_up).abs() < 0.01,
+        "the wait was not scrolled"
+    );
+    assert!(selection(&app, pane).1 >= shown);
+}
+
+/// A Preview drag across a screen of thematic breaks never moves its end before the anchor: a
+/// frame with nothing selectable keeps the end where it was (Codex review 3).
+#[test]
+fn a_preview_drag_across_only_rules_keeps_its_end() {
+    let text = format!(
+        "first paragraph\n\n{}{}",
+        "---\n\n".repeat(80),
+        "later paragraph\n\n".repeat(60)
+    );
+    let (mut app, clock) = split_over(&text);
+    let pane = ScrollPane::Preview;
+    let rect = rect(&app, pane);
+    press(&mut app, at(rect, 30.0, f64::from(rect.y) + 20.0));
+    let (anchor, _) = selection(&app, pane);
+    move_to(&mut app, at(rect, 40.0, f64::from(VIEW.height) + 200.0));
+    let mut previous = selection(&app, pane).1;
+    for tick in 1..=80 {
+        pass(&mut app, &clock, pane, tick * 16);
+        let (_, active) = selection(&app, pane);
+        assert!(
+            active >= previous,
+            "tick {tick}: the end went back to {active}"
+        );
+        previous = active;
+    }
+    assert!(
+        previous > anchor,
+        "the drag never reached the later paragraphs"
+    );
+}
+
+/// Events between ticks move nothing; at the document's end the ticks stop until the pointer
+/// moves again (Codex review 4).
+#[test]
+fn ticks_wait_their_period_and_stop_at_the_end() {
+    for pane in PANES {
+        let (mut app, clock) = split();
+        let rect = rect(&app, pane);
+        press(&mut app, at(rect, 20.0, f64::from(rect.y) + 10.0));
+        move_to(&mut app, at(rect, 40.0, f64::from(VIEW.height) + 60.0));
+        let moved = offset(&mut app, pane);
+        for early in [1, 8, 15] {
+            pass(&mut app, &clock, pane, early);
+            assert_eq!(offset(&mut app, pane), moved, "{pane:?} {early}");
+            assert_eq!(app.drag_autoscroll_wake_ms(), Some(16), "{pane:?} {early}");
+        }
+        // Far past the bottom at full speed: 200 px per tick reaches the end of the note.
+        move_to(&mut app, at(rect, 40.0, f64::from(VIEW.height) + 1000.0));
+        let mut now = 16;
+        while app.drag_autoscroll_wake_ms().is_some() {
+            assert!(now < 16 * 400, "{pane:?}: the ticks never stopped");
+            pass(&mut app, &clock, pane, now);
+            now += 16;
+        }
+        let end = (offset(&mut app, pane), selection(&app, pane));
+        pass(&mut app, &clock, pane, now + 100);
+        assert_eq!(
+            (offset(&mut app, pane), selection(&app, pane)),
+            end,
+            "{pane:?}"
+        );
+        assert!(app.preview_dragging || app.app.editor.dragging_selection);
+        // Moving again restarts them.
+        clock.set(now + 200);
+        move_to(&mut app, at(rect, 50.0, f64::from(VIEW.height) + 900.0));
+        assert_eq!(app.drag_autoscroll_wake_ms(), Some(now + 216), "{pane:?}");
+    }
+}
+
+/// A Preview press on a link whose view autoscrolled under it is a drag, not a click: releasing it
+/// opens nothing, while the same press released without a scroll opens the link (Codex review 6).
+#[test]
+fn a_link_press_that_autoscrolled_opens_nothing() {
+    for autoscroll in [false, true] {
+        let (mut app, clock) = split_over(&"[link](https://example.com/page)\n\n".repeat(150));
+        let pane = ScrollPane::Preview;
+        let rect = rect(&app, pane);
+        app.scroll_pane_by(pane, 2000.0);
+        show_frame(&mut app);
+        // A point on a link within 2 px of the pane's top: try offsets one pixel apart.
+        let x = loop {
+            let frame = app.preview_frame.as_ref().unwrap();
+            let top = frame.scroll_y() + 1.0;
+            if let Some(x) = (0..rect.width / 2)
+                .map(|x| x as f32)
+                .find(|x| frame.action_at(*x, top).is_some())
+            {
+                break x;
+            }
+            assert!(app.preview_scroll_y < 2200.0, "no link at the top");
+            app.scroll_pane_by(pane, 1.0);
+            show_frame(&mut app);
+        };
+        let start = at(rect, f64::from(x), f64::from(rect.y) + 1.0);
+        press(&mut app, start);
+        assert!(app.preview_press_action.is_some(), "the press is on a link");
+        // Two pixels up, under the click threshold, into the toolbar.
+        move_to(&mut app, at(rect, f64::from(x), f64::from(rect.y) - 1.0));
+        app.host.take_calls();
+        if autoscroll {
+            pass(&mut app, &clock, pane, 16);
+            assert!(offset(&mut app, pane) < 2000.0);
+        }
+        app.handle_mouse_button(ElementState::Released, MouseButton::Left);
+        let opened = app
+            .host
+            .take_calls()
+            .into_iter()
+            .any(|call| matches!(call, HostCall::OpenTarget(..)));
+        assert_eq!(opened, !autoscroll, "autoscroll {autoscroll}");
     }
 }

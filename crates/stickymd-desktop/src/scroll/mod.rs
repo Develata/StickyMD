@@ -8,7 +8,7 @@ mod drag_autoscroll;
 mod scrollbar;
 
 pub use drag_autoscroll::{
-    AUTOSCROLL_MAX_ELAPSED_MS, AUTOSCROLL_TICK_MS, autoscroll_pixels, overshoot,
+    AUTOSCROLL_MAX_ELAPSED_MS, AUTOSCROLL_TICK_MS, AutoscrollClock, autoscroll_pixels, overshoot,
 };
 pub use scrollbar::{
     DragUpdate, PAGE_SHARE, PaneScroll, PointerOutcome, PressOutcome, PreviewFacts, ScrollPane,

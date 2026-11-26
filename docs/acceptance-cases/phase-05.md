@@ -4,41 +4,82 @@
 
 | ID | Contract | Mode | Entry | Status |
 | --- | --- | --- | --- | --- |
-| P05-S01 | 09 drag-selection-autoscroll; 07 source-editor; 06 Preview text selection | Automated | `cargo test -p stickymd-desktop --lib --locked -- drag_autoscroll` | AUTOMATED PASS |
+| P05-S01 | 09 drag-selection-autoscroll; 07 source-editor; 06 Preview text selection | Automated | `cargo test -p stickymd-desktop --lib --locked -- drag_autoscroll` and `cargo test -p stickymd-render --lib --locked -- hit_visible` | AUTOMATED PASS |
 
-USER approved the contract on 2026-11-27 after a report that a long selection could not continue past the
-window. The row is checked by program assertions (ladder rung 1), for both panes in a windowless Split shell on a clock
-the test moves:
+USER approved the contract on 2026-11-27 after reporting that a long selection could not continue past the window.
 
-- [tests.rs:137](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L137): a pointer below the window
-  leaves the active end on the pane's last row (before the fix Source stayed at the press). Six ticks of a still
-  pointer each scroll down, by exactly the overshoot's step in Preview. The active end never moves back and ends past
-  that row. Each pass asks the event loop to wake for the next tick. Document bytes and generation do not change.
-- [:195](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L195): the same upward from mid-document,
-  with the pointer in the toolbar.
-- [:238](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L238): inside the pane, even on its last
-  row, no tick is awaited and passes scroll nothing.
-- [:260](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L260): coming back inside stops the
-  ticks, and leaving again restarts them.
-- [:285](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L285): release, blur, view switch and
-  resize each end the drag and its ticks. So does a window that stops taking edits, at the next tick, release or
-  move. A later tick or move changes neither offset nor selection.
+- **Preconditions:** a long note in Split, with Source and Preview each showing part of it. The note may contain one
+  paragraph wrapped over many screens, a screen of thematic breaks, or a link near the pane's top edge.
+- **Action:** press on a pane's text and drag past its bottom or top edge, inside or outside the window. Hold still,
+  come back inside, reach the document's end, then end the drag by release, blur, view switch, resize, minimize, or
+  input going away.
+- **Expected:**
+  - The active end follows the pointer, clamped to the pane's visible rows.
+  - A still pointer past an edge scrolls that pane on ~16 ms ticks, at the overshoot's speed. Events between ticks
+    move nothing. Preview waits for the frame of its last scroll and does not request a newer offset first.
+  - At the document's end the ticks stop until the pointer moves.
+  - A Preview end over nothing selectable stays where it was.
+  - A link press that autoscrolled opens nothing when released.
+  - Every end condition stops the drag and its ticks.
+  - Document bytes and generation do not change.
+- **Failure signals:**
+  - The selection freezes at the pane edge.
+  - A Source end jumps to the end of a wrapped paragraph.
+  - Preview shows stale frames while the offset runs ahead.
+  - An end jumps to the document start.
+  - Wakes keep coming at the document's end.
+  - A link opens after scrolling.
+  - A drag outlives its button.
 
-The speed function has its own tests:
-[scroll/drag_autoscroll.rs:57](../../crates/stickymd-desktop/src/scroll/drag_autoscroll.rs#L57) is the signed
-overshoot at both edges. [:75](../../crates/stickymd-desktop/src/scroll/drag_autoscroll.rs#L75) is the linear DIP
-speed within 50–2000 DIP/s at two DPIs. [:90](../../crates/stickymd-desktop/src/scroll/drag_autoscroll.rs#L90) is the
-100 ms cap. [:98](../../crates/stickymd-desktop/src/scroll/drag_autoscroll.rs#L98) covers no movement inside, with no
-time, or for non-finite input.
+The row is checked by program assertions (ladder rung 1), for both panes in a windowless Split shell on a clock the
+test moves. Preview frames arrive through the real completion entry
+(`crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs`):
 
-Removing any one of the new drag ends makes the end test fail. That was checked for blur, view switch, resize, the
-disabled-input release and the disabled-input move.
+- [:164](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L164): past the bottom of the window, the
+  end reaches the last row; before the fix, Source stayed at the press. Six still ticks scroll by the overshoot's
+  step, the end never moves back, and each pass asks to wake for the next tick.
+- [:222](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L222): the same upward, pointer in the
+  toolbar.
+- [:265](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L265): no tick inside the pane.
+- [:290](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L290): coming back inside stops the ticks,
+  and leaving again restarts them.
+- [:315](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L315): release, blur, view switch, resize,
+  minimize, and input going away each end the drag. Input going away is covered as the effect itself, followed by a
+  tick, a release, or a move. Nothing moves afterwards.
+- [:403](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L403): one wrapped paragraph; the Source end
+  stays on screen.
+- [:435](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L435): Preview waits for its frame, and a
+  stale receipt does not release it.
+- [:477](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L477): a screen of thematic breaks never
+  moves the end back.
+- [:508](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L508): events at 1, 8 and 15 ms move
+  nothing; the ticks stop at the end and restart on a move.
+- [:546](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L546): a link press that autoscrolled opens
+  nothing, and the same press without a scroll opens the link.
+
+Pure parts have their own tests:
+
+- [scroll/drag_autoscroll.rs:97](../../crates/stickymd-desktop/src/scroll/drag_autoscroll.rs#L97): signed overshoot.
+- [:115](../../crates/stickymd-desktop/src/scroll/drag_autoscroll.rs#L115): the linear DIP speed within 50–2000 DIP/s.
+- [:130](../../crates/stickymd-desktop/src/scroll/drag_autoscroll.rs#L130): the 100 ms cap.
+- [:138](../../crates/stickymd-desktop/src/scroll/drag_autoscroll.rs#L138): ticks are due only a period after a move
+  or a deferral.
+- [:156](../../crates/stickymd-desktop/src/scroll/drag_autoscroll.rs#L156): bad input.
+- [render hit_visible_tests.rs:18](../../crates/stickymd-render/src/source/geometry/hit_visible_tests.rs#L18): the plain
+  hit below a wrapped paragraph is its end, while the visible hit stays on screen.
+- [:47](../../crates/stickymd-render/src/source/geometry/hit_visible_tests.rs#L47): a row that ends its line keeps the
+  plain answer.
+
+Each guarded behaviour was checked by removing it: the test that pins it then fails. That covers every drag end, the
+visible hit, the Preview wait, the empty-hit rule, the tick period, the stop at the end, and the link rule.
 
 Named gaps, not new manual rows:
 
 - Native delivery of pointer moves outside the window while the button is held was read in winit 0.30.13, not run.
   macOS `mouseDragged` reports positions outside the view, and Windows captures the mouse on press.
-- The feel of the speed on a real trackpad is untested.
+- The feel on a real trackpad and Preview pacing with slow real frames are untested.
+
+## 2026-10-22 Preview maintenance
 
 | ID | Contract | Mode | Entry | Status |
 | --- | --- | --- | --- | --- |

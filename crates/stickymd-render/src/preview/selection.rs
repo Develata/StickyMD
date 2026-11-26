@@ -267,19 +267,22 @@ impl PreviewTextIndex {
     }
 
     /// Hit test in document coordinates, returning a valid UTF-8 boundary in
-    /// the preview clipboard projection.
+    /// the preview clipboard projection; 0 where `try_hit_test` finds nothing.
     pub fn hit_test(&self, x: f32, y: f32) -> usize {
-        let candidate = self
+        self.try_hit_test(x, y).unwrap_or(0)
+    }
+
+    /// `hit_test`, or `None` when no selectable box is near `y` (a frame showing only thematic
+    /// breaks), so a drag can keep its end instead of jumping to the document start.
+    pub fn try_hit_test(&self, x: f32, y: f32) -> Option<usize> {
+        let item = self
             .nearest_row(y)
-            .and_then(|row| self.nearest_box_in_row(row, x, y));
-        let Some(item) = candidate else {
-            return 0;
-        };
-        if (x - item.start_x).abs() <= (x - item.end_x).abs() {
+            .and_then(|row| self.nearest_box_in_row(row, x, y))?;
+        Some(if (x - item.start_x).abs() <= (x - item.end_x).abs() {
             item.selection_range.start
         } else {
             item.selection_range.end
-        }
+        })
     }
 
     pub fn action_at(&self, x: f32, y: f32) -> Option<&SpanAction> {

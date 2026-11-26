@@ -125,11 +125,12 @@ impl<H: Host> DesktopShell<H> {
     }
 
     pub(super) fn resize(&mut self, size: PhysicalSize<u32>) {
+        // Any viewport size change ends a selection drag, a minimize (zero size) included.
+        self.end_selection_drags();
         if size.width == 0 || size.height == 0 {
             return;
         }
         self.cancel_scrollbar_drag();
-        self.end_selection_drags();
         // Released storage stays released; the show rebuilds it at the size it reads then.
         if !self.frames_released
             && let Some(surface) = &mut self.surface

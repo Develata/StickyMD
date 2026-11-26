@@ -124,9 +124,9 @@ pub struct DesktopShell<H: Host> {
     preview_drag_moved: bool,
     preview_press_position: Option<PhysicalPosition<f64>>,
     preview_press_action: Option<SpanAction>,
-    /// The session-clock time of the last edge-autoscroll tick of the selection drag in progress,
-    /// while its pointer is past its pane's top or bottom edge (`drag_autoscroll.rs`).
-    drag_autoscroll_at: Option<u64>,
+    /// The edge-autoscroll ticks of the selection drag in progress, while its pointer is past its
+    /// pane's top or bottom edge and the pane can still move (`drag_autoscroll.rs`).
+    drag_autoscroll: Option<crate::scroll::AutoscrollClock>,
     copy_rail: preview_copy_rail::CopyRailInteraction,
     app: AppSession,
     /// The output of session steps, reused from event to event (`shell_effects.rs`).
@@ -224,7 +224,7 @@ impl<H: Host> DesktopShell<H> {
             preview_drag_moved: false,
             preview_press_position: None,
             preview_press_action: None,
-            drag_autoscroll_at: None,
+            drag_autoscroll: None,
             copy_rail: preview_copy_rail::CopyRailInteraction::default(),
             app: session,
             effects: ShellEffects::default(),

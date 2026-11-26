@@ -14,6 +14,46 @@ const SPEED_PER_DIP: f64 = 10.0;
 const MIN_SPEED_DIP: f64 = 50.0;
 const MAX_SPEED_DIP: f64 = 2000.0;
 
+/// When an edge autoscroll last moved its pane and when its next tick is due, in session-clock
+/// milliseconds. Invariant: `last_ms <= wake_ms`; a tick is due only from `wake_ms` on, so events
+/// arriving between ticks (redraws, worker receipts) move nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AutoscrollClock {
+    last_ms: u64,
+    wake_ms: u64,
+}
+
+impl AutoscrollClock {
+    /// Ticks start when the pointer first goes past an edge at `now_ms`.
+    pub fn start(now_ms: u64) -> Self {
+        Self {
+            last_ms: now_ms,
+            wake_ms: now_ms.saturating_add(AUTOSCROLL_TICK_MS),
+        }
+    }
+
+    pub fn wake_ms(self) -> u64 {
+        self.wake_ms
+    }
+
+    /// The time to scroll for at `now_ms`, since the pane last moved; `None` before the tick is
+    /// due. `autoscroll_pixels` caps it.
+    pub fn due(self, now_ms: u64) -> Option<u64> {
+        (now_ms >= self.wake_ms).then(|| now_ms - self.last_ms)
+    }
+
+    /// The pane moved at `now_ms`; the next tick is a period later.
+    pub fn moved(&mut self, now_ms: u64) {
+        *self = Self::start(now_ms);
+    }
+
+    /// The tick at `now_ms` could not move yet (its last scroll is not shown): it waits a period
+    /// and keeps the time since the last move, so the next move catches up to the cap.
+    pub fn deferred(&mut self, now_ms: u64) {
+        self.wake_ms = now_ms.saturating_add(AUTOSCROLL_TICK_MS);
+    }
+}
+
 /// The signed distance in physical pixels by which `y` is past `pane`'s vertical extent: negative
 /// above its top, positive below its bottom, 0 inside. The pane covers `[top, top + height)`, so
 /// the first pixel row below it is 1 past and the last row above it is -1 past.
@@ -92,6 +132,24 @@ mod tests {
             autoscroll_pixels(100.0, 1.0, 5000),
             autoscroll_pixels(100.0, 1.0, AUTOSCROLL_MAX_ELAPSED_MS)
         );
+    }
+
+    #[test]
+    fn a_tick_is_due_only_a_period_after_the_last_move_or_deferral() {
+        let mut clock = AutoscrollClock::start(100);
+        assert_eq!(clock.wake_ms(), 116);
+        for early in [100, 101, 108, 115] {
+            assert_eq!(clock.due(early), None, "{early}");
+        }
+        assert_eq!(clock.due(116), Some(16));
+        assert_eq!(clock.due(140), Some(40));
+        // A deferred tick keeps the time since the last move and waits another period.
+        clock.deferred(116);
+        assert_eq!(clock.due(120), None);
+        assert_eq!(clock.due(132), Some(32));
+        clock.moved(132);
+        assert_eq!(clock.wake_ms(), 148);
+        assert_eq!(clock.due(148), Some(16));
     }
 
     #[test]
