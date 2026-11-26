@@ -54,6 +54,10 @@ impl<H: Host> DesktopShell<H> {
             return;
         }
         if !self.window_accepts_editor_mutation() {
+            // The release still ends a selection drag, so none outlives its button.
+            if state == ElementState::Released && button == MouseButton::Left {
+                self.end_selection_drags();
+            }
             return;
         }
         if self.handle_scrollbar_button(state, button)
@@ -110,7 +114,7 @@ impl<H: Host> DesktopShell<H> {
                 if self.preview_dragging {
                     self.release_preview_selection();
                 }
-                self.app.editor.dragging_selection = false;
+                self.end_selection_drags();
             }
         }
     }
@@ -169,6 +173,13 @@ impl<H: Host> DesktopShell<H> {
         if rail_press {
             return;
         }
+        // A selection drag ends once the window takes no edits, so a stuck one cannot extend.
+        if (self.preview_dragging || self.app.editor.dragging_selection)
+            && !self.window_accepts_editor_mutation()
+        {
+            self.end_selection_drags();
+            return;
+        }
         // The formula-error hover title is derived from the pointer and the current frame when
         // the event pass ends (`update_window_title`), so it cannot outlive either.
         if self.preview_dragging {
@@ -180,20 +191,13 @@ impl<H: Host> DesktopShell<H> {
                 self.preview_drag_moved |= meaningful_preview_drag(start, position, scale);
             }
             self.extend_preview_selection(position);
+            self.track_drag_autoscroll();
             return;
         }
-        if !self.app.editor.dragging_selection {
-            return;
+        if self.app.editor.dragging_selection {
+            self.extend_source_selection(position);
+            self.track_drag_autoscroll();
         }
-        let Some(projection) = &self.projection else {
-            return;
-        };
-        let Some(source_position) = self.source_local_position(position) else {
-            return;
-        };
-        let active = projection.hit_test(source_position.0, source_position.1);
-        self.app.editor.selection = Selection::new(self.app.editor.selection.anchor.byte, active);
-        self.after_presentation_change();
     }
 
     pub(super) fn handle_scroll(&mut self, delta: MouseScrollDelta) {

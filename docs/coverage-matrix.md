@@ -1,5 +1,16 @@
 # coverage-matrix.md - 契约覆盖矩阵
 
+2026-11-27 拖选自动滚动（USER 2026-11-27 批准；源于长选区拖出窗口后无法继续的反馈；在分支 `fix/drag-select-autoscroll`，0.3.0 之后合入）：
+
+- **Plan：** `09` `drag-selection-autoscroll`（活动端夹在窗格内、越过上下边缘按越界距离垂直滚动、事件循环唤醒驱动、四种结束方式与窗口不接受编辑）；
+  `07` `source-editor` 与 `06` “Preview 文本选择”各一条指向它。
+- **功能投影：** 功能文档“三种视图”节的“长选区”。
+- **验收：** [Phase 05](acceptance-cases/phase-05.md) P05-S01（程序断言）；原生的窗外指针事件与真实触控板手感为具名缺口。
+- **代码：** `crates/stickymd-desktop/src/scroll/drag_autoscroll.rs`（越界距离与每次唤醒的滚动量，纯函数）、
+  `crates/stickymd-desktop/src/shell/drag_autoscroll.rs`（Source 夹紧命中、唤醒计时、结束两种选区拖动）；
+  接线在 `shell/pointer.rs`（移动与松开）、`shell/caret_runtime.rs`（`advance_and_next_wake`）、`lifecycle.rs`（失焦）、
+  `preview_runtime.rs`（切换视图）、`presentation.rs`（resize）。
+
 2026-11-26 macOS 视图诊断（审查 F7 的 A，USER 2026-11-24；自 `737d95e` 移植，[审查修复报告](report/2026-11-24-m5-producers-review-fixes.md)末节）：
 
 - **Plan：** `10` `macos-gates`（“macOS 视图诊断”：`STICKYMD_DIAGNOSTIC_VIEW`，默认关闭）、`11` `phase-16-macos-host`（“资源运行进账本”：

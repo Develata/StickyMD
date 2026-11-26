@@ -31,6 +31,7 @@ impl<H: Host> DesktopShell<H> {
 
     pub(super) fn end_view_focus(&mut self) {
         self.cancel_scrollbar_drag();
+        self.end_selection_drags();
         self.scrollbars.hovered = None;
         if self.controls.opacity_input_focused {
             // The field loses focus with the window, which commits it (plan 09).
