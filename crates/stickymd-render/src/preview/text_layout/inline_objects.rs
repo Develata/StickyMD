@@ -6,13 +6,16 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use cosmic_text::{
-    Align, Attrs, AttrsList, BidiParagraphs, Ellipsize, Family, FontSystem, Hinting, Metrics,
-    ShapeBuffer, ShapeLine, Shaping, Wrap,
+    Align, Attrs, AttrsList, AttrsOwned, BidiParagraphs, Ellipsize, Family, FontSystem, Hinting,
+    Metrics, ShapeBuffer, ShapeLine, Shaping, Wrap,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::shape::{OwnedLine, TextLayoutRow, TextShape};
-use super::{TextLayout, TextSegment, append_attributed_runs};
+use super::{
+    MAX_TEXT_LAYOUT_CACHE_TEXT_BYTES, TextLayout, TextLayoutCache, TextSegment, align_key,
+    append_attributed_runs,
+};
 use crate::preview::RenderSpan;
 use crate::source::FontSelection;
 
@@ -68,6 +71,27 @@ pub(in crate::preview) struct InlineLayout {
     pub(in crate::preview) objects: Vec<ObjectPlace>,
 }
 
+/// Everything `layout_inline` reads to place a run, besides the pass's fonts and the copy ranges:
+/// equal keys lay out alike, so a pass lays out a repeated run once.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct InlineKey {
+    visual: String,
+    attributes: Vec<(usize, usize, AttrsOwned)>,
+    /// Each object's width, height and baseline, as bits.
+    objects: Vec<(u32, u32, u32)>,
+    width: u32,
+    font_size: u32,
+    line_height: u32,
+    align: u8,
+}
+
+/// A run's laid-out lines and object places, shared by equal runs of one pass.
+pub(super) struct InlineShape {
+    shape: Arc<TextShape>,
+    height: f32,
+    objects: Vec<ObjectPlace>,
+}
+
 /// Lays `items` out in rows `width` wide, wrapped by cosmic-text exactly as it wraps text alone,
 /// with each object one stand-in character as wide as the object (plan 06 #inline-line-breaking).
 ///
@@ -78,9 +102,14 @@ pub(in crate::preview) struct InlineLayout {
 /// height = max(baseline + max(line height − font size, text and object descents), line height),
 /// where the text baseline is the one cosmic-text gives the row's text alone in a line-height row.
 ///
+/// A run equal to one already laid out in this pass (`cache`) reuses its lines and places, as
+/// plain text reuses its shaping (`make_text_chunk`): only its segments, which carry its copy
+/// ranges, are its own.
+///
 /// Postconditions: rows are contiguous from 0 to `height`, and no glyph starts left of 0; every
 /// object gets the place of its stand-in's first glyph.
-/// Cost: one shaping and one wrap of the text; O(glyphs + spans + objects) besides.
+/// Cost: one shaping and one wrap of the text, none for a repeat; O(glyphs + spans + objects)
+/// besides.
 pub(in crate::preview) fn layout_inline(
     font_system: &mut FontSystem,
     fonts: &FontSelection,
@@ -88,6 +117,7 @@ pub(in crate::preview) fn layout_inline(
     width: f32,
     metrics: Metrics,
     align: Align,
+    cache: &mut TextLayoutCache,
 ) -> InlineLayout {
     let mut visual = String::new();
     let mut segments: Vec<TextSegment> = Vec::with_capacity(items.len());
@@ -164,6 +194,34 @@ pub(in crate::preview) fn layout_inline(
                 });
             }
         }
+    }
+    let key = (visual.len() <= MAX_TEXT_LAYOUT_CACHE_TEXT_BYTES).then(|| InlineKey {
+        visual: visual.clone(),
+        attributes: attributed
+            .iter()
+            .map(|(range, attrs)| (range.start, range.end, AttrsOwned::new(attrs)))
+            .collect(),
+        objects: objects
+            .iter()
+            .map(|&(width, height, baseline): &(f32, f32, f32)| {
+                (width.to_bits(), height.to_bits(), baseline.to_bits())
+            })
+            .collect(),
+        width: width.to_bits(),
+        font_size: metrics.font_size.to_bits(),
+        line_height: metrics.line_height.to_bits(),
+        align: align_key(align),
+    });
+    if let Some(shared) = key.as_ref().and_then(|key| cache.inline.get(key)) {
+        return InlineLayout {
+            text: TextLayout {
+                shaped: Arc::clone(&shared.shape),
+                segments,
+                hit_band: None,
+            },
+            height: shared.height,
+            objects: shared.objects.clone(),
+        };
     }
     let object_of = |metadata: usize| {
         metadata
@@ -332,14 +390,22 @@ pub(in crate::preview) fn layout_inline(
             })
         })
         .collect();
+    let shared = Arc::new(InlineShape {
+        shape: Arc::new(TextShape::owned(lines, rows, first_line_box_top)),
+        height: if top > 0.0 { top } else { metrics.line_height },
+        objects,
+    });
+    if let Some(key) = key {
+        cache.admit_inline(key, &shared);
+    }
     InlineLayout {
         text: TextLayout {
-            shaped: Arc::new(TextShape::owned(lines, rows, first_line_box_top)),
+            shaped: Arc::clone(&shared.shape),
             segments,
             hit_band: None,
         },
-        height: if top > 0.0 { top } else { metrics.line_height },
-        objects,
+        height: shared.height,
+        objects: shared.objects.clone(),
     }
 }
 

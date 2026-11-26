@@ -105,6 +105,12 @@ impl TextLayout {
         self.hit_band = Some(HitBand { top, height, rtl });
     }
 
+    /// Whether this text and `other` share one laid-out shape.
+    #[cfg(test)]
+    pub(super) fn shares_shape_with(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.shaped, &other.shaped)
+    }
+
     /// Whether `glyph` only holds the place of an atomic object (`inline_objects`).
     fn is_object_glyph(&self, glyph: &cosmic_text::LayoutGlyph) -> bool {
         glyph
@@ -139,6 +145,27 @@ struct TextLayoutKey {
 pub(super) struct TextLayoutCache {
     shapes: HashMap<TextLayoutKey, Arc<TextShape>>,
     seen_once: HashSet<TextLayoutKey>,
+    /// Runs laid out around objects (`inline_objects`), under the same bounds.
+    inline: HashMap<inline_objects::InlineKey, Arc<inline_objects::InlineShape>>,
+    inline_seen_once: HashSet<inline_objects::InlineKey>,
+}
+
+impl TextLayoutCache {
+    /// Keeps `shape` for `key` from the run's second sighting on, as plain text shapes are kept,
+    /// within the entry bound.
+    fn admit_inline(
+        &mut self,
+        key: inline_objects::InlineKey,
+        shape: &Arc<inline_objects::InlineShape>,
+    ) {
+        if self.inline_seen_once.remove(&key) {
+            if self.inline.len() < MAX_TEXT_LAYOUT_CACHE_ENTRIES {
+                self.inline.insert(key, Arc::clone(shape));
+            }
+        } else if self.inline.len() + self.inline_seen_once.len() < MAX_TEXT_LAYOUT_CACHE_ENTRIES {
+            self.inline_seen_once.insert(key);
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

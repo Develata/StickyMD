@@ -349,6 +349,7 @@ fn text_alone_lays_out_exactly_as_a_plain_paragraph() {
                 width,
                 metrics,
                 Align::Left,
+                &mut TextLayoutCache::default(),
             );
             assert_eq!(key(&inline.text), key(plain), "{source:?} at {width}");
         }
@@ -598,4 +599,46 @@ fn a_failed_formula_in_a_tall_right_to_left_row_behaves_as_an_object() {
         .any(|item| item.selection_range == failed.selection_range)
     });
     assert!(seen, "the failed formula is culled below its own row");
+}
+
+/// Equal mixed paragraphs in one pass share one laid-out shape from the second on, as equal plain
+/// text does, while each keeps its own copy ranges and hits.
+#[test]
+fn equal_mixed_paragraphs_share_their_layout_and_keep_their_own_ranges() {
+    let paragraph =
+        "链接：[example](https://example.com)。行内公式：$x^2+y^2=1$。代码：`DocumentState`。";
+    let source = [paragraph; 3].join("\n\n");
+    let (pipeline, frame) = frame(&source, 600);
+    let layout = pipeline.layout.as_ref().unwrap();
+    let texts: Vec<&crate::preview::text_layout::TextLayout> = layout
+        .blocks
+        .iter()
+        .map(|block| {
+            block
+                .chunks
+                .iter()
+                .find_map(|chunk| match &chunk.content {
+                    LayoutContent::Text(text) => Some(text),
+                    _ => None,
+                })
+                .unwrap()
+        })
+        .collect();
+    assert!(texts[2].shares_shape_with(texts[1]));
+    for index in 0..3 {
+        let items: Vec<Item> = rows(&pipeline, index).into_iter().flatten().collect();
+        let start = items.iter().map(|item| item.range.start).min().unwrap();
+        let end = items.iter().map(|item| item.range.end).max().unwrap();
+        assert_eq!(
+            &layout.projection.text()[start..end],
+            "链接：example。行内公式：$x^2+y^2=1$。代码：DocumentState。"
+        );
+        let formula = items.iter().find(|item| item.atomic).unwrap();
+        let y = formula.rect.y + formula.rect.height * 0.5;
+        assert_eq!(
+            frame.hit_test(formula.rect.x + 1.0, y),
+            formula.range.start,
+            "paragraph {index}"
+        );
+    }
 }

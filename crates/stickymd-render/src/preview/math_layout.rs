@@ -136,7 +136,15 @@ fn layout_mixed(
             continue;
         }
         if span.hard_break {
-            run.place(&mut flow, font_system, fonts, spans, metrics, align);
+            run.place(
+                &mut flow,
+                font_system,
+                fonts,
+                spans,
+                metrics,
+                align,
+                text_layout_cache,
+            );
             selection_text.push_span(span);
             flow.hard_break();
             continue;
@@ -179,7 +187,15 @@ fn layout_mixed(
                 ),
             };
             if own_line {
-                run.place(&mut flow, font_system, fonts, spans, metrics, align);
+                run.place(
+                    &mut flow,
+                    font_system,
+                    fonts,
+                    spans,
+                    metrics,
+                    align,
+                    text_layout_cache,
+                );
                 flow.place_own_line(piece);
                 if spans.get(index + 1).is_some_and(is_soft_break) {
                     absorbed = Some(index + 1);
@@ -207,7 +223,15 @@ fn layout_mixed(
         let selection = selection_text.push_span(span);
         run.push_text(index, selection);
     }
-    run.place(&mut flow, font_system, fonts, spans, metrics, align);
+    run.place(
+        &mut flow,
+        font_system,
+        fonts,
+        spans,
+        metrics,
+        align,
+        text_layout_cache,
+    );
     let mut built = flow.finish();
     let mut pending = Vec::new();
     if let Some(requests) = image_source {

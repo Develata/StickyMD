@@ -9,7 +9,9 @@ use crate::preview::layout::{
     BODY_SIZE_DIP, ChunkBuild, DecorationRole, InlinePiece, LayoutChunk, LayoutContent,
     LayoutDecoration,
 };
-use crate::preview::text_layout::{InlineItem, InlineLayout, ObjectPlace, layout_inline};
+use crate::preview::text_layout::{
+    InlineItem, InlineLayout, ObjectPlace, TextLayoutCache, layout_inline,
+};
 use crate::preview::{PreviewRect, RenderSpan};
 use crate::source::FontSelection;
 
@@ -232,6 +234,7 @@ impl Run {
         spans: &[RenderSpan],
         metrics: Metrics,
         align: Align,
+        cache: &mut TextLayoutCache,
     ) {
         if self.items.is_empty() {
             return;
@@ -252,7 +255,15 @@ impl Run {
                 },
             })
             .collect();
-        let laid_out = layout_inline(font_system, fonts, &inline, flow.width(), metrics, align);
+        let laid_out = layout_inline(
+            font_system,
+            fonts,
+            &inline,
+            flow.width(),
+            metrics,
+            align,
+            cache,
+        );
         let objects = items
             .into_iter()
             .filter_map(|item| match item {
