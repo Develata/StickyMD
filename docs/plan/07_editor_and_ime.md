@@ -5,7 +5,7 @@
 - `Layer`: Capability
 - `Status`: Approved Contract
 - `Version`: 0.4.0
-- `Last Review`: 2026-11-24
+- `Last Review`: 2026-11-27
 - `Scope`: Source 编辑器职责、IME preedit/commit 语义、字体 run、undo 分组、RichEdit fallback 治理
 
 ---
@@ -34,6 +34,8 @@
 - cosmic-text 布局 + 自绘 caret / selection / preedit。
 - viewport 滚动（垂直；水平按需）。
 - 垂直滚动条及其视口/交互边界遵守 `09_windows_shell.md#vertical-scrollbars`。
+- 拖选：活动端跟随指针（夹在窗格内），越过窗格上下边缘时自动滚动，遵守 `09_windows_shell.md#drag-selection-autoscroll`
+  （USER 批准 2026-11-27）。
 - 常规快捷键：编辑、Ctrl+C/X/V、Ctrl+Insert/Shift+Delete/Shift+Insert、
   Ctrl+Z / Ctrl+Y、Ctrl+S、Ctrl+Shift+S。传统剪贴板快捷键必须映射到与常规快捷键
   完全相同的 typed intents；Shift+Insert 必须保留文本/图片剪贴板的同一优先级路径。
