@@ -5,14 +5,18 @@
 use super::*;
 use crate::preview::layout::LayoutContent;
 use crate::preview::text_layout::project_visible_text_boxes;
+use crate::preview::{PreviewRect, PreviewTextBox};
 use std::sync::Arc;
 
 /// Text runs of 15 to 30 characters between formulas, as AI answers write them: each run is wider
 /// than a 250 px pane but shorter than 48 characters.
 const CJK: &str = "甲乙丙丁戊己庚辛壬癸子丑寅卯 $K_k$；天地玄黄宇宙洪荒日月盈昃辰宿列张 $K_k$。寒来暑往秋收冬藏闰余成岁律吕调阳，云腾致雨露结为霜。$F$ 也不能依赖 $R(k,k)$ 本身、金生丽水玉出昆冈剑号巨阙。";
 const LATIN: &str = "Before $x$ the quick brown fox jumps over it $y$ end, and the $n$th time.";
+const TALL: &str = "$\\frac{x_1^2+1}{\\sqrt y}$";
 const WIDTH: u32 = 250;
 const CLOSING: &str = "。，、；：）！？」』”.,;:)!?";
+/// The page padding on each side at scale 1 (`layout::PADDING_DIP`).
+const PADDING: f32 = 24.0;
 
 fn snapshot(text: &str) -> DocumentSnapshot {
     DocumentSnapshot {
@@ -38,25 +42,24 @@ fn frame(text: &str, width: u32) -> (PreviewPipeline, PreviewFrame) {
     (pipeline, frame)
 }
 
-/// One laid-out box: its document rect, its display text and whether it is an atom.
+/// One laid-out box: what it draws in, the band the hit index files it under, its display text.
 #[derive(Debug, Clone)]
 struct Item {
-    rect: crate::preview::PreviewRect,
+    rect: PreviewRect,
+    band: (f32, f32),
     range: std::ops::Range<usize>,
     text: String,
     atomic: bool,
 }
 
-/// The boxes of block `index`, grouped into visual rows (top to bottom, each left to right).
-fn rows(pipeline: &PreviewPipeline, index: usize) -> Vec<Vec<Item>> {
-    let layout = pipeline.layout.as_ref().unwrap();
-    let text = layout.projection.text();
-    let block = &layout.blocks[index];
+/// Every box of block `index`: the block's own (objects) and its text chunks' projections.
+fn boxes(pipeline: &PreviewPipeline, index: usize) -> Vec<PreviewTextBox> {
+    let block = &pipeline.layout.as_ref().unwrap().blocks[index];
     let mut boxes = block.boxes.clone();
     for chunk in &block.chunks {
-        if let LayoutContent::Text(text_layout) = &chunk.content {
+        if let LayoutContent::Text(text) = &chunk.content {
             boxes.extend(project_visible_text_boxes(
-                text_layout,
+                text,
                 chunk.x,
                 chunk.y,
                 f32::NEG_INFINITY,
@@ -64,21 +67,27 @@ fn rows(pipeline: &PreviewPipeline, index: usize) -> Vec<Vec<Item>> {
             ));
         }
     }
-    let mut items: Vec<Item> = boxes
+    boxes
+}
+
+/// The boxes of block `index` in rows as the hit index files them (by band), each left to right.
+fn rows(pipeline: &PreviewPipeline, index: usize) -> Vec<Vec<Item>> {
+    let text = pipeline.layout.as_ref().unwrap().projection.text();
+    let mut items: Vec<Item> = boxes(pipeline, index)
         .into_iter()
         .map(|item| Item {
+            band: item.hit_row.unwrap_or((item.rect.y, item.rect.bottom())),
             text: text[item.selection_range.clone()].to_owned(),
             range: item.selection_range,
             rect: item.rect,
             atomic: item.atomic,
         })
         .collect();
-    let center = |item: &Item| item.rect.y + item.rect.height * 0.5;
-    items.sort_by(|left, right| center(left).total_cmp(&center(right)));
+    items.sort_by(|left, right| left.band.0.total_cmp(&right.band.0));
     let mut rows: Vec<Vec<Item>> = Vec::new();
     for item in items {
         match rows.last_mut() {
-            Some(row) if (center(&row[0]) - center(&item)).abs() < 12.0 => row.push(item),
+            Some(row) if (row[0].band.0 - item.band.0).abs() <= 0.5 => row.push(item),
             _ => rows.push(vec![item]),
         }
     }
@@ -100,32 +109,26 @@ fn text_chunks(pipeline: &PreviewPipeline, index: usize) -> usize {
         .count()
 }
 
-/// The page padding on each side at scale 1 (`layout::PADDING_DIP`).
-const PADDING: f32 = 24.0;
-
-/// The symptoms of a mixed block that does not wrap: text past the content edge, a line opening
-/// with a space or closing punctuation, a formula parted from the punctuation after it, a buffer
-/// per character instead of per row, and text that is laid out nowhere.
-fn assert_wraps(name: &str, pipeline: &PreviewPipeline, index: usize, width: u32) {
+/// The symptoms of a mixed block that does not wrap, for block `index` whose display text holds
+/// `expected`: text past the content edge, a character laid out nowhere, a line opening with a
+/// space or closing punctuation, a formula parted from the punctuation after it, an object drawn
+/// outside its row, and a buffer per character instead of per row.
+fn assert_wraps(name: &str, pipeline: &PreviewPipeline, index: usize, width: u32, expected: &str) {
     let rows = rows(pipeline, index);
     let lines: Vec<String> = rows.iter().map(|row| row_text(row)).collect();
-    let content_right = width as f32 - PADDING;
-    for row in &rows {
-        for item in row.iter().filter(|item| !item.text.trim().is_empty()) {
-            assert!(
-                item.rect.right() <= content_right + 0.5,
-                "{name}: {:?} ends at {} past {content_right}: {lines:#?}",
-                item.text,
-                item.rect.right()
-            );
-        }
-    }
-    // Every character of the block's text that is not a break's whitespace has a box.
-    let text = pipeline.layout.as_ref().unwrap().projection.text();
     let items: Vec<&Item> = rows.iter().flatten().collect();
-    let first = items.iter().map(|item| item.range.start).min().unwrap();
-    let last = items.iter().map(|item| item.range.end).max().unwrap();
-    for (offset, character) in text[first..last].char_indices() {
+    let content_right = width as f32 - PADDING;
+    for item in items.iter().filter(|item| !item.text.trim().is_empty()) {
+        assert!(
+            item.rect.right() <= content_right + 0.5,
+            "{name}: {:?} ends at {} past {content_right}: {lines:#?}",
+            item.text,
+            item.rect.right()
+        );
+    }
+    let text = pipeline.layout.as_ref().unwrap().projection.text();
+    let first = text.rfind(expected).expect("the block's text");
+    for (offset, character) in expected.char_indices() {
         let offset = first + offset;
         assert!(
             character.is_whitespace() || items.iter().any(|item| item.range.contains(&offset)),
@@ -143,8 +146,13 @@ fn assert_wraps(name: &str, pipeline: &PreviewPipeline, index: usize, width: u32
         rows.iter()
             .position(|row| row.iter().any(|item| item.range.contains(&offset)))
     };
-    let atoms: Vec<&Item> = rows.iter().flatten().filter(|item| item.atomic).collect();
+    let atoms: Vec<&&Item> = items.iter().filter(|item| item.atomic).collect();
     for atom in &atoms {
+        assert!(
+            atom.rect.y >= atom.band.0 - 0.5 && atom.rect.bottom() <= atom.band.1 + 0.5,
+            "{name}: {:?} is drawn outside its row: {atom:?}",
+            atom.text
+        );
         if text[atom.range.end..]
             .chars()
             .next()
@@ -158,11 +166,7 @@ fn assert_wraps(name: &str, pipeline: &PreviewPipeline, index: usize, width: u32
             );
         }
     }
-    let mut ranges: Vec<_> = rows
-        .iter()
-        .flatten()
-        .map(|item| item.range.clone())
-        .collect();
+    let mut ranges: Vec<_> = items.iter().map(|item| item.range.clone()).collect();
     ranges.sort_by_key(|range| range.start);
     assert!(
         ranges.windows(2).all(|pair| pair[0].end <= pair[1].start),
@@ -177,11 +181,28 @@ fn assert_wraps(name: &str, pipeline: &PreviewPipeline, index: usize, width: u32
     );
 }
 
+/// The `(x, y, width, height)` of the formula chunk whose TeX contains `tex`.
+fn formula(pipeline: &PreviewPipeline, tex: &str) -> (f32, f32, f32, f32) {
+    pipeline.layout.as_ref().unwrap().blocks[0]
+        .chunks
+        .iter()
+        .find_map(|chunk| match &chunk.content {
+            LayoutContent::Math(math) if math.source.contains(tex) => Some((
+                chunk.x,
+                chunk.y,
+                math.metrics.width as f32,
+                math.metrics.height as f32,
+            )),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("a formula {tex:?}"))
+}
+
 #[test]
 fn a_paragraph_with_formulas_wraps_inside_the_pane() {
     for (source, width) in [(CJK, WIDTH), (LATIN, 150)] {
         let (pipeline, _) = frame(source, width);
-        assert_wraps(source, &pipeline, 0, width);
+        assert_wraps(source, &pipeline, 0, width, source);
         // Copy text is the paragraph's, as before.
         assert_eq!(pipeline.layout.as_ref().unwrap().projection.text(), source);
     }
@@ -195,7 +216,7 @@ fn list_items_quotes_and_headings_with_formulas_wrap_too() {
         ("heading", format!("## {CJK}")),
     ] {
         let (pipeline, _) = frame(&source, WIDTH);
-        assert_wraps(name, &pipeline, 0, WIDTH);
+        assert_wraps(name, &pipeline, 0, WIDTH, CJK);
     }
 }
 
@@ -206,15 +227,14 @@ fn a_note_past_64_kib_wraps_its_mixed_paragraphs_the_same_way() {
     source.push_str(CJK);
     let (pipeline, _) = frame(&source, WIDTH);
     let last = pipeline.layout.as_ref().unwrap().blocks.len() - 1;
-    assert_wraps("large", &pipeline, last, WIDTH);
+    assert_wraps("large", &pipeline, last, WIDTH, CJK);
 }
 
 #[test]
 fn a_table_cell_with_a_formula_stays_inside_its_column() {
     let source = "| a $x$ 天地玄黄宇宙洪荒日月盈昃辰宿列张寒来暑往秋收冬藏闰余成岁律吕调阳 | b |\n| - | - |\n| c | d |";
     let (pipeline, _) = frame(source, 300);
-    let rows = rows(&pipeline, 0);
-    let items: Vec<&Item> = rows.iter().flatten().collect();
+    let items: Vec<Item> = rows(&pipeline, 0).into_iter().flatten().collect();
     let b = items.iter().find(|item| item.text == "b").unwrap();
     // `b` starts at its cell's padding; the first cell's content ends a padding before its edge.
     let content_edge = b.rect.x - 2.0 * 8.0;
@@ -229,48 +249,59 @@ fn a_table_cell_with_a_formula_stays_inside_its_column() {
     }
 }
 
+/// A drag from a wrapped line's start to the end of a formula further down copies the text
+/// between, through the public hit tests.
 #[test]
-fn a_drag_across_a_wrapped_line_copies_the_text_between() {
+fn a_drag_across_a_wrapped_line_to_a_formula_copies_the_text_between() {
     let (pipeline, frame) = frame(CJK, WIDTH);
     let rows = rows(&pipeline, 0);
     assert!(rows.len() > 3);
-    let middle = |item: &Item| (item.rect.x + 1.0, item.rect.y + item.rect.height * 0.5);
     let from = rows[1].iter().find(|item| !item.atomic).unwrap();
-    let to = rows[2].iter().rev().find(|item| !item.atomic).unwrap();
+    let to = rows[2..].iter().flatten().find(|item| item.atomic).unwrap();
     let selection = PreviewSelection {
-        anchor: frame.hit_test(middle(from).0, middle(from).1),
-        active: frame.hit_test(middle(to).0, middle(to).1),
+        anchor: frame.hit_test(from.rect.x + 1.0, from.rect.y + from.rect.height * 0.5),
+        active: frame.hit_test(to.rect.right() - 1.0, to.rect.y + to.rect.height * 0.5),
     };
+    assert_eq!(selection.active, to.range.end);
     assert_eq!(
         frame.copy_text(selection).unwrap(),
-        CJK[from.range.start..to.range.start],
+        CJK[from.range.start..to.range.end],
     );
 }
 
-/// Where each row of `layout` starts in the display text: rows are told apart by their tops.
-fn row_starts(layout: &crate::preview::text_layout::TextLayout) -> Vec<usize> {
-    let mut starts: Vec<(i32, usize)> = Vec::new();
-    for item in project_visible_text_boxes(layout, 0.0, 0.0, f32::NEG_INFINITY, f32::INFINITY) {
-        let top = item.rect.y.round() as i32;
-        match starts.iter_mut().find(|(row, _)| *row == top) {
-            Some((_, start)) => *start = (*start).min(item.selection_range.start),
-            None => starts.push((top, item.selection_range.start)),
-        }
-    }
-    starts.sort();
-    starts.into_iter().map(|(_, start)| start).collect()
-}
-
-/// Text alone through the path that lays out objects breaks into exactly the rows a plain
-/// paragraph gets: both are cosmic-text's own wrapping of the same shaped text.
+/// Text alone through the path that lays out objects breaks and places glyphs exactly as a plain
+/// paragraph does, row for row and glyph for glyph, right-to-left text included: both are
+/// cosmic-text's own shaping and wrapping of the same text.
 #[test]
-fn text_alone_wraps_into_the_rows_of_a_plain_paragraph() {
+fn text_alone_lays_out_exactly_as_a_plain_paragraph() {
     use crate::preview::copy::SelectionText;
     use crate::preview::text_layout::{
         InlineItem, TextLayoutCache, layout_inline, make_text_chunk,
     };
     use cosmic_text::{Align, Metrics, Wrap};
 
+    // Each box as (range, x, row): rows by rank of their tops. Row heights follow the mixed rule
+    // (plan 06 #inline-line-breaking), so tops are compared by order only.
+    let key = |layout: &crate::preview::text_layout::TextLayout| {
+        let boxes = project_visible_text_boxes(layout, 0.0, 0.0, f32::NEG_INFINITY, f32::INFINITY);
+        let mut tops: Vec<i32> = boxes
+            .iter()
+            .map(|item| (item.rect.y * 100.0).round() as i32)
+            .collect();
+        tops.sort_unstable();
+        tops.dedup();
+        boxes
+            .into_iter()
+            .map(|item| {
+                let top = (item.rect.y * 100.0).round() as i32;
+                (
+                    item.selection_range,
+                    (item.rect.x * 100.0).round() as i32,
+                    tops.binary_search(&top).unwrap(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
     let mut font_system = crate::system_fonts::new_font_system();
     let fonts = crate::source::FontSelection::resolve(&mut font_system);
     let metrics = Metrics::new(17.0, 26.35);
@@ -278,6 +309,7 @@ fn text_alone_wraps_into_the_rows_of_a_plain_paragraph() {
         "上界要证明任何染色都躲不过单色；下界要证明存在染色能同时避开红、蓝。两边必须匹配到相对误差趋于零。",
         "The quick brown fox jumps over the lazy dog, again and again, until it is tired of jumping.",
         "混排 text 与 **粗体 bold** 和 [链接 link](https://example.com)，以及 `code` 结尾。",
+        "שלום עולם, זהו משפט ארוך בעברית שצריך לשבור לכמה שורות כאשר החלון צר.",
     ] {
         let owned = crate::preview::PreviewParser
             .parse(&snapshot(source))
@@ -318,24 +350,37 @@ fn text_alone_wraps_into_the_rows_of_a_plain_paragraph() {
                 metrics,
                 Align::Left,
             );
-            assert_eq!(
-                row_starts(&inline.text),
-                row_starts(plain),
-                "{source:?} at {width}"
-            );
+            assert_eq!(key(&inline.text), key(plain), "{source:?} at {width}");
         }
     }
 }
 
-/// A right-to-left paragraph reads its formula in place: the run before it is drawn to its right.
+/// A right-to-left paragraph reads its formula in place, and the formula's right edge is its
+/// logical start.
 #[test]
 fn a_right_to_left_paragraph_keeps_its_formula_between_its_words() {
-    let source = "אבג $x$ דהו";
-    let (pipeline, _) = frame(source, WIDTH);
+    let (pipeline, frame) = frame("אבג $x$ דהו", 900);
     let items: Vec<Item> = rows(&pipeline, 0).into_iter().flatten().collect();
     let x_of = |text: &str| items.iter().find(|item| item.text == text).unwrap().rect.x;
     assert!(x_of("א") > x_of("$x$"), "{items:#?}");
     assert!(x_of("$x$") > x_of("ד"), "{items:#?}");
+    let formula = items.iter().find(|item| item.atomic).unwrap();
+    let y = formula.rect.y + formula.rect.height * 0.5;
+    assert_eq!(
+        frame.hit_test(formula.rect.right() - 1.0, y),
+        formula.range.start
+    );
+    assert_eq!(frame.hit_test(formula.rect.x + 1.0, y), formula.range.end);
+}
+
+/// A tab keeps separating bidi runs when a formula shares the paragraph: the Hebrew runs on both
+/// sides of it stay apart, in left-to-right order, as in a plain paragraph.
+#[test]
+fn a_tab_still_separates_right_to_left_runs_beside_a_formula() {
+    let (pipeline, _) = frame("a $x$ אב\tגד z", 900);
+    let items: Vec<Item> = rows(&pipeline, 0).into_iter().flatten().collect();
+    let x_of = |text: &str| items.iter().find(|item| item.text == text).unwrap().rect.x;
+    assert!(x_of("א") < x_of("ג"), "{items:#?}");
 }
 
 /// A line ending inside inline HTML still ends the line when a formula shares the paragraph.
@@ -343,8 +388,7 @@ fn a_right_to_left_paragraph_keeps_its_formula_between_its_words() {
 fn a_line_ending_in_inline_html_ends_the_line_beside_a_formula() {
     let source = "a <span\ntitle=\"t\"> $x$ b";
     let (pipeline, _) = frame(source, 600);
-    let rows = rows(&pipeline, 0);
-    let lines: Vec<String> = rows.iter().map(|row| row_text(row)).collect();
+    let lines: Vec<String> = rows(&pipeline, 0).iter().map(|row| row_text(row)).collect();
     assert!(
         lines.iter().any(|line| line.starts_with("title")),
         "{lines:#?}"
@@ -352,75 +396,54 @@ fn a_line_ending_in_inline_html_ends_the_line_beside_a_formula() {
     assert_eq!(pipeline.layout.as_ref().unwrap().projection.text(), source);
 }
 
-/// The first row of `source` at 900 px: its formula boxes and text boxes, from the frame's index.
-fn first_line(frame: &PreviewFrame) -> Vec<crate::preview::PreviewTextBox> {
-    let boxes = frame.index().boxes();
-    let top = boxes
-        .iter()
-        .map(|item| item.rect.y)
-        .fold(f32::INFINITY, f32::min);
-    boxes
-        .iter()
-        .filter(|item| item.rect.y < top + 1.0)
-        .cloned()
-        .collect()
-}
-
-/// A tall formula and a short one share a line: every box of the line spans the same row, so the
-/// hit index keeps one row, and a click low inside the tall formula lands on it.
+/// A tall formula and a short one share a line: the index files every box of the line under one
+/// row, so a click low inside the tall formula lands on it and one inside the short one on that;
+/// each object still draws in its own rectangle.
 #[test]
-fn a_click_inside_a_tall_formula_lands_on_it_beside_a_short_one() {
-    let source = "上界 $\\frac{x_1^2+1}{\\sqrt y}$ 与下界 must match, $K_k$。";
-    let (pipeline, frame) = frame(source, 900);
-    let line = first_line(&frame);
-    let (top, bottom) = (line[0].rect.y, line[0].rect.bottom());
-    assert!(
-        line.iter()
-            .all(|item| item.rect.y == top && item.rect.bottom() == bottom),
-        "{line:#?}"
-    );
-    let fraction = line.iter().find(|item| item.atomic).unwrap();
-    let math = pipeline.layout.as_ref().unwrap().blocks[0]
-        .chunks
+fn clicks_inside_a_tall_and_a_short_formula_on_one_line_land_on_each() {
+    let source = format!("上界 {TALL} 与下界 must match, $K_k$。");
+    let (pipeline, frame) = frame(&source, 900);
+    let rows = rows(&pipeline, 0);
+    assert_eq!(rows.len(), 1, "{rows:#?}");
+    let (fraction_x, fraction_y, fraction_width, fraction_height) = formula(&pipeline, "frac");
+    let fraction = rows[0]
         .iter()
-        .find_map(|chunk| match &chunk.content {
-            LayoutContent::Math(math) if math.source.contains("frac") => Some((
-                chunk.x,
-                chunk.y,
-                math.metrics.width as f32,
-                math.metrics.height as f32,
-            )),
-            _ => None,
-        })
+        .find(|item| item.text.contains("frac"))
         .unwrap();
-    let hit = frame.hit_test(math.0 + math.2 * 0.5, math.1 + math.3 - 2.0);
-    assert!(
-        hit == fraction.selection_range.start || hit == fraction.selection_range.end,
-        "{hit} is not an end of {:?}",
-        fraction.selection_range
+    let short = rows[0].iter().find(|item| item.text == "$K_k$").unwrap();
+    assert_eq!(fraction.rect.height, fraction_height);
+    assert!(short.rect.height < short.band.1 - short.band.0 - 1.0);
+    let hit = frame.hit_test(
+        fraction_x + fraction_width * 0.5,
+        fraction_y + fraction_height - 2.0,
     );
+    assert!(
+        hit == fraction.range.start || hit == fraction.range.end,
+        "{hit} is not an end of {:?}",
+        fraction.range
+    );
+    let hit = frame.hit_test(
+        short.rect.x + short.rect.width * 0.25,
+        short.rect.y + short.rect.height * 0.5,
+    );
+    assert_eq!(hit, short.range.start);
 }
 
-/// In a right-to-left paragraph a formula's right edge is its logical start.
+/// A linked formula in a row a taller formula sets takes its link in its own rectangle only.
 #[test]
-fn a_formula_in_a_right_to_left_line_starts_at_its_right_edge() {
-    let (_, frame) = frame("אבג $x$ דהו", 900);
-    let formula = frame
-        .index()
-        .boxes()
-        .iter()
-        .find(|item| item.atomic)
-        .unwrap()
-        .clone();
-    let y = formula.rect.y + formula.rect.height * 0.5;
-    assert_eq!(
-        frame.hit_test(formula.rect.right() - 1.0, y),
-        formula.selection_range.start
+fn a_linked_formula_takes_its_link_in_its_own_rectangle() {
+    let source = format!("[$x$](https://example.com) 与 {TALL}");
+    let (pipeline, frame) = frame(&source, 900);
+    let items: Vec<Item> = rows(&pipeline, 0).into_iter().flatten().collect();
+    let link = items.iter().find(|item| item.text == "$x$").unwrap();
+    let x = link.rect.x + link.rect.width * 0.5;
+    assert!(
+        frame
+            .action_at(x, link.rect.y + link.rect.height * 0.5)
+            .is_some()
     );
-    assert_eq!(
-        frame.hit_test(formula.rect.x + 1.0, y),
-        formula.selection_range.end
-    );
+    assert!(link.rect.y - link.band.0 > 2.0, "{link:?}");
+    assert!(frame.action_at(x, link.band.0 + 1.0).is_none());
 }
 
 /// Opposite-direction paragraphs in one run (split by U+2029) are laid out, not refused.
@@ -438,17 +461,10 @@ fn paragraphs_of_opposite_direction_in_one_run_each_get_their_rows() {
 /// its place.
 #[test]
 fn a_combining_mark_after_a_formula_stays_text_beside_it() {
-    let formula_x = |source: &str| {
-        let (pipeline, _) = frame(source, 600);
-        pipeline.layout.as_ref().unwrap().blocks[0]
-            .chunks
-            .iter()
-            .find_map(|chunk| matches!(chunk.content, LayoutContent::Math(_)).then_some(chunk.x))
-            .unwrap()
-    };
-    assert_eq!(formula_x("a $x$&#x301;b"), formula_x("a $x$b"));
-    let (pipeline, _) = frame("a $x$&#x301;b", 600);
-    let items: Vec<Item> = rows(&pipeline, 0).into_iter().flatten().collect();
+    let (plain, _) = frame("a $x$b", 600);
+    let (marked, _) = frame("a $x$&#x301;b", 600);
+    assert_eq!(formula(&marked, "x").0, formula(&plain, "x").0);
+    let items: Vec<Item> = rows(&marked, 0).into_iter().flatten().collect();
     let mark = items
         .iter()
         .find(|item| item.text.contains('\u{301}'))
@@ -458,23 +474,49 @@ fn a_combining_mark_after_a_formula_stays_text_beside_it() {
     assert!(mark.rect.x >= formula.rect.right() - 0.5, "{items:#?}");
 }
 
-/// A tab after a formula reaches a tab stop counted with the formula's own width.
+/// A pictograph and a zero-width joiner right before a formula stay text, and the formula keeps
+/// its own place after them.
 #[test]
-fn a_tab_after_a_formula_reaches_a_tab_stop() {
+fn a_joiner_before_a_formula_leaves_the_formula_its_place() {
+    let source = "a ©&#x200D;$x$b";
+    let (pipeline, _) = frame(source, 600);
+    let items: Vec<Item> = rows(&pipeline, 0).into_iter().flatten().collect();
+    let copyright = items
+        .iter()
+        .find(|item| item.text.starts_with('©'))
+        .unwrap();
+    let formula_box = items.iter().find(|item| item.atomic).unwrap();
+    assert!(!copyright.atomic);
+    assert_eq!(formula_box.text, "$x$");
+    assert!(
+        formula(&pipeline, "x").0 >= copyright.rect.right() - 0.5,
+        "{items:#?}"
+    );
+    assert_eq!(
+        pipeline.layout.as_ref().unwrap().projection.text(),
+        "a ©\u{200d}$x$b"
+    );
+}
+
+/// A tab after a formula advances to the next tab stop counted with the formula's own width.
+#[test]
+fn a_tab_after_a_formula_reaches_the_next_tab_stop() {
     for source in ["a $x$\tb", "a $x+y+z+w$\tb"] {
         let (pipeline, _) = frame(source, 900);
         let items: Vec<Item> = rows(&pipeline, 0).into_iter().flatten().collect();
-        let space = items
-            .iter()
-            .find(|item| item.text == " ")
-            .unwrap()
-            .rect
-            .width;
+        let tab = 8.0
+            * items
+                .iter()
+                .find(|item| item.text == " ")
+                .unwrap()
+                .rect
+                .width;
+        let formula = items.iter().find(|item| item.atomic).unwrap();
         let b = items.iter().find(|item| item.text == "b").unwrap();
-        let stops = (b.rect.x - PADDING) / (8.0 * space);
+        let expected = PADDING + ((formula.rect.right() - PADDING) / tab).floor() * tab + tab;
         assert!(
-            (stops - stops.round()).abs() < 0.01,
-            "{source:?}: b at {} is {stops} tab widths in",
+            (b.rect.x - expected).abs() < 0.05,
+            "{source:?}: b at {}, the next stop at {expected}",
             b.rect.x
         );
     }
@@ -484,14 +526,76 @@ fn a_tab_after_a_formula_reaches_a_tab_stop() {
 /// overlong word, cosmic-text breaks them by glyph rather than overflow.
 #[test]
 fn a_formula_and_punctuation_wider_than_the_line_break_by_glyph() {
-    let source = "一 $x$。";
-    let (pipeline, _) = frame(source, 70);
+    let (pipeline, _) = frame("一 $x$。", 70);
     let rows = rows(&pipeline, 0);
-    for item in rows
-        .iter()
-        .flatten()
-        .filter(|item| !item.text.trim().is_empty())
-    {
+    let row_of = |text: &str| {
+        rows.iter()
+            .position(|row| row.iter().any(|item| item.text == text))
+            .unwrap_or_else(|| panic!("{text:?} is laid out: {rows:#?}"))
+    };
+    assert_ne!(row_of("$x$"), row_of("。"), "{rows:#?}");
+    for item in rows.iter().flatten() {
         assert!(item.rect.right() <= 70.0 - PADDING + 0.5, "{rows:#?}");
     }
+}
+
+/// A formula wider than the line in a right-to-left paragraph starts at the content's left edge,
+/// as an overwide formula does in any paragraph.
+#[test]
+fn an_overwide_formula_in_a_right_to_left_line_starts_at_the_left_edge() {
+    let source = "אבג $\\frac{aaaaaaaaaaaaaaaaaaaa}{bbbbbbbbbbbbbbbbbbbbbbb}$ דהו";
+    let (pipeline, _) = frame(source, 150);
+    let (x, _, width, _) = formula(&pipeline, "frac");
+    assert!(
+        width > 150.0 - 2.0 * PADDING,
+        "the formula is wider than the line"
+    );
+    assert!((x - PADDING).abs() < 0.5, "the formula starts at {x}");
+}
+
+/// A formula that fails to lay out shows its TeX as an object: in a right-to-left row its right
+/// edge is its start, and a viewport that meets only the lower part of its taller row still sees
+/// it.
+#[test]
+fn a_failed_formula_in_a_tall_right_to_left_row_behaves_as_an_object() {
+    let source = format!("אבג $\\frac{{$ דהו {TALL}");
+    let (pipeline, frame) = frame(&source, 900);
+    let failed = frame
+        .index()
+        .boxes()
+        .iter()
+        .find(|item| item.atomic && item.tooltip.is_some())
+        .expect("the failed formula's box")
+        .clone();
+    let y = failed.rect.y + failed.rect.height * 0.5;
+    assert_eq!(
+        frame.hit_test(failed.rect.right() - 1.0, y),
+        failed.selection_range.start
+    );
+    assert_eq!(
+        frame.hit_test(failed.rect.x + 1.0, y),
+        failed.selection_range.end
+    );
+    let (_, band_bottom) = failed.hit_row.expect("routed under its row");
+    assert!(failed.rect.bottom() < band_bottom - 1.0, "{failed:?}");
+    let block = &pipeline.layout.as_ref().unwrap().blocks[0];
+    let seen = block.chunks.iter().any(|chunk| {
+        let LayoutContent::Text(text) = &chunk.content else {
+            return false;
+        };
+        crate::preview::text_layout::project_text_boxes_in_rect(
+            text,
+            chunk.x,
+            chunk.y,
+            PreviewRect {
+                x: -1.0e6,
+                y: failed.rect.bottom() + 0.5,
+                width: 2.0e6,
+                height: band_bottom - failed.rect.bottom() - 0.5,
+            },
+        )
+        .iter()
+        .any(|item| item.selection_range == failed.selection_range)
+    });
+    assert!(seen, "the failed formula is culled below its own row");
 }

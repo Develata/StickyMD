@@ -143,6 +143,10 @@ impl LineFlow {
             text_box.rect.y += y;
             text_box.start_x += x;
             text_box.end_x += x;
+            if let Some((top, bottom)) = &mut text_box.hit_row {
+                *top += y;
+                *bottom += y;
+            }
         }
         for decoration in &mut piece.decorations {
             decoration.rect.x += x;
@@ -170,20 +174,19 @@ impl LineFlow {
     }
 }
 
-/// Gives an object placed in a run the hit geometry of its row: its boxes span the row, as the
-/// row's text boxes do, so the hit index keeps one row per line; and in a right-to-left row its
-/// logical start is its right edge. What it draws keeps its own size.
+/// Routes an object placed in a run under its row in the hit index, so the index keeps one row
+/// per line however tall the object is; in a right-to-left row its logical start is its right
+/// edge. It still draws, highlights and takes actions in its own rectangle.
 fn fit_to_row(piece: &mut InlinePiece, place: ObjectPlace) {
     let top = place.row_top - place.top;
     for item in &mut piece.boxes {
-        item.rect.y = top;
-        item.rect.height = place.row_height;
+        item.hit_row = Some((top, top + place.row_height));
         if place.rtl {
             std::mem::swap(&mut item.start_x, &mut item.end_x);
         }
     }
     if let LayoutContent::Text(text) = &mut piece.chunk.content {
-        text.set_hit_band(top, place.row_height);
+        text.set_hit_band(top, place.row_height, place.rtl);
     }
 }
 

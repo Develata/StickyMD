@@ -79,6 +79,17 @@ pub struct PreviewTextBox {
     pub start_x: f32,
     /// Document-space x coordinate of the logical range end boundary.
     pub end_x: f32,
+    /// The vertical band (top, bottom) the hit index files this box under when it differs from
+    /// `rect`: an object in a row taller than it is routed with its row, while it still draws,
+    /// highlights and takes actions in its own rectangle.
+    pub hit_row: Option<(f32, f32)>,
+}
+
+impl PreviewTextBox {
+    /// The band this box is routed under in the hit index.
+    fn hit_band(&self) -> (f32, f32) {
+        self.hit_row.unwrap_or((self.rect.y, self.rect.bottom()))
+    }
 }
 
 /// Immutable full-document projection shared by successive viewport frames.
@@ -186,9 +197,9 @@ impl PreviewTextIndex {
         mut boxes: Vec<PreviewTextBox>,
     ) -> Self {
         boxes.sort_by(|left, right| {
-            left.rect
-                .y
-                .total_cmp(&right.rect.y)
+            left.hit_band()
+                .0
+                .total_cmp(&right.hit_band().0)
                 .then_with(|| left.rect.x.total_cmp(&right.rect.x))
         });
         let rows = build_hit_rows(&boxes);
@@ -388,16 +399,17 @@ impl PreviewTextIndex {
 fn build_hit_rows(boxes: &[PreviewTextBox]) -> Vec<HitRow> {
     let mut rows: Vec<HitRow> = Vec::new();
     for (index, item) in boxes.iter().enumerate() {
+        let (top, bottom) = item.hit_band();
         if let Some(row) = rows.last_mut()
-            && (item.rect.y - row.top).abs() <= 0.5
+            && (top - row.top).abs() <= 0.5
         {
-            row.bottom = row.bottom.max(item.rect.bottom());
+            row.bottom = row.bottom.max(bottom);
             row.end = index + 1;
             continue;
         }
         rows.push(HitRow {
-            top: item.rect.y,
-            bottom: item.rect.bottom(),
+            top,
+            bottom,
             start: index,
             end: index + 1,
         });
@@ -475,6 +487,7 @@ mod tests {
                     atomic: false,
                     start_x: x,
                     end_x: x + width,
+                    hit_row: None,
                 };
                 x += width;
                 item
@@ -574,6 +587,7 @@ mod tests {
                     atomic: false,
                     start_x: 10.0,
                     end_x: 58.0,
+                    hit_row: None,
                 },
                 PreviewTextBox {
                     selection_range: "中".len().."中a".len(),
@@ -589,6 +603,7 @@ mod tests {
                     atomic: false,
                     start_x: 58.0,
                     end_x: 70.0,
+                    hit_row: None,
                 },
                 PreviewTextBox {
                     selection_range: "中a".len().."中a🙂".len(),
@@ -604,6 +619,7 @@ mod tests {
                     atomic: false,
                     start_x: 70.0,
                     end_x: 100.0,
+                    hit_row: None,
                 },
             ],
             Vec::new(),
@@ -636,6 +652,7 @@ mod tests {
                 atomic: false,
                 start_x: 0.0,
                 end_x: 100.0,
+                hit_row: None,
             })
             .collect();
         let index = PreviewTextIndex::new(Generation::initial(), "x".into(), boxes, Vec::new());
@@ -660,6 +677,7 @@ mod tests {
                 atomic: false,
                 start_x: 0.0,
                 end_x: 100.0,
+                hit_row: None,
             })
             .collect();
         let index = PreviewTextIndex::new(Generation::initial(), "x".into(), boxes, Vec::new());
@@ -694,6 +712,7 @@ mod tests {
                 atomic: true,
                 start_x: 10.0,
                 end_x: 90.0,
+                hit_row: None,
             }],
             Vec::new(),
         );

@@ -48,9 +48,17 @@ pub(super) struct TextLayout {
     // pass finishes; only the resulting chunks retain the geometry.
     shaped: Arc<TextShape>,
     segments: Vec<TextSegment>,
-    /// The vertical band, from the chunk's top, that this one-row text's boxes span instead of
-    /// its own row: the row it shares as an object (a formula's error text) in a taller line.
-    hit_band: Option<(f32, f32)>,
+    /// For one-row text placed as an object in a taller row (a formula's error text): that row's
+    /// band from the chunk's top, which its boxes are routed and culled under, and whether the
+    /// row reads right to left there.
+    hit_band: Option<HitBand>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct HitBand {
+    top: f32,
+    height: f32,
+    rtl: bool,
 }
 
 impl TextLayout {
@@ -90,10 +98,11 @@ impl TextLayout {
         self.shaped.first_line_box_top
     }
 
-    /// Makes this text's boxes span `top..top + height` from the chunk's top: the row it sits in
-    /// as an object, so hit rows group it with that row's other boxes.
-    pub(super) fn set_hit_band(&mut self, top: f32, height: f32) {
-        self.hit_band = Some((top, height));
+    /// Routes this text's boxes under `top..top + height` from the chunk's top, the row it sits
+    /// in as an object, so the hit index groups it with that row; `rtl` places its logical start
+    /// at its right edge. Its boxes keep their own rectangles.
+    pub(super) fn set_hit_band(&mut self, top: f32, height: f32, rtl: bool) {
+        self.hit_band = Some(HitBand { top, height, rtl });
     }
 
     /// Whether `glyph` only holds the place of an atomic object (`inline_objects`).
@@ -364,17 +373,29 @@ pub(super) fn project_text_boxes_in_rect(
     let mut boxes: Vec<PreviewTextBox> = Vec::new();
     let local_top = viewport_top - y;
     let local_bottom = viewport_bottom - y;
-    let first_row = layout
-        .shaped
-        .rows
-        .partition_point(|row| row.bottom() < local_top);
-    let last_row = layout
-        .shaped
-        .rows
-        .partition_point(|row| row.top <= local_bottom);
+    let (first_row, last_row) = match layout.hit_band {
+        // Text routed under its row's band is visible while the band is.
+        Some(band) if band.top <= local_bottom && band.top + band.height >= local_top => {
+            (0, layout.shaped.rows.len())
+        }
+        Some(_) => return boxes,
+        None => (
+            layout
+                .shaped
+                .rows
+                .partition_point(|row| row.bottom() < local_top),
+            layout
+                .shaped
+                .rows
+                .partition_point(|row| row.top <= local_bottom),
+        ),
+    };
     if last_row <= first_row {
         return boxes;
     }
+    let hit_row = layout
+        .hit_band
+        .map(|band| (y + band.top, y + band.top + band.height));
     // The atomic segments a row touches, with their extents: few per row, so a scan beats an
     // array as long as all of a long paragraph's segments.
     let mut atomic_extents: Vec<(usize, f32, f32)> = Vec::new();
@@ -382,9 +403,7 @@ pub(super) fn project_text_boxes_in_rect(
         let Some(layout_line) = layout.shaped.run(row) else {
             continue;
         };
-        let (row_top, row_height) = layout
-            .hit_band
-            .map_or((y + row.top, row.height), |(top, height)| (y + top, height));
+        let (row_top, row_height) = (y + row.top, row.height);
         for glyph in layout_line.glyphs {
             let Some(index) = glyph.metadata.checked_sub(1) else {
                 continue;
@@ -468,10 +487,17 @@ pub(super) fn project_text_boxes_in_rect(
                 atomic: false,
                 start_x,
                 end_x,
+                hit_row,
             });
         }
+        let rtl = layout.hit_band.is_some_and(|band| band.rtl);
         for (index, left, right) in atomic_extents.drain(..) {
             let segment = &segments[index];
+            let (start_x, end_x) = if rtl {
+                (x + right, x + left)
+            } else {
+                (x + left, x + right)
+            };
             boxes.push(PreviewTextBox {
                 selection_range: segment.selection_range.clone(),
                 source_range: segment.source_range,
@@ -484,8 +510,9 @@ pub(super) fn project_text_boxes_in_rect(
                 action: segment.action.clone(),
                 tooltip: segment.tooltip.clone(),
                 atomic: true,
-                start_x: x + left,
-                end_x: x + right,
+                start_x,
+                end_x,
+                hit_row,
             });
         }
     }

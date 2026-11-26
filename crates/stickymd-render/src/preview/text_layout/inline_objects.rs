@@ -16,13 +16,15 @@ use super::{TextLayout, TextSegment, append_attributed_runs};
 use crate::preview::RenderSpan;
 use crate::source::FontSelection;
 
-/// What an object is in the text that cosmic-text shapes and breaks: U+00A9, one character of
-/// UAX #14 class AL with a neutral bidi class. Closing punctuation, a letter or digit and another
-/// object next to it stay on its line; a space or an ideograph next to it may end the line.
-const OBJECT_STAND_IN: char = '\u{a9}';
+/// What an object is in the text that cosmic-text shapes and breaks: U+00A7, one character of
+/// UAX #14 class AL (resolved from AI) with a neutral bidi class and no emoji property. Closing
+/// punctuation, a letter or digit and another object next to it stay on its line; a space or an
+/// ideograph next to it may end the line.
+const OBJECT_STAND_IN: char = '\u{a7}';
 
-/// Put after a stand-in when the text after it would otherwise join its grapheme (a combining
-/// mark): U+2060 WORD JOINER ends the grapheme and allows no line break, so the mark stays text.
+/// Put beside a stand-in where the text next to it would otherwise share its grapheme (a
+/// combining mark after it, a joiner sequence before it): U+2060 WORD JOINER ends the grapheme and
+/// allows no line break, so the stand-in stays a grapheme of its own and the text stays text.
 const OBJECT_SEPARATOR: char = '\u{2060}';
 
 /// The family of the stand-ins: one no text uses, so cosmic-text shapes each stand-in apart from
@@ -97,7 +99,13 @@ pub(in crate::preview) fn layout_inline(
     for (index, item) in items.iter().enumerate() {
         match item {
             InlineItem::Text { span, selection } => {
-                if index > 0 && object_of_segment[index - 1].is_some() && joins_stand_in(&span.text)
+                if index > 0
+                    && object_of_segment[index - 1].is_some()
+                    && span
+                        .text
+                        .chars()
+                        .next()
+                        .is_some_and(|first| joins(&visual, first))
                 {
                     visual.push(OBJECT_SEPARATOR);
                     segments[index - 1].visual_range.end = visual.len();
@@ -132,6 +140,9 @@ pub(in crate::preview) fn layout_inline(
                 baseline,
             } => {
                 let start = visual.len();
+                if joins(&visual, OBJECT_STAND_IN) {
+                    visual.push(OBJECT_SEPARATOR);
+                }
                 visual.push(OBJECT_STAND_IN);
                 attributed.push((
                     start..visual.len(),
@@ -196,22 +207,15 @@ pub(in crate::preview) fn layout_inline(
                 has_objects |= object_of(span_attrs.metadata).is_some();
             }
         }
-        let original = &visual[range.clone()];
-        // With objects present, tab stops are taken after the objects have their widths, so
-        // cosmic-text shapes tabs as the spaces it would measure them by.
-        let retab = has_objects && original.contains('\t');
-        let shaped_text = if retab {
-            original.replace('\t', " ")
+        let text = &visual[range.clone()];
+        let mut shape = ShapeLine::new(font_system, text, &attrs, Shaping::Advanced, TAB_WIDTH);
+        // cosmic-text took the tab stops with the stand-ins' own widths: take them again once the
+        // objects have theirs.
+        let tab_spaces = if has_objects && text.contains('\t') {
+            tab_space_advances(font_system, &shape, text, &attrs)
         } else {
-            original.to_owned()
+            Vec::new()
         };
-        let mut shape = ShapeLine::new(
-            font_system,
-            &shaped_text,
-            &attrs,
-            Shaping::Advanced,
-            TAB_WIDTH,
-        );
         for glyph in shape
             .spans
             .iter_mut()
@@ -233,8 +237,8 @@ pub(in crate::preview) fn layout_inline(
             glyph.ascent = 0.0;
             glyph.descent = 0.0;
         }
-        if retab {
-            set_tab_stops(&mut shape, original);
+        if !tab_spaces.is_empty() {
+            set_tab_stops(&mut shape, &tab_spaces);
         }
         let mut layout = Vec::new();
         shape.layout_to_buffer(
@@ -252,7 +256,7 @@ pub(in crate::preview) fn layout_inline(
             // A right-to-left row wider than the line (an object wider than it) starts left of
             // 0; like every overwide row it starts at the left edge instead.
             let left = line.glyphs.iter().map(|glyph| glyph.x).fold(0.0, f32::min);
-            if left < 0.0 {
+            if left < 0.0 && line.w > width {
                 for glyph in &mut line.glyphs {
                     glyph.x -= left;
                 }
@@ -279,17 +283,18 @@ pub(in crate::preview) fn layout_inline(
                 }
             }
             let height = (baseline + descent).max(metrics.line_height);
+            // An object's slot starts at the leftmost of its glyphs: the one with its width, and
+            // any separator beside it, which has none.
             for glyph in &line.glyphs {
-                if let Some(object) = object_of(glyph.metadata)
-                    && places[object].is_none()
-                {
-                    places[object] = Some(ObjectPlace {
+                if let Some(object) = object_of(glyph.metadata) {
+                    let place = places[object].get_or_insert(ObjectPlace {
                         x: glyph.x,
                         top: top + baseline - objects[object].2,
                         row_top: top,
                         row_height: height,
                         rtl: glyph.level.is_rtl(),
                     });
+                    place.x = place.x.min(glyph.x);
                 }
             }
             if rows.is_empty() {
@@ -308,7 +313,7 @@ pub(in crate::preview) fn layout_inline(
             top += height;
         }
         lines.push(OwnedLine {
-            text: shaped_text,
+            text: text.to_owned(),
             rtl: shape.rtl,
             layout,
         });
@@ -338,20 +343,56 @@ pub(in crate::preview) fn layout_inline(
     }
 }
 
-/// Whether `text` opens with a character that would join a stand-in's grapheme.
-fn joins_stand_in(text: &str) -> bool {
-    text.chars().next().is_some_and(|first| {
-        let mut pair = String::with_capacity(8);
-        pair.push(OBJECT_STAND_IN);
-        pair.push(first);
+/// Whether `next` would extend the last grapheme of `text` instead of starting its own.
+fn joins(text: &str, next: char) -> bool {
+    text.graphemes(true).next_back().is_some_and(|last| {
+        let mut pair = String::with_capacity(last.len() + 4);
+        pair.push_str(last);
+        pair.push(next);
         pair.graphemes(true).nth(1).is_none()
     })
 }
 
-/// cosmic-text's tab rule, applied after the objects have their widths: each tab, shaped as a
-/// space, advances to the next multiple of `TAB_WIDTH` spaces from the line's start, counted in
-/// shaping order. `original` is the line's text before its tabs became spaces.
-fn set_tab_stops(shape: &mut ShapeLine, original: &str) {
+/// The space advance, in ems, that cosmic-text measured each tab of `text` by (it shapes a tab as
+/// a space of the tab's attributes), keyed by the tab's byte offset.
+fn tab_space_advances(
+    font_system: &mut FontSystem,
+    shape: &ShapeLine,
+    text: &str,
+    attrs: &AttrsList,
+) -> Vec<(usize, f32)> {
+    let tabs: Vec<usize> = shape
+        .spans
+        .iter()
+        .flat_map(|span| &span.words)
+        .flat_map(|word| &word.glyphs)
+        .filter(|glyph| text.get(glyph.start..glyph.end) == Some("\t"))
+        .map(|glyph| glyph.start)
+        .collect();
+    tabs.into_iter()
+        .map(|start| {
+            let space = ShapeLine::new(
+                font_system,
+                " ",
+                &AttrsList::new(&attrs.get_span(start)),
+                Shaping::Advanced,
+                TAB_WIDTH,
+            );
+            let advance = space
+                .spans
+                .iter()
+                .flat_map(|span| &span.words)
+                .flat_map(|word| &word.glyphs)
+                .map(|glyph| glyph.x_advance)
+                .sum();
+            (start, advance)
+        })
+        .collect()
+}
+
+/// cosmic-text's tab rule, applied after the objects have their widths: each tab advances to the
+/// next multiple of `TAB_WIDTH` of its spaces from the line's start, counted in shaping order.
+fn set_tab_stops(shape: &mut ShapeLine, tab_spaces: &[(usize, f32)]) {
     let mut x = 0.0;
     for glyph in shape
         .spans
@@ -359,8 +400,8 @@ fn set_tab_stops(shape: &mut ShapeLine, original: &str) {
         .flat_map(|span| span.words.iter_mut())
         .flat_map(|word| word.glyphs.iter_mut())
     {
-        if original.get(glyph.start..glyph.end) == Some("\t") {
-            let tab_x_advance = f32::from(TAB_WIDTH) * glyph.x_advance;
+        if let Some(&(_, space)) = tab_spaces.iter().find(|(start, _)| *start == glyph.start) {
+            let tab_x_advance = f32::from(TAB_WIDTH) * space;
             let tab_stop = ((x / tab_x_advance).floor() + 1.0) * tab_x_advance;
             glyph.x_advance = tab_stop - x;
         }
@@ -370,14 +411,19 @@ fn set_tab_stops(shape: &mut ShapeLine, original: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::joins_stand_in;
+    use super::{OBJECT_STAND_IN, joins};
 
     #[test]
-    fn only_a_joining_mark_after_an_object_needs_a_separator() {
-        assert!(joins_stand_in("\u{301}b"));
-        assert!(joins_stand_in("\u{200d}"));
-        assert!(!joins_stand_in("b"));
-        assert!(!joins_stand_in("。"));
-        assert!(!joins_stand_in(""));
+    fn only_text_that_would_share_a_stand_in_grapheme_needs_a_separator() {
+        let stand_in = OBJECT_STAND_IN.to_string();
+        assert!(joins(&stand_in, '\u{301}'));
+        assert!(joins(&stand_in, '\u{200d}'));
+        assert!(!joins(&stand_in, 'b'));
+        assert!(!joins(&stand_in, '。'));
+        // A pictograph and a joiner before an object would take the object into an emoji
+        // sequence if the stand-in were a pictograph itself; U+00A7 is not.
+        assert!(!joins("a \u{a9}\u{200d}", OBJECT_STAND_IN));
+        assert!(joins("a \u{a9}\u{200d}", '\u{a9}'));
+        assert!(!joins("", OBJECT_STAND_IN));
     }
 }
