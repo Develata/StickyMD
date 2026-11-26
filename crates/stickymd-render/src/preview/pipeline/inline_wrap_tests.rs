@@ -642,3 +642,27 @@ fn equal_mixed_paragraphs_share_their_layout_and_keep_their_own_ranges() {
         );
     }
 }
+
+/// A formula with a letter of the other direction right after it: cosmic-text forms words within
+/// one bidi run, so the formula and the letter may part at a line end like the end of a run.
+/// What is pinned is that both are laid out inside the content edge.
+#[test]
+fn a_formula_beside_a_letter_of_the_other_direction_stays_inside_the_pane() {
+    for width in [90, 110, 130, 600] {
+        let (pipeline, _) = frame("ab $x$אב cd", width);
+        let rows = rows(&pipeline, 0);
+        let items: Vec<&Item> = rows.iter().flatten().collect();
+        for text in ["$x$", "א", "ב"] {
+            assert!(
+                items.iter().any(|item| item.text == text),
+                "{text:?} at {width}: {rows:#?}"
+            );
+        }
+        for item in items.iter().filter(|item| !item.text.trim().is_empty()) {
+            assert!(
+                item.rect.right() <= width as f32 - PADDING + 0.5,
+                "{width}: {rows:#?}"
+            );
+        }
+    }
+}

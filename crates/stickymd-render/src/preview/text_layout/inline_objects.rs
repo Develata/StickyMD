@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use cosmic_text::{
     Align, Attrs, AttrsList, AttrsOwned, BidiParagraphs, Ellipsize, Family, FontSystem, Hinting,
-    Metrics, ShapeBuffer, ShapeLine, Shaping, Wrap,
+    Metrics, ShapeBuffer, ShapeLine, Shaping, Stretch, Wrap,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -30,9 +30,11 @@ const OBJECT_STAND_IN: char = '\u{a7}';
 /// allows no line break, so the stand-in stays a grapheme of its own and the text stays text.
 const OBJECT_SEPARATOR: char = '\u{2060}';
 
-/// The family of the stand-ins: one no text uses, so cosmic-text shapes each stand-in apart from
-/// the text beside it, and no text glyph kerns against it or shares its cluster.
-const OBJECT_FAMILY: Family<'static> = Family::Fantasy;
+/// The stretch of the stand-ins: one no text uses. cosmic-text shapes text with different
+/// stretches apart, so each stand-in is shaped apart from the text beside it and no text glyph
+/// kerns against it or shares its cluster, while it stays in the Latin family the text already
+/// loaded (font matching takes that family's nearest stretch).
+const OBJECT_STRETCH: Stretch = Stretch::UltraExpanded;
 
 /// The tab width of a cosmic-text `Buffer`, which lays out the text of other paragraphs.
 const TAB_WIDTH: u16 = 8;
@@ -177,7 +179,8 @@ pub(in crate::preview) fn layout_inline(
                 attributed.push((
                     start..visual.len(),
                     Attrs::new()
-                        .family(OBJECT_FAMILY)
+                        .family(Family::Name(fonts.latin_family))
+                        .stretch(OBJECT_STRETCH)
                         .metadata(index + 1)
                         .metrics(metrics),
                 ));
