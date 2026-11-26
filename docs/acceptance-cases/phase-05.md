@@ -44,22 +44,24 @@ test moves. Preview frames arrive through the real completion entry
 - [:288](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L288): coming back inside stops the ticks,
   and leaving again restarts them.
 - [:311](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L311): release, blur, view switch, resize,
-  minimize, and input going away each end the drag. Input going away is covered as the effect itself, followed by a
+  minimize, a release over the scrollbar gutter, and input going away each end the drag. Input going away is covered as the effect itself, followed by a
   tick, a release, or a move. Nothing moves afterwards.
-- [:399](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L399): one wrapped paragraph; the Source end
+- [:411](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L411): one wrapped paragraph; the Source end
   stays on screen.
-- [:431](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L431): Preview waits for its frame. A stale
+- [:443](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L443): Preview waits for its frame. A stale
   receipt does not release it; a receipt whose layout clamps the offset does.
-- [:508](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L508): a screen of thematic breaks never
+- [:520](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L520): a screen of thematic breaks never
   moves the end back.
-- [:539](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L539): events at 1, 8 and 15 ms move
+- [:551](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L551): events at 1, 8 and 15 ms move
   nothing; the ticks stop at the end and restart on a move.
-- [:577](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L577): a link press that autoscrolled opens
+- [:589](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L589): a link press that autoscrolled opens
   nothing, and the same press without a scroll opens the link.
-- [:622](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L622): a note that fits its pane stops
+- [:634](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L634): a note that fits its pane stops
   ticking after one tick.
-- [:640](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L640): Shift and a press over only rules
+- [:652](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L652): Shift and a press over only rules
   keep the end.
+- [:683](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L683): with Split sync on, the other pane
+  follows and the ticks still stop at the end.
 
 Pure parts have their own tests:
 

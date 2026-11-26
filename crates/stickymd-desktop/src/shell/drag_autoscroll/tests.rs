@@ -320,6 +320,7 @@ fn the_drag_and_its_ticks_end_on_release_blur_view_switch_resize_and_disabled_in
             "move-while-disabled",
             "input-effect",
             "minimize",
+            "release-over-gutter",
         ] {
             let (mut app, clock) = split();
             let canonical = app.app.coordinator.snapshot();
@@ -355,6 +356,17 @@ fn the_drag_and_its_ticks_end_on_release_blur_view_switch_resize_and_disabled_in
                     app.apply_window_effect(WindowEffect::SetEditorInputEnabled(true));
                 }
                 "minimize" => app.resize(PhysicalSize::new(0, 0)),
+                // Over the pane's scrollbar gutter: the scrollbar takes only its own releases.
+                "release-over-gutter" => {
+                    move_to(
+                        &mut app,
+                        PhysicalPosition::new(
+                            f64::from(rect.x + rect.width + 4),
+                            f64::from(rect.y + 40),
+                        ),
+                    );
+                    app.handle_mouse_button(ElementState::Released, MouseButton::Left);
+                }
                 "move-while-disabled" => {
                     app.shell_input_enabled = false;
                     move_to(&mut app, at(rect, 40.0, f64::from(rect.y) + 30.0));
@@ -663,4 +675,38 @@ fn a_shift_press_over_only_rules_keeps_the_end() {
     app.modifiers = winit::keyboard::ModifiersState::SHIFT;
     press(&mut app, at(rect, f64::from(x), f64::from(rect.y) + 20.0));
     assert_eq!(app.preview_selection, selected);
+}
+
+/// With Split sync on, a drag's autoscroll moves the other pane through the shared scroll path,
+/// and the ticks still stop at the end of the document.
+#[test]
+fn split_sync_moves_the_peer_and_the_ticks_still_stop() {
+    for pane in PANES {
+        let (mut app, clock) = split();
+        app.app
+            .config
+            .update(|config| config.split_scroll_sync = true)
+            .unwrap();
+        let peer = match pane {
+            ScrollPane::Source => ScrollPane::Preview,
+            ScrollPane::Preview => ScrollPane::Source,
+        };
+        let rect = rect(&app, pane);
+        press(&mut app, at(rect, 20.0, f64::from(rect.y) + 10.0));
+        move_to(&mut app, at(rect, 40.0, f64::from(VIEW.height) + 1000.0));
+        let peer_start = offset(&mut app, peer);
+        let mut now = 16;
+        while app.drag_autoscroll_wake_ms().is_some() {
+            assert!(now < 16 * 400, "{pane:?}: the ticks never stopped");
+            pass(&mut app, &clock, pane, now);
+            // A Source drive moves the Preview offset; show its frame as a receipt would.
+            show_frame(&mut app);
+            now += 16;
+        }
+        assert!(
+            offset(&mut app, peer) > peer_start,
+            "{pane:?}: the synced {peer:?} did not move"
+        );
+        assert!(app.preview_dragging || app.app.editor.dragging_selection);
+    }
 }
