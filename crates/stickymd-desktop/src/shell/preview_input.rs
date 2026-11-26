@@ -104,14 +104,15 @@ impl<H: Host> DesktopShell<H> {
             return;
         };
         let document_y = y + frame.scroll_y();
-        let hit = frame.hit_test(x, document_y);
+        let hit = frame.try_hit_test(x, document_y);
         self.preview_selection = if self.modifiers.shift_key() {
+            // Shift over nothing selectable keeps the end, as a drag there does.
             PreviewSelection {
                 anchor: self.preview_selection.anchor,
-                active: hit,
+                active: hit.unwrap_or(self.preview_selection.active),
             }
         } else {
-            PreviewSelection::caret(hit)
+            PreviewSelection::caret(hit.unwrap_or(0))
         };
         self.preview_press_action = frame.action_at(x, document_y).cloned();
         self.preview_press_position = Some(self.cursor_position);

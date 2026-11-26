@@ -42,6 +42,37 @@ fn below_a_wrapped_paragraph_the_hit_stays_on_the_visible_rows() {
     }
 }
 
+/// Scrolled so the row above the first visible one has its glyphs above the top but its line box
+/// still inside: cosmic-text skips that row, the first visible row starts below the top, and the
+/// plain hit at the top is byte 0 of the whole paragraph. The visible hit is the first row's.
+#[test]
+fn above_a_wrapped_paragraph_the_hit_stays_on_the_visible_rows() {
+    let text = "word ".repeat(3000);
+    let mut projection = projection(&text);
+    let row = projection.buffer.layout_runs().next().unwrap().line_height;
+    projection.scroll_by(row * 20.0 - 1.0);
+    let first = projection.buffer.layout_runs().next().unwrap();
+    assert!(
+        first.line_top > 0.0,
+        "the setup needs a first row below the top"
+    );
+    let first_start = first.glyphs.iter().map(|glyph| glyph.start).min().unwrap();
+    assert!(first_start > 0);
+    let padding = projection.padding();
+    assert_eq!(
+        projection.hit_test(40.0, padding),
+        0,
+        "the plain hit answers the start of the whole logical line"
+    );
+    for y in [-400.0, 0.0, padding] {
+        let visible = projection.hit_test_visible(40.0, y);
+        assert!(
+            visible >= first_start && visible < first_start + 80,
+            "{y}: {visible} is not on the first visible row from {first_start}"
+        );
+    }
+}
+
 /// A last visible row that ends its line keeps the plain answer: below a short note, the end.
 #[test]
 fn below_a_row_that_ends_its_line_the_hit_is_that_end() {

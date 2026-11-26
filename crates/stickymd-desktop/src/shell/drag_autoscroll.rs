@@ -51,7 +51,8 @@ impl<H: Host> DesktopShell<H> {
 
     /// Moves the Source selection's active end to `position`, clamped into the Source pane and
     /// onto its visible rows, so a pointer outside the pane or the window selects up to the
-    /// pane's edge and never past it.
+    /// pane's edge and never past it. The end is already on screen, so no caret reveal moves the
+    /// viewport: only the autoscroll does, through the shared scroll path and its Split sync.
     pub(super) fn extend_source_selection(&mut self, position: PhysicalPosition<f64>) {
         let Some(pane) = self.view_geometry().and_then(|geometry| geometry.source) else {
             return;
@@ -62,7 +63,7 @@ impl<H: Host> DesktopShell<H> {
         let (x, y) = clamped_local(pane, position);
         let active = projection.hit_test_visible(x, y);
         self.app.editor.selection = Selection::new(self.app.editor.selection.anchor.byte, active);
-        self.after_presentation_change();
+        self.after_caret_move();
     }
 
     /// After a pointer move in a selection drag: ticks start when the pointer goes past an edge
@@ -78,10 +79,13 @@ impl<H: Host> DesktopShell<H> {
         }
     }
 
-    /// Whether the shown Preview frame was built for the current viewport: no request is pending.
-    fn preview_request_shown(&self) -> bool {
-        self.preview_frame_viewport.is_some()
-            && self.preview_frame_viewport == self.preview_viewport()
+    /// Whether the admitted Preview frame sits at the pane's offset: the last scroll's frame is in.
+    /// Admission writes the frame's own offset back (a layout may clamp it below the request), so
+    /// this holds once it lands and no stale receipt makes it hold early.
+    fn preview_scroll_shown(&self) -> bool {
+        self.preview_frame
+            .as_ref()
+            .is_some_and(|frame| frame.scroll_y() == self.preview_scroll_y)
     }
 
     /// The active end of the drag's selection.
@@ -106,29 +110,35 @@ impl<H: Host> DesktopShell<H> {
             self.drag_autoscroll = None;
             return;
         };
-        if pane == ScrollPane::Preview && !self.preview_request_shown() {
+        if pane == ScrollPane::Preview && !self.preview_scroll_shown() {
             if let Some(clock) = &mut self.drag_autoscroll {
                 clock.deferred(now_ms);
             }
             return;
         }
-        // Either pane may move (Split sync); a tick that moves neither is at an end.
-        let source_scroll = |shell: &Self| shell.projection.as_ref().map(|p| p.scroll());
-        let before = (source_scroll(self), self.preview_scroll_y);
-        let before_active = self.drag_active(pane);
+        // Either pane may move (Split sync). Compared after the hit as well, so a tick whose
+        // scroll is undone or clamped away counts as no move: a tick that moves nothing is at an
+        // end of the document.
+        let state = |shell: &Self| {
+            (
+                shell.projection.as_ref().map(|p| p.scroll()),
+                shell.preview_scroll_y,
+                shell.drag_active(pane),
+            )
+        };
+        let before = state(self);
         let dpi = self.shell_dpi().unwrap_or(1.0);
         self.scroll_pane_by(pane, autoscroll_pixels(overshoot, dpi, elapsed));
-        let scrolled = (source_scroll(self), self.preview_scroll_y) != before;
         let position = self.cursor_position;
         match pane {
             ScrollPane::Source => self.extend_source_selection(position),
             ScrollPane::Preview => {
                 // A press whose view scrolled under it is a drag, not a link click.
-                self.preview_drag_moved |= scrolled;
+                self.preview_drag_moved |= self.preview_scroll_y != before.1;
                 self.extend_preview_selection(position);
             }
         }
-        if scrolled || self.drag_active(pane) != before_active {
+        if state(self) != before {
             if let Some(clock) = &mut self.drag_autoscroll {
                 clock.moved(now_ms);
             }

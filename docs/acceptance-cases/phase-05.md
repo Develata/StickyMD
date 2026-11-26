@@ -4,7 +4,7 @@
 
 | ID | Contract | Mode | Entry | Status |
 | --- | --- | --- | --- | --- |
-| P05-S01 | 09 drag-selection-autoscroll; 07 source-editor; 06 Preview text selection | Automated | `cargo test -p stickymd-desktop --lib --locked -- drag_autoscroll` and `cargo test -p stickymd-render --lib --locked -- hit_visible` | AUTOMATED PASS |
+| P05-S01 | 09 drag-selection-autoscroll; 07 source-editor; 06 Preview text selection | Automated | `cargo test -p stickymd-desktop --lib --locked -- drag_autoscroll` and `cargo test -p stickymd-render --lib --locked -- hit_visible a_pixel_scroll_stops` | AUTOMATED PASS |
 
 USER approved the contract on 2026-11-27 after reporting that a long selection could not continue past the window.
 
@@ -38,24 +38,28 @@ test moves. Preview frames arrive through the real completion entry
 - [:164](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L164): past the bottom of the window, the
   end reaches the last row; before the fix, Source stayed at the press. Six still ticks scroll by the overshoot's
   step, the end never moves back, and each pass asks to wake for the next tick.
-- [:222](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L222): the same upward, pointer in the
+- [:220](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L220): the same upward, pointer in the
   toolbar.
-- [:265](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L265): no tick inside the pane.
-- [:290](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L290): coming back inside stops the ticks,
+- [:263](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L263): no tick inside the pane.
+- [:288](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L288): coming back inside stops the ticks,
   and leaving again restarts them.
-- [:315](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L315): release, blur, view switch, resize,
+- [:311](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L311): release, blur, view switch, resize,
   minimize, and input going away each end the drag. Input going away is covered as the effect itself, followed by a
   tick, a release, or a move. Nothing moves afterwards.
-- [:403](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L403): one wrapped paragraph; the Source end
+- [:399](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L399): one wrapped paragraph; the Source end
   stays on screen.
-- [:435](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L435): Preview waits for its frame, and a
-  stale receipt does not release it.
-- [:477](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L477): a screen of thematic breaks never
+- [:431](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L431): Preview waits for its frame. A stale
+  receipt does not release it; a receipt whose layout clamps the offset does.
+- [:508](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L508): a screen of thematic breaks never
   moves the end back.
-- [:508](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L508): events at 1, 8 and 15 ms move
+- [:539](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L539): events at 1, 8 and 15 ms move
   nothing; the ticks stop at the end and restart on a move.
-- [:546](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L546): a link press that autoscrolled opens
+- [:577](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L577): a link press that autoscrolled opens
   nothing, and the same press without a scroll opens the link.
+- [:622](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L622): a note that fits its pane stops
+  ticking after one tick.
+- [:640](../../crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs#L640): Shift and a press over only rules
+  keep the end.
 
 Pure parts have their own tests:
 
@@ -67,11 +71,17 @@ Pure parts have their own tests:
 - [:156](../../crates/stickymd-desktop/src/scroll/drag_autoscroll.rs#L156): bad input.
 - [render hit_visible_tests.rs:18](../../crates/stickymd-render/src/source/geometry/hit_visible_tests.rs#L18): the plain
   hit below a wrapped paragraph is its end, while the visible hit stays on screen.
-- [:47](../../crates/stickymd-render/src/source/geometry/hit_visible_tests.rs#L47): a row that ends its line keeps the
+- [:49](../../crates/stickymd-render/src/source/geometry/hit_visible_tests.rs#L49): above it, the plain hit at the top
+  is byte 0 of the paragraph; the visible hit is the first visible row.
+- [:78](../../crates/stickymd-render/src/source/geometry/hit_visible_tests.rs#L78): a row that ends its line keeps the
   plain answer.
+- [scrollbar.rs:317](../../crates/stickymd-render/src/source/scrollbar.rs#L317): a pixel scroll stops at the last
+  screen of a short note and of one wrapped line.
 
 Each guarded behaviour was checked by removing it: the test that pins it then fails. That covers every drag end, the
-visible hit, the Preview wait, the empty-hit rule, the tick period, the stop at the end, and the link rule.
+visible hit at both edges, the Preview wait, the empty hit for drags and Shift-presses, the tick period, the stop at
+the end, the end clamp, no caret reveal, and the link rule. Two cross-model review rounds (Codex) led to these;
+findings and declined items are listed in the branch's commit messages.
 
 Named gaps, not new manual rows:
 

@@ -8,10 +8,12 @@
 - **验收：** [Phase 05](acceptance-cases/phase-05.md) P05-S01（程序断言）；原生的窗外指针事件与真实触控板手感为具名缺口。
 - **代码：** `crates/stickymd-desktop/src/scroll/drag_autoscroll.rs`（越界距离、每次唤醒的滚动量与唤醒时钟，纯函数）、
   `crates/stickymd-desktop/src/shell/drag_autoscroll.rs`（Source 夹紧命中、Preview 一次一步、到端停止、结束两种选区拖动）；
-  Render 层 `source/geometry.rs` 的 `hit_test_visible`（命中留在可见行）与 Preview 的 `try_hit_test`（无可选内容时为空）；
+  Render 层 `source/geometry.rs` 的 `hit_test_visible`（上下两端命中都留在可见行）、`source/scrollbar.rs` 的 `clamp_scroll_to_end`
+  （像素滚动停在最后一屏，滚轮同受益）与 Preview 的 `try_hit_test`（无可选内容时为空）；
   接线在 `shell/pointer.rs`（移动与松开）、`shell/preview_input.rs`（空命中保持端点）、`shell/caret_runtime.rs`（`advance_and_next_wake`）、
   `lifecycle.rs`（失焦）、`preview_runtime.rs`（切换视图）、`presentation.rs`（resize 与最小化）、`window_runtime.rs`（输入停用）。
-  跨模型审查（Codex，2026-11-27）的 2 个 BLOCKER 与 4 个 SHOULD_FIX 已逐条核实并修复，各有回归测试。
+  跨模型审查（Codex，2026-11-27）两轮：第一轮 2 个 BLOCKER 与 4 个 SHOULD_FIX、修复复审 2 个 BLOCKER 与 5 个 SHOULD_FIX，
+  逐条核实后修复并各有回归测试；未修的两项（宿主延迟呈现、千万像素级偏移的 `f32` 精度）理由见分支提交说明。
 
 2026-11-26 macOS 视图诊断（审查 F7 的 A，USER 2026-11-24；自 `737d95e` 移植，[审查修复报告](report/2026-11-24-m5-producers-review-fixes.md)末节）：
 

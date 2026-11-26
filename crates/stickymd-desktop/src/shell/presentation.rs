@@ -107,6 +107,12 @@ impl<H: Host> DesktopShell<H> {
             self.app.editor.scroll.vertical_px = scroll.vertical;
             self.app.editor.scroll.horizontal_px = scroll.horizontal;
         }
+        self.after_caret_move();
+    }
+
+    /// What follows a caret or selection change that leaves the viewport where it is: a selection
+    /// drag's end is on screen by construction (plan 09 #drag-selection-autoscroll).
+    pub(super) fn after_caret_move(&mut self) {
         self.sync_preedit();
         self.reset_caret_blink();
         self.update_ime_area();
