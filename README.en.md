@@ -222,9 +222,9 @@ app, choose Open Anyway in System Settings > Privacy & Security.
   lives in `~/Library/Application Support/StickyMD/<app name>/note/`. Between versions that use this layout, replacing the app
   with a newer one of the same name keeps the same note. A copied and renamed app gets a new note only if no note exists yet
   under that name; the old note stays where it was.
-- **Portable:** create a new, empty folder on this Mac, drag `StickyMD.app` itself into it with Finder and open it there; the
-  note is the `note/` beside it, and if the folder already holds a `note/`, StickyMD opens that note. Moving only the outer `StickyMD/` folder is not enough: macOS keeps running the app from a read-only
-  random location. An app in a subfolder of Applications (such as `/Applications/StickyMD/StickyMD.app`) is still portable,
+- **Portable:** create a new folder in your home folder, drag `StickyMD.app` itself into it with Finder and open it there; the
+  note is the `note/` beside it, and if the folder already holds a `note/`, StickyMD uses it. Moving only the outer `StickyMD/`
+  folder may not be enough: macOS can keep running the app from a read-only random location. An app in a subfolder of Applications (such as `/Applications/StickyMD/StickyMD.app`) is still portable,
   and replacing that subfolder replaces its `note/` too.
 - **Do not open the app where it was unzipped in Downloads:** macOS may run it from a read-only random location, and StickyMD
   then reports that the folder is not writable and quits.
@@ -297,8 +297,8 @@ document state.
 
 **How do I create another scratchpad?**
 
-Copy the entire StickyMD directory. Different directories may run together; one directory allows
-only one instance.
+Copy the entire StickyMD directory (for macOS portable, the folder you already dragged the app into). Different directories
+may run together; one directory allows only one instance.
 
 **How do I move or back up my note?**
 
