@@ -24,7 +24,7 @@
 - **安装版（推荐）：** 把 `StickyMD.app` 拖进“应用程序”（`/Applications` 或个人的 `~/Applications`）再打开。便签存在
   `~/Library/Application Support/StickyMD/StickyMD/note/`。已经采用这一布局的版本之间，用同名的新版本替换 app，打开的仍是原来那张便签；
   从更早、直接在“应用程序”里运行过的版本升级时，旧便签在 `/Applications/note/`，需要按 README 手工迁移。
-- **便携版：** 用访达把 `StickyMD.app` 本身拖进你选的文件夹再打开，便签在 app 旁边的 `note/`，和 Windows 一样复制整个文件夹得到第二张便签。
+- **便携版：** 在本机新建一个空文件夹，用访达把 `StickyMD.app` 本身拖进去再打开，便签在 app 旁边的 `note/`，和 Windows 一样复制整个文件夹得到第二张便签。
   只移动解压出的外层 `StickyMD/` 文件夹不够，系统仍会把 app 放到只读的随机位置运行。
 - **第一次打开：** 程序是 ad-hoc 签名。若 macOS 拦下，到“系统设置 → 隐私与安全性”点“仍要打开”并确认。实际的对话框与步骤
   以 Phase 18 的下载路径验收为准。

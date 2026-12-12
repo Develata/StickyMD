@@ -196,7 +196,7 @@ MathScratch/
 - **安装版（推荐）：** 把 `StickyMD.app` 拖进“应用程序”（`/Applications` 或 `~/Applications`）再打开，便签在
   `~/Library/Application Support/StickyMD/<app 名>/note/`。已采用这一布局的版本之间，用同名新版替换 app 仍打开原来的便签。
   复制 app 并改名，只有该名字的便签目录尚不存在时才得到新的一张；改名后原来那张留在原处。
-- **便携版：** 用访达把 `StickyMD.app` 本身拖进你选的文件夹再打开，便签在旁边的 `note/`。只移动外层的 `StickyMD/` 文件夹不够，
+- **便携版：** 在本机新建一个空文件夹，用访达把 `StickyMD.app` 本身拖进去再打开，便签在旁边的 `note/`；文件夹里已有 `note/` 时，打开的是那一张。只移动外层的 `StickyMD/` 文件夹不够，
   系统仍会把 app 放到只读的随机位置运行。app 在“应用程序”的子文件夹里（如 `/Applications/StickyMD/StickyMD.app`）也仍是便携版，
   整体替换这个子文件夹会连同其中的 `note/` 一起替换。
 - **不要在“下载”里解压出的原地打开：** 系统可能把它放到只读的随机位置运行，程序提示“当前目录不可写”后退出。

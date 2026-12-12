@@ -46,7 +46,8 @@
 ## D 下载路径（M4，`mac-test`，候选包）
 
 对同一份候选 ZIP 的独立下载副本，每一种都记录实际运行路径、Note Root 身份、提示与退出码，并确认另一个 Note Root 没有写入；成功启动的，
-保存后重开一次（[安装版报告](../report/2026-11-19-macos-installed-note-location-r2.md)第 8 节）。
+保存后重开一次。步骤以下面各行为准；来源是[安装版报告](../report/2026-11-19-macos-installed-note-location-r2.md)第 8 节，
+其中“移动外层文件夹”一步已被 [RISK 报告](../report/RISK-macos-portable-folder-move.md)证伪。
 
 | ID | Requirement | Mode | Evidence | Status |
 | --- | --- | --- | --- | --- |
