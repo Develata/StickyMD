@@ -12,6 +12,9 @@ All notable changes are recorded here.
   before the source freeze.
 - macOS: the app copied straight into an Applications folder keeps its note in
   `~/Library/Application Support/StickyMD/<app name>/note/`; anywhere else the note stays beside the app (Phase 18).
+- macOS: the portable setup, its upgrade step and the not-writable prompt now say to drag `StickyMD.app` itself with Finder,
+  because moving only the unzipped folder left the app translocated on macOS 27.2
+  ([`RISK-macos-portable-folder-move`](docs/report/RISK-macos-portable-folder-move.md)).
 - Copy semantics, the copy side strip, notices and the end-of-document room (Phase 17).
 - macOS: a window placement is confirmed to the precision AppKit places windows (whole points), so a placement at scale 2 no
   longer ends in "窗口未能到达目标位置（Failed）" when its target falls on an odd physical pixel; Windows judges as before.
