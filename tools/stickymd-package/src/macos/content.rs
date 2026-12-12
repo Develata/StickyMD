@@ -288,7 +288,7 @@ mod tests {
         for phrase in [
             "drag StickyMD.app into Applications",
             "~/Library/Application Support/StickyMD/StickyMD/note/",
-            "move the whole StickyMD folder",
+            "drag StickyMD.app itself",
             "ad-hoc signed",
             "Open Anyway",
             "SHA-256",

@@ -125,8 +125,8 @@ pub fn unwritable_advice(root: &NoteRoot, error: &RuntimePathsError) -> String {
         (Mode::Installed { .. }, false) => {
             format!("当前目录不可写：{}", root.path.display())
         }
-        (Mode::Portable, false) => "当前目录不可写，请先把 StickyMD.app 拖进“应用程序”，\
-             或把整个 StickyMD 文件夹移到别处。"
+        (Mode::Portable, false) => "当前目录不可写，请先用访达把 StickyMD.app 本身\
+             拖进“应用程序”或别的文件夹。"
             .to_owned(),
         (Mode::Development, false) => "当前目录不可写，请将程序移动到有写权限的文件夹。".to_owned(),
     }
@@ -304,7 +304,7 @@ mod tests {
         note_root.mode = Mode::Portable;
         assert_eq!(
             unwritable_advice(&note_root, &error),
-            "当前目录不可写，请先把 StickyMD.app 拖进\u{201c}应用程序\u{201d}，或把整个 StickyMD 文件夹移到别处。"
+            "当前目录不可写，请先用访达把 StickyMD.app 本身拖进\u{201c}应用程序\u{201d}或别的文件夹。"
         );
         note_root.mode = Mode::Installed {
             key: "StickyMD".into(),
