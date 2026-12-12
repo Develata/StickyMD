@@ -1329,8 +1329,8 @@ fn translocation_checks_refuse_bad_samples() {
         window: Some("Window { id: 64, layer: 8, onscreen: true }".into()),
         // The product's portable advice (plan 05), after a warning the product may print first.
         stderr: "the accent popup could not be turned off; holding a key may add characters\n\
-                 当前目录不可写，请先把 StickyMD.app 拖进\u{201c}应用程序\u{201d}，或把整个 StickyMD \
-                 文件夹移到别处。\n\ncannot create a file: Read-only file system (os error 30)\n"
+                 当前目录不可写，请先用访达把 StickyMD.app 本身拖进\u{201c}应用程序\u{201d}或别的\
+                 文件夹。\n\ncannot create a file: Read-only file system (os error 30)\n"
             .into(),
         stderr_unreadable: None,
         unanswered: None,
@@ -1593,10 +1593,9 @@ fn translocation_checks_refuse_bad_samples() {
     assert!(!TRANSLOCATED_PROMPT.contains(GENERIC_ADVICE));
     // The prompt on the first line passes too.
     let (v, row) = verdict(Observed {
-        stderr:
-            "当前目录不可写，请先把 StickyMD.app 拖进\u{201c}应用程序\u{201d}，或把整个 StickyMD \
-                 文件夹移到别处。\n\ncannot create a file: Read-only file system (os error 30)\n"
-                .into(),
+        stderr: "当前目录不可写，请先用访达把 StickyMD.app 本身拖进\u{201c}应用程序\u{201d}或别的\
+                 文件夹。\n\ncannot create a file: Read-only file system (os error 30)\n"
+            .into(),
         ..good()
     });
     assert_eq!(v, Verdict::Pass, "{}", row.json());
@@ -1607,8 +1606,9 @@ fn translocation_checks_refuse_bad_samples() {
     );
     // Gate review D8: the prompt's line starts with 当前目录不可写 (plan 05 keeps the prefix), so
     // another prefix before it is a prompt about something else and fails; the advice the
-    // product gave before Phase 18 (move only the `.app`), or half of today's, is not the
-    // advice, and the prompt check does not pass.
+    // product gave before Phase 18 (move the `.app` elsewhere), the advice of the first 0.3.0
+    // candidates (move the whole StickyMD folder, which leaves the app translocated), or half of
+    // today's, is not the advice, and the prompt check does not pass.
     let prompt = |stderr: &str| {
         let (_, row) = verdict(Observed {
             stderr: stderr.into(),
@@ -1624,8 +1624,8 @@ fn translocation_checks_refuse_bad_samples() {
     for (stderr, expected) in [
         (
             format!(
-                "启动失败：当前目录不可写，请先把 StickyMD.app 拖进\u{201c}应用程序\u{201d}，\
-                 或把整个 StickyMD 文件夹移到别处。{cause}"
+                "启动失败：当前目录不可写，请先用访达把 StickyMD.app 本身拖进\u{201c}应用程序\u{201d}\
+                 或别的文件夹。{cause}"
             ),
             Verdict::Fail,
         ),
@@ -1634,7 +1634,16 @@ fn translocation_checks_refuse_bad_samples() {
             Verdict::NotTested,
         ),
         (
-            format!("当前目录不可写，或把整个 StickyMD 文件夹移到别处。{cause}"),
+            format!(
+                "当前目录不可写，请先把 StickyMD.app 拖进\u{201c}应用程序\u{201d}，\
+                 或把整个 StickyMD 文件夹移到别处。{cause}"
+            ),
+            Verdict::NotTested,
+        ),
+        (
+            format!(
+                "当前目录不可写，请先用访达把 StickyMD.app 本身拖进\u{201c}应用程序\u{201d}。{cause}"
+            ),
             Verdict::NotTested,
         ),
         // Gate review round 2, R2-2: the line is the product's whole sentence, character for
@@ -1642,22 +1651,22 @@ fn translocation_checks_refuse_bad_samples() {
         // more after it, is not the prompt; the exact sentence passes, after a CRLF line too.
         (
             format!(
-                "当前目录不可写。以下两种办法均无效：请先把 StickyMD.app 拖进\u{201c}应用程序\u{201d}，\
-                 或把整个 StickyMD 文件夹移到别处。{cause}"
+                "当前目录不可写。以下两种办法均无效：请先用访达把 StickyMD.app 本身拖进\
+                 \u{201c}应用程序\u{201d}或别的文件夹。{cause}"
             ),
             Verdict::NotTested,
         ),
         (
             format!(
-                "当前目录不可写，请先把 StickyMD.app 拖进\u{201c}应用程序\u{201d}，\
-                 或把整个 StickyMD 文件夹移到别处。（已忽略）{cause}"
+                "当前目录不可写，请先用访达把 StickyMD.app 本身拖进\u{201c}应用程序\u{201d}\
+                 或别的文件夹。（已忽略）{cause}"
             ),
             Verdict::NotTested,
         ),
         (
             format!(
-                "a warning\r\n当前目录不可写，请先把 StickyMD.app 拖进\u{201c}应用程序\u{201d}，\
-                 或把整个 StickyMD 文件夹移到别处。\r\n{cause}"
+                "a warning\r\n当前目录不可写，请先用访达把 StickyMD.app 本身拖进\
+                 \u{201c}应用程序\u{201d}或别的文件夹。\r\n{cause}"
             ),
             Verdict::Pass,
         ),

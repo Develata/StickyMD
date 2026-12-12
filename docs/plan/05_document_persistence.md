@@ -127,8 +127,11 @@ create-new、写 sentinel、flush、删除；删除失败也视为环境不可�
 
 > 当前目录不可写，请将程序移动到有写权限的文件夹。
 
-macOS 保留“当前目录不可写”这个前缀：`.app` 在 bundle 里的便携版后接“请先把 StickyMD.app 拖进“应用程序”，或把整个 StickyMD
-文件夹移到别处。”（下载后未移动、运行在随机化只读路径上的 app 走这一句）；安装版后接实际的 Note Root；开发构建没有可拖动的 `.app`，沿用上面的通用提示。
+macOS 保留“当前目录不可写”这个前缀：`.app` 在 bundle 里的便携版后接“请先用访达把 StickyMD.app 本身拖进“应用程序”或别的文件夹。”
+（下载后未移动、运行在随机化只读路径上的 app 走这一句）。
+依据是 macOS 27.2 上的观察：用访达在同一卷内移动 `.app` 本身后不再随机化，只移动外层的 `StickyMD/` 文件夹仍随机化
+（`RISK-macos-portable-folder-move`；USER 批准 2026-12-13）。
+安装版后接实际的 Note Root；开发构建没有可拖动的 `.app`，沿用上面的通用提示。
 
 禁止 fallback 到 `%APPDATA%`、`%LOCALAPPDATA%`、Documents、注册表或任何用户配置目录。
 

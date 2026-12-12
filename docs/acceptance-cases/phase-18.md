@@ -22,7 +22,7 @@
 | P18-L08 | 同一个键的两个副本互斥（发布门）：覆盖两个安装位置，以及大小写敏感与不敏感两种卷 | Automated | [tests.rs:309](../../apps/stickymd-mac/src/note_root/tests.rs#L309) 系统与家目录两个位置、同名与只差大小写（默认的不区分大小写卷）都是第二实例；[:359](../../apps/stickymd-mac/src/note_root/tests.rs#L359)（`--ignored`，区分大小写的 APFS 映像，2026-11-19 本机通过）两个位置的同名副本互斥，只差大小写得到两张；发布证明中两个测试各自测得所在卷的大小写并记入收据（P18-G01） | AUTOMATED PASS |
 | P18-L09 | 不同键的两个副本可以同时运行 | Automated | [tests.rs:309](../../apps/stickymd-mac/src/note_root/tests.rs#L309) 中 `StickyMD copy` 与 `StickyMD` 同时为第一实例 | AUTOMATED PASS |
 | P18-L10 | P16-S11、P16-S14 在安装版下照旧成立 | Automated | S14：[tests.rs:410](../../apps/stickymd-mac/src/note_root/tests.rs#L410) 安装版替换 `note/` 后配置仍写入原目录，删除后配置保存失败、新目录里没有写入。资产端口与配置端口取自 `mac_io_ports` 中同一个 `note/` 句柄的副本（[adapter.rs](../../apps/stickymd-mac/src/persistence/adapter.rs)，与模式无关），它跟随句柄的行为由 [assets/storage.rs:363](../../apps/stickymd-mac/src/assets/storage.rs#L363) 证明。S11 的监视器只按 Note Directory 的路径注册，与模式无关，沿用 `platform::macos::file_watch::tests` | AUTOMATED PASS |
-| P18-L11 | 不可写提示保留“当前目录不可写”前缀；bundle 内的便携版建议拖进“应用程序”或移动整个文件夹，安装版指明 Note Root | Automated | [paths.rs:288](../../apps/stickymd-mac/src/paths.rs#L288) 三种模式的提示都以“当前目录不可写”开头；[tests.rs:443](../../apps/stickymd-mac/src/note_root/tests.rs#L443) 安装版建不出目录时，提示带这个前缀与完整的 Note Root；[paths.rs:186](../../apps/stickymd-mac/src/paths.rs#L186)（`--ignored`，exFAT）卷提示 | AUTOMATED PASS |
+| P18-L11 | 不可写提示保留“当前目录不可写”前缀；bundle 内的便携版建议用访达把 app 本身拖进“应用程序”或别的文件夹，安装版指明 Note Root | Automated | [paths.rs:288](../../apps/stickymd-mac/src/paths.rs#L288) 三种模式的提示都以“当前目录不可写”开头；[tests.rs:443](../../apps/stickymd-mac/src/note_root/tests.rs#L443) 安装版建不出目录时，提示带这个前缀与完整的 Note Root；[paths.rs:186](../../apps/stickymd-mac/src/paths.rs#L186)（`--ignored`，exFAT）卷提示 | AUTOMATED PASS |
 | P18-L12 | 唤醒记录：显式启动第二个进程、对同一 bundle 再次打开、在访达里双向打开两个不同键的安装副本，分别记录 PID、Note Root 与显示的窗口（只记录，不作门） | Manual | 尚未运行 | NOT TESTED |
 | P18-L13 | Windows 不变：`apps/stickymd-mac/` 与 `crates/stickymd-posix/` 的源码不进入 Windows 资格化模块与 Windows CI lane（两者的 `Cargo.toml` 会改变 feature 合并，所以对全部模块都是输入）；共享 crate 不改 | Automated | [fingerprint/tests.rs:637](../../tools/stickymd-smoke/src/qualification/module_ledger/fingerprint/tests.rs#L637) 与 [ci/selection/tests.rs:54](../../tools/stickymd-smoke/src/ci/selection/tests.rs#L54) macOS 宿主的源码只选它自己、[:95](../../tools/stickymd-smoke/src/ci/selection/tests.rs#L95) POSIX 源码只选 macOS 宿主；`cargo check -p stickymd-posix -p stickymd-mac --target x86_64-pc-windows-msvc` 通过（两者在 Windows 上为空）；四个共享 crate 与 `apps/stickymd-win` 无改动 | AUTOMATED PASS |
 
@@ -46,13 +46,14 @@
 ## D 下载路径（M4，`mac-test`，候选包）
 
 对同一份候选 ZIP 的独立下载副本，每一种都记录实际运行路径、Note Root 身份、提示与退出码，并确认另一个 Note Root 没有写入；成功启动的，
-保存后重开一次（[安装版报告](../report/2026-11-19-macos-installed-note-location-r2.md)第 8 节）。
+保存后重开一次。步骤以下面各行为准；来源是[安装版报告](../report/2026-11-19-macos-installed-note-location-r2.md)第 8 节，
+其中“移动外层文件夹”一步已被 [RISK 报告](../report/RISK-macos-portable-folder-move.md)证伪。
 
 | ID | Requirement | Mode | Evidence | Status |
 | --- | --- | --- | --- | --- |
 | P18-D01 | 解压后拖进 `/Applications` 再打开：安装版，便签在 `~/Library/Application Support/StickyMD/StickyMD/note/` | Manual | 尚未运行 | NOT TESTED |
 | P18-D02 | 拖进 `~/Applications` 再打开：安装版，同一个键 | Manual | 尚未运行 | NOT TESTED |
-| P18-D03 | 把外层文件夹移到别处再打开：便携版，便签在 app 旁边 | Manual | 尚未运行 | NOT TESTED |
+| P18-D03 | 用访达把 `StickyMD.app` 本身拖进别的文件夹再打开：便携版，便签在 app 旁边 | Manual | 尚未运行 | NOT TESTED |
 | P18-D04 | 在解压原地打开：区分被 Gatekeeper 拦下、随机化后提示退出（不写文件）、未随机化而正常以便携版启动三种情形 | Manual | 尚未运行 | NOT TESTED |
 | P18-D05 | 真实下载路径：浏览器下载、访达首开（系统拦下时才在“隐私与安全性”中“仍要打开”，并记录是否被拦）、保存、退出后重开；在第一个公开包的候选上做一次 | Manual | 尚未运行 | NOT TESTED |
 
