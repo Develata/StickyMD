@@ -44,7 +44,7 @@
   `tools/stickymd-smoke/src/release/platform_inputs.rs`（排除表 v2）、`governance/package_boundary.rs`（编译器看不到的边）、`governance/product_boundary.rs`（产品发布图的编译期输入，USER 2026-11-22“采用 B”）；
   `tools/release/invoke-package.ps1`、`build-app.sh`、`release-macos.yml` 的打包与 SBOM 步骤改调打包工具。M5 的核对程序尚未实现。
 
-2026-11-19 Phase 18 macOS 安装版与公开分发（下一版本）：
+2026-11-19 Phase 18 macOS 安装版与公开分发（`v0.3.0` 起，2026-12-20 发布）：
 
 - **Plan：** `01` Note Root、Platform Build Input Fingerprint、Release Attachment Set；`02` `portable-and-installed` 与 macOS 节；
   `04`、`09` 启动顺序与 macOS 单实例；`05` `note-root`、`startup-sequence`、`program-directory-identity`、`macos-storage`；`08` 资产位置；
@@ -55,10 +55,11 @@
   `tools/stickymd-smoke/src/release`（`platform_inputs` 指纹与沿用、`attachments` 附件集合、`macos/` 晋升与 resolver）与
   `tools/stickymd-package`（2026-11-21 起：`platform`、`notices` 按平台、`macos/` 打包、清单与 SBOM）、`qualification/reuse.rs`（Windows 候选接受可沿用的构建来源）、
   `.github/workflows/release-macos.yml`、`promote-release.yml`、`.github/actions/verify-release-candidates`。
-  两个 workflow 尚未 dispatch；macOS 就绪核对（M5）尚未实现。
+  两个 workflow 已在 `v0.3.0` 上真实运行，macOS 就绪核对（M5）为 `ready=true`，见[候选与发布记录](report/2026-11-26-v0.3.0-candidate-preparation.md)；
+  矩阵中 P18-P04、P08、P09 等行的状态尚未随之更新。
 - **依据：** [分发报告（修订版）](report/2026-11-19-macos-public-distribution-decision-r2.md)、[安装版报告（修订版）](report/2026-11-19-macos-installed-note-location-r2.md)。
 
-2026-11-14 Phase 17 设计；2026-11-16 起在分支 `feat/phase-17-copy-notices` 实现（下一版本，尚未发布）：
+2026-11-14 Phase 17 设计；2026-11-16 起在分支 `feat/phase-17-copy-notices` 实现（随 `v0.3.0` 于 2026-12-20 发布）：
 
 - **Plan：** `02` `copy-what-you-see`、`04` `notice-state`、`06` `preview-copy-semantics` / `preview-copy-rail`、
   `09` `notices` / `vertical-scrollbars`（Preview 文末留白）、`07` 复制反馈、`11` `phase-17-copy-and-notices`。

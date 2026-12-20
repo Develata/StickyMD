@@ -20,14 +20,16 @@ StickyMD 是一个极致轻量、常驻 Windows 11 桌面的便携式 Markdown �
   模式只由位置决定，任何失败都不回退到别的位置。
 - 核心本体对象只有：Note、Document Text、Preview、Managed Image Asset、Runtime Config、Window Placement、Editor Session。
 
-当前仓库状态：**`v0.2.0` 已从 exact source
-`fc97e83adfc6dcd3d29b42f924d9476a120647ac` 正式发布**（2026-11-18）。公开 portable ZIP、checksum
-与 SBOM 来自候选 run `44046334056` 的同一份 artifact，经 TAG、DRAFT、PUBLISH 晋升 workflow
-与来源证明校验，未重新构建。发布 readiness 为 `READY`（Windows 11 25H2）：P12-M05 与 Tier B
-单屏 DPI 组为 USER 逐项豁免，上一版 Windows、Tier O 与 Tier C 保持未测，没有使用整版例外。
-macOS 版从本版本源码本机构建、不提供下载，0.2.0 构建的验收没有重跑。详见
-[`v0.2.0` 候选与发布记录](docs/report/2026-11-17-v0.2.0-candidate-preparation.md)。
+当前仓库状态：**`v0.3.0` 已从 exact source
+`7264efc68b994d59d3f0671571b5f629ee2f21ec` 正式发布**（2026-12-20），第一次同时附 Windows x64 与 macOS arm64
+两个平台的集合，两边都在该提交上构建。公开的六件附件来自候选 run `49009962777`（Windows）与 `49009957933`（macOS）的
+同一份 artifact，经 TAG、DRAFT、PUBLISH 晋升 workflow 与来源证明校验，未重新构建。两个平台的 readiness 都通过：
+Windows 为 `READY`（Windows 11 26H2），本版没有人工通过，Tier A 16 项与 Tier B 单屏 DPI 组为 USER 豁免，Windows 11 25H2、
+Tier O 与 Tier C 保持未测；macOS 为 `ready=true`，豁免 4 行。没有使用整版例外。详见
+[`v0.3.0` 候选与发布记录](docs/report/2026-11-26-v0.3.0-candidate-preparation.md)。
 
+`v0.2.0` 的 exact source 仍为 `fc97e83adfc6dcd3d29b42f924d9476a120647ac`（只附 Windows，readiness 为 `READY`，
+见 [`v0.2.0` 候选与发布记录](docs/report/2026-11-17-v0.2.0-candidate-preparation.md)），
 `v0.1.3` 的 exact source 仍为 `1d943497b91b704a34e32b3150a923d5113a5f9d`（采用仅限当版的 USER 发布例外，
 技术 readiness 为 `NOT_READY`，见 [`v0.1.3` 候选与发布记录](docs/report/2026-10-22-v0.1.3-candidate-preparation.md)），
 `v0.1.2` 的 exact source 仍为 `e36e61d65536c0cbaa84ee4004f1a289fbcb91dd`（同样采用当版 USER 发布特例，
@@ -37,7 +39,7 @@ macOS 版从本版本源码本机构建、不提供下载，0.2.0 构建的验�
 ignored evidence 保留各自资格化身份。各版本的 tag 和既有资产都不得被后续 `main`
 文档或维护提交冒充为已重建，后续提交不自动继承 exact-artifact 身份或任何当版发布特例。
 
-下一版本起（Phase 18，USER 批准 2026-11-19），一个 Release 同时附 Windows x64 与 macOS arm64 两个平台的集合，两边一起发；
+从 `v0.3.0` 起（Phase 18，USER 批准 2026-11-19），一个 Release 同时附 Windows x64 与 macOS arm64 两个平台的集合，两边一起发；
 “exact source”改为每个平台各记一个构建来源提交：某一平台的发布物在其 Platform Build Input Fingerprint 不变时可以沿用祖先提交上的构建
 （`docs/plan/11_testing_and_release.md#platform-artifact-reuse`），tag 指向发布提交，发布说明为每个平台写明构建来源。
 
