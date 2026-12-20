@@ -363,6 +363,8 @@ const EVERY_SESSION: &[&str] = &[
     "crates/stickymd-desktop/src/scroll/",
     "crates/stickymd-desktop/src/search/",
     "crates/stickymd-desktop/src/shell/caret_runtime.rs",
+    "crates/stickymd-desktop/src/shell/drag_autoscroll.rs",
+    "crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs",
     "crates/stickymd-desktop/src/shell/escape.rs",
     "crates/stickymd-desktop/src/shell/export_runtime.rs",
     "crates/stickymd-desktop/src/shell/guards.rs",

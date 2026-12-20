@@ -135,6 +135,11 @@ impl PreviewFrame {
         self.index.hit_test(x, document_y)
     }
 
+    /// `hit_test`, or `None` where this frame has nothing selectable near `document_y`.
+    pub fn try_hit_test(&self, x: f32, document_y: f32) -> Option<usize> {
+        self.index.try_hit_test(x, document_y)
+    }
+
     pub fn action_at(&self, x: f32, document_y: f32) -> Option<&crate::preview::SpanAction> {
         self.index.action_at(x, document_y)
     }

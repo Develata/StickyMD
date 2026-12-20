@@ -104,14 +104,15 @@ impl<H: Host> DesktopShell<H> {
             return;
         };
         let document_y = y + frame.scroll_y();
-        let hit = frame.hit_test(x, document_y);
+        let hit = frame.try_hit_test(x, document_y);
         self.preview_selection = if self.modifiers.shift_key() {
+            // Shift over nothing selectable keeps the end, as a drag there does.
             PreviewSelection {
                 anchor: self.preview_selection.anchor,
-                active: hit,
+                active: hit.unwrap_or(self.preview_selection.active),
             }
         } else {
-            PreviewSelection::caret(hit)
+            PreviewSelection::caret(hit.unwrap_or(0))
         };
         self.preview_press_action = frame.action_at(x, document_y).cloned();
         self.preview_press_position = Some(self.cursor_position);
@@ -133,8 +134,15 @@ impl<H: Host> DesktopShell<H> {
         let x = (position.x as f32 - pane.x as f32).clamp(0.0, pane.width as f32);
         let y =
             (position.y as f32 - pane.y as f32).clamp(0.0, pane.height as f32) + frame.scroll_y();
-        self.preview_selection.active = frame.hit_test(x, y);
-        self.request_preview_paint();
+        // Where the frame shows nothing selectable (a screen of thematic breaks), the end stays
+        // put rather than jumping to the document start (plan 09 #drag-selection-autoscroll).
+        let Some(active) = frame.try_hit_test(x, y) else {
+            return;
+        };
+        if active != self.preview_selection.active {
+            self.preview_selection.active = active;
+            self.request_preview_paint();
+        }
     }
 
     /// Clears the Preview selection (plan 09 Esc row 5).

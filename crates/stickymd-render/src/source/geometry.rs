@@ -13,6 +13,8 @@ use super::projection::{
 };
 
 #[cfg(test)]
+mod hit_visible_tests;
+#[cfg(test)]
 mod preedit_tests;
 
 pub(super) struct PreeditViewport {
@@ -31,6 +33,7 @@ impl SourceProjection {
             0.0,
         ));
         self.buffer.shape_until_scroll(&mut self.font_system, false);
+        self.clamp_scroll_to_end();
         self.buffer.scroll()
     }
 
@@ -91,6 +94,40 @@ impl SourceProjection {
             .hit(local_x, local_y)
             .map_or(self.canonical.len(), |cursor| self.global_byte(cursor));
         self.nearest_grapheme_boundary(byte)
+    }
+
+    /// `hit_test` for a point that may lie above or below the visible rows, as a pointer dragged
+    /// past the pane does (plan 09 #drag-selection-autoscroll). Past its runs cosmic-text answers
+    /// the end of the last run's whole logical line, or byte 0 of the first run's line, which for
+    /// a wrapped paragraph can be screens away (the first visible row can start below the pane's
+    /// top: a row whose glyphs are scrolled out is skipped even when its line box is not). When
+    /// the last visible row does not end its line, or the first does not start its line, `y_px` is
+    /// held half a pixel inside that row; a row that ends or starts its line keeps the plain
+    /// answer, its own end or start. O(visible rows).
+    pub fn hit_test_visible(&self, x_px: f32, y_px: f32) -> usize {
+        let mut wrapped_top = None;
+        let mut wrapped_bottom = None;
+        for (index, run) in self.buffer.layout_runs().enumerate() {
+            let row_start = run
+                .glyphs
+                .iter()
+                .map(|glyph| glyph.start)
+                .min()
+                .unwrap_or(0);
+            let row_end = run.glyphs.iter().map(|glyph| glyph.end).max().unwrap_or(0);
+            if index == 0 && row_start > 0 {
+                wrapped_top = Some(run.line_top);
+            }
+            wrapped_bottom = (row_end < run.text.len()).then_some(run.line_top + run.line_height);
+        }
+        let mut y_px = y_px;
+        if let Some(top) = wrapped_top {
+            y_px = y_px.max(self.padding() + top + 0.5);
+        }
+        if let Some(bottom) = wrapped_bottom {
+            y_px = y_px.min(self.padding() + bottom - 0.5);
+        }
+        self.hit_test(x_px, y_px)
     }
 
     pub fn caret_rect(&self, byte: usize) -> Option<EditorRect> {

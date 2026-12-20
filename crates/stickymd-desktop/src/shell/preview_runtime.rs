@@ -54,6 +54,7 @@ impl<H: Host> DesktopShell<H> {
         };
         // The drags of the old view end, and refresh the guards, before the note sees the change.
         self.cancel_scrollbar_drag();
+        self.end_selection_drags();
         self.with_session(|app, _, out| app.commit_view_change(prepared, out));
     }
 

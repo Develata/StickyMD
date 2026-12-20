@@ -5,7 +5,7 @@
 - `Layer`: Capability
 - `Status`: Approved Contract
 - `Version`: 0.3.0
-- `Last Review`: 2026-11-24
+- `Last Review`: 2026-11-27
 - `Scope`: Markdown 语义权威、数学语义权威、Owned AST、Preview 调度与 generation、渲染桥接、缓存与资源限制
 
 ---
@@ -249,6 +249,8 @@ row y / height（由所在 visible row 持有）
   复制结果见 #preview-copy-semantics，图片不复制 bitmap。它们不得伪造成普通等宽文本 cluster。
 - `PreviewFrame` 只向 App 暴露 `hit_test`、`selection_rects`、`copy_text`、`action_at`、
   `tooltip_at` 等语义方法；App 不读取 cluster 数组，不依赖 Cosmic Text 类型。
+- 拖选越过 Preview 上下边缘时的自动滚动遵守 `09_windows_shell.md#drag-selection-autoscroll`（USER 批准 2026-11-27）；
+  命中使用已显示帧的几何，不为自动滚动同步重排。
 
 生命周期与缓存：
 

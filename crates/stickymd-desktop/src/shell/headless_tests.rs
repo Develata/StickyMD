@@ -211,11 +211,17 @@ impl MonotonicClock for TestClock {
 /// The stock fixture, on a clock the test moves.
 #[cfg(test)]
 pub(super) fn clocked_fixture() -> (HeadlessApp, TestClock) {
+    clocked_fixture_with("start")
+}
+
+/// The stock fixture over `text`, on a clock the test moves.
+#[cfg(test)]
+pub(super) fn clocked_fixture_with(text: &str) -> (HeadlessApp, TestClock) {
     let clock = TestClock::default();
     let app = started_on_clock(
         portable_storage,
         FakeHost::default(),
-        "start",
+        text,
         None,
         |_| {},
         Some(Box::new(clock.clone())),

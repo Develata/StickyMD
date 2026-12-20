@@ -207,7 +207,7 @@ const SECTIONS: &[(&str, usize, &str)] = &[
     (
         "plan09:scrollbars",
         8,
-        "3b114a281117d3b1c37f9ab3df36989c57b817feff6609e8f999e8a48756af0e",
+        "b5046d8e83242fa668108eaf825e4e6eb630c6561861856a2e978aeac3cdb3bf",
     ),
     (
         "plan09:opacity",
@@ -222,7 +222,7 @@ const SECTIONS: &[(&str, usize, &str)] = &[
     (
         "plan09:document",
         33,
-        "88634167cd296e3f8e4bcf1703cbf52668f6ea338f92472f7528ee810fffded0",
+        "198a7f3fe709ceea0490544366a73e2bd924e48cd367a50a343ac3e7c8aa3a4a",
     ),
 ];
 

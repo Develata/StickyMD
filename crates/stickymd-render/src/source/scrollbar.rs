@@ -50,6 +50,20 @@ impl SourceProjection {
         self.buffer.scroll()
     }
 
+    /// Holds a pixel scroll at the document's end, the last screen (plan 09 #vertical-scrollbars).
+    /// cosmic-text keeps a scroll inside the buffer only once it is past the first logical line,
+    /// so a note that fits, or one long wrapped line, would otherwise scroll into empty space.
+    /// Reuses the cached end, so it costs one line-height lookup.
+    pub(super) fn clamp_scroll_to_end(&mut self) {
+        let extent = self.source_scroll_extent();
+        let scroll = self.buffer.scroll();
+        let height = self.scroll_line_height(scroll.line);
+        let position = scroll.line as f64 + f64::from(scroll.vertical / height);
+        if position > extent.max_position + 1e-6 {
+            self.scroll_to_fraction(1.0);
+        }
+    }
+
     fn source_scroll_extent(&mut self) -> SourceScrollExtent {
         let key = (
             self.generation,
@@ -294,6 +308,27 @@ mod tests {
         source.scroll_by(-page);
         assert_eq!(position(&source), 0.0, "paging stops at the start");
         assert_eq!(source.scroll().line, 0);
+    }
+
+    /// A note that fits does not scroll, and one long wrapped line stops at its last screen:
+    /// cosmic-text alone lets both scroll into empty space (plan 09 #drag-selection-autoscroll
+    /// needs the end to hold).
+    #[test]
+    fn a_pixel_scroll_stops_at_the_end_of_a_short_note_and_of_one_wrapped_line() {
+        let mut short = projection("one short line", 300, 220);
+        short.scroll_by(0.8);
+        short.scroll_by(500.0);
+        assert_eq!(short.scroll(), Scroll::new(0, 0.0, 0.0));
+        let text = "word ".repeat(3000);
+        let mut long = projection(&text, 300, 220);
+        long.scroll_by(1.0e7);
+        let end = long.scroll();
+        let last = long.caret_rect(text.len()).expect("the end is shown");
+        assert!(last.y + last.height <= 220.0 + 0.1, "{last:?}");
+        long.scroll_by(500.0);
+        assert_eq!(long.scroll(), end, "scrolled past the last screen");
+        long.scroll_by(-1.0e7);
+        assert_eq!(long.scroll(), Scroll::new(0, 0.0, 0.0));
     }
 
     #[test]
