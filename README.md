@@ -7,18 +7,19 @@
   <a href="https://github.com/Develata/StickyMD/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Develata/StickyMD/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/Develata/StickyMD"></a>
   <img alt="Windows 11 x64" src="https://img.shields.io/badge/Windows-11%20x64-0078D4">
+  <img alt="macOS 27+ arm64" src="https://img.shields.io/badge/macOS-27%2B%20arm64-555555">
 </p>
 
 ![StickyMD 在 Split 模式中同时显示 Markdown 源码和原生数学预览](assets/readme/stickymd-overview.png)
 
-StickyMD 是用 Rust 编写的 Windows 11 桌面应用。它打开即写、自动保存，能够原生渲染
+StickyMD 是用 Rust 编写的桌面应用，支持 Windows 11 与 macOS 27+（Apple Silicon）。它打开即写、自动保存，能够原生渲染
 Markdown 与数学公式，也可以贴在屏幕边缘，在需要时迅速出现。
 
 它不是知识管理系统，也不试图成为功能繁复的通用编辑器。StickyMD 只认真做好一件事：
 让一张常驻桌面的 Markdown 草稿保持轻巧、可靠、随手可用。
 
 [下载最新版本](https://github.com/Develata/StickyMD/releases/latest) ·
-[发布说明](docs/release-notes/0.1.2.md) ·
+[发布说明](docs/release-notes/0.3.0.md) ·
 [English](README.en.md) ·
 [报告问题](https://github.com/Develata/StickyMD/issues/new/choose)
 
@@ -40,6 +41,8 @@ Markdown 与数学公式，也可以贴在屏幕边缘，在需要时迅速出�
 <a id="quick-start"></a>
 
 ## 30 秒开始使用
+
+以下是 Windows 的步骤，macOS 见 [macOS](#macos)。
 
 1. 从 [Releases](https://github.com/Develata/StickyMD/releases/latest) 下载
    `StickyMD-<version>-windows-x64-portable.zip`。
@@ -120,7 +123,7 @@ StickyMD 支持的是 **RaTeX/KaTeX-compatible 数学语法**，不是 TeX Live 
 - 上述字体均不可用时，由文本引擎选择电脑上可用的系统 fallback；代码和数学分别使用系统
   monospace 与 RaTeX 内置数学字体。
 
-v0.1.2 暂不提供运行时字体设置。需要自行构建定制版本时，请编辑
+当前版本暂不提供运行时字体设置。需要自行构建定制版本时，请编辑
 [`crates/stickymd-render/src/source/fonts.rs`](crates/stickymd-render/src/source/fonts.rs) 中的
 `CJK_CANDIDATES` 和 `LATIN_CANDIDATES`，把已经安装的 Windows 字体 family name 放到候选列表
 首位，然后重新构建；`config.toml` 目前不能修改字体。
@@ -163,9 +166,8 @@ Source、Preview、Split 的 Private Working Set
 [Release 内存归因报告](docs/report/phase-14-memory-attribution.md)，目标和 hard gate 见
 [性能与可靠性合同](docs/plan/10_performance_reliability.md)。
 
-这些历史测量不代表 `v0.1.2` 已完成完整资源复验。本版本在 CI、精确包与 portable 启动校验
-通过后采用明确发布特例；仍未完成的桌面/人工验收见
-[发布说明](docs/release-notes/0.1.2.md#已知验收边界)。
+这些是首版的历史测量，不是 `v0.3.0` 的读数。`v0.3.0` 的性能与资源自动化检查已在发布包上通过；
+人工验收的豁免与未测项见[发布说明](docs/release-notes/0.3.0.md#验证范围)。
 
 <a id="privacy"></a>
 
@@ -181,17 +183,17 @@ MathScratch/
    └─ .trash/
 ```
 
-- 所有草稿和图片都保存在当前 Program Directory（下一版本的 macOS 安装版例外，见 [macOS（下一版本）](#macos-next)）。
+- 所有草稿和图片都保存在当前 Program Directory（macOS 安装版例外，见 [macOS](#macos)）。
 - 不写 AppData 或注册表，不需要账户。
 - 没有云同步、遥测、广告、自动更新或 runtime 网络请求。
 - 移动、复制或备份时保留整个目录即可。
 
-<a id="macos-next"></a>
+<a id="macos"></a>
 
-## macOS（下一版本，尚未发布）
+## macOS
 
-下一版本起，Release 同时附 macOS 27+、Apple Silicon（arm64）的 ZIP，更早的 macOS 未验收。程序为 ad-hoc 签名、未经公证：
-先核对 `SHA256SUMS-macos-arm64.txt`，若系统拦下，到“系统设置 → 隐私与安全性”点“仍要打开”。
+从 `v0.3.0` 起，Release 同时附 macOS 27+、Apple Silicon（arm64）的 ZIP：`StickyMD-<version>-macos-arm64-portable.zip`。更早的 macOS 未验收。
+程序为 ad-hoc 签名、未经公证，新下载后第一次打开会被系统拦下：先核对 `SHA256SUMS-macos-arm64.txt`，再到“系统设置 → 隐私与安全性”点“仍要打开”。
 
 - **安装版（推荐）：** 把 `StickyMD.app` 拖进“应用程序”（`/Applications` 或 `~/Applications`）再打开，便签在
   `~/Library/Application Support/StickyMD/<app 名>/note/`。已采用这一布局的版本之间，用同名新版替换 app 仍打开原来的便签。
@@ -217,23 +219,25 @@ MathScratch/
 
 ## 下载与校验
 
+本节针对 Windows；macOS 的要求与核对见 [macOS](#macos)。
+
 系统要求：**Windows 11 x64**，以及一个允许当前用户写入的普通目录。不要放在
 `Program Files`，也不需要管理员权限。
 
 从依赖角度，公开 portable ZIP 不要求安装 Rust、Visual Studio、C/C++ 编译器、Windows SDK
 或独立 Visual C++ Redistributable。Release 静态链接 MSVC CRT，并通过普通与延迟加载 PE import
-检查。`v0.1.2` 尚未在全新的 Windows 11 VM 中完成独立启动验收；这是已披露的验证缺口，而不是
+检查。`v0.3.0` 尚未在全新的 Windows 11 VM 中完成独立启动验收；这是已披露的验证缺口，而不是
 额外运行库要求。
 
-`v0.1.2` 没有 Authenticode 签名，Windows 可能显示 SmartScreen 或信誉提示。不要因此关闭
+`v0.3.0` 没有 Authenticode 签名，Windows 可能显示 SmartScreen 或信誉提示。不要因此关闭
 Defender 或 SmartScreen；请下载同一 Release 的
 [`SHA256SUMS.txt`](https://github.com/Develata/StickyMD/releases/latest/download/SHA256SUMS.txt) 并核对：
 
 ```powershell
-Get-FileHash .\StickyMD-0.1.2-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\StickyMD-0.3.0-windows-x64-portable.zip -Algorithm SHA256
 ```
 
-更多信息见[正式发布说明](docs/release-notes/0.1.2.md)和[安全策略](SECURITY.md)。
+更多信息见[正式发布说明](docs/release-notes/0.3.0.md)和[安全策略](SECURITY.md)。
 
 <a id="shortcuts"></a>
 
@@ -274,7 +278,7 @@ Get-FileHash .\StickyMD-0.1.2-windows-x64-portable.zip -Algorithm SHA256
 
 **为什么 Windows 显示 SmartScreen？**
 
-`v0.1.2` 没有 Authenticode 签名。请核对官方 Release 的 SHA-256，不要关闭系统防护。
+`v0.3.0` 没有 Authenticode 签名。请核对官方 Release 的 SHA-256，不要关闭系统防护。
 
 **支持完整 LaTeX 吗？**
 

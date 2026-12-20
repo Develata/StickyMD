@@ -4,6 +4,27 @@
 [`docs/plan/11_testing_and_release.md`](plan/11_testing_and_release.md) 为准；每次发布的 source、artifact、
 收据和 USER authority 必须重新建立，不能从旧版本继承。
 
+## v0.3.0 已发布记录
+
+- Release：[StickyMD v0.3.0](https://github.com/Develata/StickyMD/releases/tag/v0.3.0)，release id `489937709`
+- 发布时间：`2026-12-20T11:52:31Z`；正式版，非 draft/prerelease，GitHub latest 指向本版本。
+- 发布提交 / tag：`7264efc68b994d59d3f0671571b5f629ee2f21ec`；两个平台的构建来源都是它。
+- Source CI：`49007800069`。候选，均为 attempt 1、成功：
+  - Windows：run `49009962777`，artifact `16633327247`；
+  - macOS：run `49009957933`，artifact `16632701037`。
+- Windows ZIP SHA-256：`8ae58e7e479d5c829342c9fdf04d4420addc5491c9622a8fdfab765ecf6b8164`
+- macOS ZIP SHA-256：`873b49551c9f1a71dc4bb90fd796ad90c76bb8d13baf276fe277d143e214fa91`
+- Tag：`50605879011`；draft：`50616373556`；publish：`50621432930`，各一次，全部成功。
+- `refs/tags/v*` 由 ruleset `protect-version-tags`（id `30043950`）禁止更新与删除，没有可绕过者。
+- 公开的六件附件不带认证下载后，哈希与批准的集合一致；来源证明与 ZIP 的 SPDX 证明核验通过。
+- Windows readiness `READY`（Windows 11 26H2 26300.10251，Windows 会话运行）：10 个模块 `RAN_PASS`；没有 `MANUAL_PASS`，
+  Tier A 16 项与 Tier B 单屏 DPI 组由 USER 豁免；25H2、Tier O 与 Tier C 保持 `NOT TESTED`。
+- macOS 发布门 `ready=true`：51 行 PASS、4 行豁免、3 行 Windows 行按规则排除；下载路径 P18-D01–D05 为 PASS。
+- 没有使用整版 `NOT_READY` 例外。
+
+具体边界、经过与核验结果见[候选准备与发布记录](report/2026-11-26-v0.3.0-candidate-preparation.md)
+和[发布说明](release-notes/0.3.0.md)。
+
 ## v0.2.0 已发布记录
 
 - Release：[StickyMD v0.2.0](https://github.com/Develata/StickyMD/releases/tag/v0.2.0)，release id `450091881`

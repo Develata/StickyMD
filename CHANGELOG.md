@@ -2,9 +2,9 @@
 
 All notable changes are recorded here.
 
-## 0.3.0 - unreleased
+## 0.3.0 - 2026-12-20
 
-- Prepare 0.3.0. From this version a release ships Windows x64 and macOS arm64 together (Phase 18); each platform's
+- Release 0.3.0. From this version a release ships Windows x64 and macOS arm64 together (Phase 18); each platform's
   release notes name its build source. Release notes: [`docs/release-notes/0.3.0.md`](docs/release-notes/0.3.0.md); candidate
   record: [`docs/report/2026-11-26-v0.3.0-candidate-preparation.md`](docs/report/2026-11-26-v0.3.0-candidate-preparation.md).
 - The macOS package passes a row-by-row release gate (M5): the candidate and its promotion on the release commit, the source

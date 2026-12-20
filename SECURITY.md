@@ -4,8 +4,8 @@
 
 | Version | Status |
 | --- | --- |
-| `0.1.1` | Supported; latest published version |
-| `0.1.0` | Supported |
+| `0.3.0` | Supported; latest published version |
+| `0.1.0`–`0.2.0` | Supported |
 | Current `main` | Security fixes are developed here, but unreleased commits are not release artifacts |
 
 Security fixes target the latest published version when applicable and the current `main` branch.
