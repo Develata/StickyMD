@@ -5,7 +5,7 @@
 use super::*;
 use crate::preview::layout::LayoutContent;
 use crate::preview::text_layout::project_visible_text_boxes;
-use crate::preview::{PreviewRect, PreviewTextBox};
+use crate::preview::{LinkKind, PreviewRect, PreviewTextBox, SpanAction};
 use std::sync::Arc;
 
 /// Text runs of 15 to 30 characters between formulas, as AI answers write them: each run is wider
@@ -342,6 +342,7 @@ fn text_alone_lays_out_exactly_as_a_plain_paragraph() {
                     selection: selection.push_span(span),
                 })
                 .collect();
+            let mut cache = TextLayoutCache::default();
             let inline = layout_inline(
                 &mut font_system,
                 &fonts,
@@ -349,7 +350,7 @@ fn text_alone_lays_out_exactly_as_a_plain_paragraph() {
                 width,
                 metrics,
                 Align::Left,
-                &mut TextLayoutCache::default(),
+                &mut cache,
             );
             assert_eq!(key(&inline.text), key(plain), "{source:?} at {width}");
         }
@@ -605,9 +606,15 @@ fn a_failed_formula_in_a_tall_right_to_left_row_behaves_as_an_object() {
 /// text does, while each keeps its own copy ranges and hits.
 #[test]
 fn equal_mixed_paragraphs_share_their_layout_and_keep_their_own_ranges() {
-    let paragraph =
-        "链接：[example](https://example.com)。行内公式：$x^2+y^2=1$。代码：`DocumentState`。";
-    let source = [paragraph; 3].join("\n\n");
+    let destinations = [
+        "https://one.example",
+        "https://two.example",
+        "https://three.example",
+    ];
+    let paragraphs = destinations.map(|destination| {
+        format!("链接：[example]({destination})。行内公式：$x^2+y^2=1$。代码：`DocumentState`。")
+    });
+    let source = paragraphs.join("\n\n");
     let (pipeline, frame) = frame(&source, 600);
     let layout = pipeline.layout.as_ref().unwrap();
     let texts: Vec<&crate::preview::text_layout::TextLayout> = layout
@@ -624,14 +631,38 @@ fn equal_mixed_paragraphs_share_their_layout_and_keep_their_own_ranges() {
                 .unwrap()
         })
         .collect();
-    assert!(texts[2].shares_shape_with(texts[1]));
-    for index in 0..3 {
+    assert!(
+        !texts[0].shares_shape_with(texts[1]),
+        "second sighting shapes the run"
+    );
+    assert!(
+        texts[2].shares_shape_with(texts[1]),
+        "third sighting reuses the shape"
+    );
+    for (index, destination) in destinations.into_iter().enumerate() {
         let items: Vec<Item> = rows(&pipeline, index).into_iter().flatten().collect();
         let start = items.iter().map(|item| item.range.start).min().unwrap();
         let end = items.iter().map(|item| item.range.end).max().unwrap();
+        let selection = PreviewSelection {
+            anchor: start,
+            active: end,
+        };
+        assert_eq!(frame.copy_text(selection).unwrap(), paragraphs[index]);
+        let label_start = start + "链接：".len();
+        let link = items
+            .iter()
+            .find(|item| item.range.contains(&label_start))
+            .unwrap();
         assert_eq!(
-            &layout.projection.text()[start..end],
-            "链接：example。行内公式：$x^2+y^2=1$。代码：DocumentState。"
+            frame.action_at(
+                link.rect.x + link.rect.width * 0.5,
+                link.rect.y + link.rect.height * 0.5,
+            ),
+            Some(&SpanAction::OpenLink {
+                destination: destination.to_owned(),
+                kind: LinkKind::Https
+            }),
+            "paragraph {index}",
         );
         let formula = items.iter().find(|item| item.atomic).unwrap();
         let y = formula.rect.y + formula.rect.height * 0.5;
@@ -643,9 +674,8 @@ fn equal_mixed_paragraphs_share_their_layout_and_keep_their_own_ranges() {
     }
 }
 
-/// A formula with a letter of the other direction right after it: cosmic-text forms words within
-/// one bidi run, so the formula and the letter may part at a line end like the end of a run.
-/// What is pinned is that both are laid out inside the content edge.
+/// Cosmic Text forms words within each resolved BiDi level run. A formula and an adjacent letter
+/// at a different level may land on different rows; both must stay inside the content edge.
 #[test]
 fn a_formula_beside_a_letter_of_the_other_direction_stays_inside_the_pane() {
     for width in [90, 110, 130, 600] {
@@ -664,5 +694,29 @@ fn a_formula_beside_a_letter_of_the_other_direction_stays_inside_the_pane() {
                 "{width}: {rows:#?}"
             );
         }
+    }
+}
+
+/// The formula resolves to level 1 in RTL text and the following digits to level 2.
+#[test]
+fn a_formula_can_wrap_before_digits_at_a_different_bidi_level() {
+    let row_of = |rows: &[Vec<Item>], text| {
+        rows.iter()
+            .position(|row| row.iter().any(|item| item.text == text))
+            .unwrap()
+    };
+    let width = 96;
+    let (rtl, _) = frame(r"אב \(x\)123", width);
+    let rtl = rows(&rtl, 0);
+    let formula_row = row_of(&rtl, r"\(x\)");
+    for digit in ["1", "2", "3"] {
+        assert_eq!(row_of(&rtl, digit), formula_row + 1, "{rtl:#?}");
+    }
+
+    let (ltr, _) = frame(r"ab \(x\)123", width);
+    let ltr = rows(&ltr, 0);
+    let formula_row = row_of(&ltr, r"\(x\)");
+    for digit in ["1", "2", "3"] {
+        assert_eq!(row_of(&ltr, digit), formula_row, "{ltr:#?}");
     }
 }

@@ -62,6 +62,24 @@ impl Fixture {
         };
         (layout, copied.as_str().to_owned())
     }
+
+    fn layout_mixed(
+        &mut self,
+        items: &[InlineItem<'_>],
+        settings: Settings,
+        cache: &mut TextLayoutCache,
+    ) -> TextLayout {
+        layout_inline(
+            &mut self.font_system,
+            &self.fonts,
+            items,
+            settings.width,
+            settings.metrics,
+            settings.align,
+            cache,
+        )
+        .text
+    }
 }
 
 fn span(text: &str, source_start: usize, destination: &str) -> RenderSpan {
@@ -86,6 +104,13 @@ fn span(text: &str, source_start: usize, destination: &str) -> RenderSpan {
 
 fn boxes(layout: &TextLayout) -> Vec<PreviewTextBox> {
     project_visible_text_boxes(layout, 0.0, 0.0, 0.0, f32::MAX)
+}
+
+fn inline_text(span: &RenderSpan) -> InlineItem<'_> {
+    InlineItem::Text {
+        span,
+        selection: 0..span.text.len(),
+    }
 }
 
 #[test]
@@ -206,6 +231,84 @@ fn phase5_text_reuse_keeps_layout_keys_and_attribution_boundaries_distinct() {
 }
 
 #[test]
+fn phase5_text_reuse_keeps_mixed_run_keys_distinct() {
+    let mut fixture = Fixture::new();
+    let mut cache = TextLayoutCache::default();
+    let settings = Settings::default();
+    let text = |value| span(value, 0, "https://example.com");
+    let (left, right) = (text("ab"), text("cd"));
+    let (shorter, longer) = (text("a"), text("bcd"));
+    let mut bold = left.clone();
+    bold.style.strong = true;
+    let literal = RenderSpan {
+        style: RenderStyle::default(),
+        action: None,
+        ..text("§")
+    };
+    let items = |first, second, [width, height, baseline]: [f32; 3]| {
+        [
+            inline_text(first),
+            inline_text(second),
+            InlineItem::Object {
+                width,
+                height,
+                baseline,
+            },
+            inline_text(&literal),
+        ]
+    };
+    let object_size = [12.0, 17.0, 13.0];
+    let original = items(&left, &right, object_size);
+    fixture.layout_mixed(&original, settings, &mut cache);
+    let admitted = fixture.layout_mixed(&original, settings, &mut cache);
+    let equal = fixture.layout_mixed(&original, settings, &mut cache);
+    assert!(
+        admitted.shares_shape_with(&equal),
+        "equal mixed run must share its shape"
+    );
+
+    // Swapping the object and the literal keeps the visual text, item ends and object size.
+    let mut swapped = items(&left, &right, object_size);
+    swapped.swap(2, 3);
+    let [width, height, baseline] = object_size;
+    let narrower = Settings {
+        width: 70.0,
+        ..settings
+    };
+    for (difference, variant, settings) in [
+        ("text style", items(&bold, &right, object_size), settings),
+        (
+            "item boundary",
+            items(&shorter, &longer, object_size),
+            settings,
+        ),
+        ("object versus literal §", swapped, settings),
+        (
+            "object width",
+            items(&left, &right, [24.0, height, baseline]),
+            settings,
+        ),
+        (
+            "object height",
+            items(&left, &right, [width, 34.0, baseline]),
+            settings,
+        ),
+        (
+            "object baseline",
+            items(&left, &right, [width, height, 16.0]),
+            settings,
+        ),
+        ("layout width", original, narrower),
+    ] {
+        let changed = fixture.layout_mixed(&variant, settings, &mut cache);
+        assert!(
+            !admitted.shares_shape_with(&changed),
+            "changing {difference} must not reuse the admitted mixed shape"
+        );
+    }
+}
+
+#[test]
 fn phase5_text_reuse_keeps_admission_bounded_and_does_not_reuse_another_layout() {
     let mut fixture = Fixture::new();
     let settings = Settings::default();
@@ -237,4 +340,94 @@ fn phase5_text_reuse_keeps_admission_bounded_and_does_not_reuse_another_layout()
         fixture.layout(&oversized, settings, &mut empty_cache, "");
     }
     assert!(empty_cache.shapes.is_empty() && empty_cache.seen_once.is_empty());
+}
+
+#[test]
+fn phase5_text_reuse_limits_mixed_run_visual_text_to_1024_bytes() {
+    let mut fixture = Fixture::new();
+    let settings = Settings::default();
+    let mut cache = TextLayoutCache::default();
+    // Each é and the object's § stand-in take two UTF-8 bytes.
+    let text = "é".repeat(511);
+    let at_limit = span(&text, 0, "https://example.com");
+    let over_limit = span(&format!("{text}a"), 0, "https://example.com");
+    let items = |span| {
+        [
+            inline_text(span),
+            InlineItem::Object {
+                width: 12.0,
+                height: 17.0,
+                baseline: 13.0,
+            },
+        ]
+    };
+    let at_limit = items(&at_limit);
+    fixture.layout_mixed(&at_limit, settings, &mut cache);
+    assert_eq!(
+        cache.inline_seen_once.len(),
+        1,
+        "1024 bytes must reserve a slot"
+    );
+    assert!(
+        cache.inline.is_empty(),
+        "first sighting must only reserve a slot"
+    );
+    let admitted = fixture.layout_mixed(&at_limit, settings, &mut cache);
+    assert!(cache.inline_seen_once.is_empty());
+    assert_eq!(
+        cache.inline.len(),
+        1,
+        "1024 bytes must be admitted on the second sighting"
+    );
+    let equal = fixture.layout_mixed(&at_limit, settings, &mut cache);
+    assert!(admitted.shares_shape_with(&equal));
+
+    let over_limit = items(&over_limit);
+    let mut empty_cache = TextLayoutCache::default();
+    for _ in 0..3 {
+        fixture.layout_mixed(&over_limit, settings, &mut empty_cache);
+        assert!(
+            empty_cache.inline_seen_once.is_empty(),
+            "1025 bytes must not reserve a slot"
+        );
+        assert!(
+            empty_cache.inline.is_empty(),
+            "1025 bytes must not be admitted"
+        );
+    }
+}
+
+#[test]
+fn phase5_text_reuse_plain_and_mixed_runs_share_the_entry_budget() {
+    let mut fixture = Fixture::new();
+    let settings = Settings::default();
+    let mut cache = TextLayoutCache::default();
+    let half = MAX_TEXT_LAYOUT_CACHE_ENTRIES / 2;
+    // Admit run 0 in both paths before filling the remaining slots with first sightings.
+    for index in std::iter::once(0).chain(0..=half) {
+        let span = span(&index.to_string(), 0, "https://example.com");
+        fixture.layout(std::slice::from_ref(&span), settings, &mut cache, "");
+        fixture.layout_mixed(
+            &[
+                inline_text(&span),
+                InlineItem::Object {
+                    width: 12.0,
+                    height: 17.0,
+                    baseline: 13.0,
+                },
+            ],
+            settings,
+            &mut cache,
+        );
+    }
+    assert_eq!(cache.shapes.len(), 1);
+    assert_eq!(cache.inline.len(), 1);
+
+    assert_eq!(
+        cache.shapes.len()
+            + cache.seen_once.len()
+            + cache.inline.len()
+            + cache.inline_seen_once.len(),
+        MAX_TEXT_LAYOUT_CACHE_ENTRIES,
+    );
 }

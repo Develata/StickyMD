@@ -2,7 +2,9 @@
 //!
 //! plan_ref: docs/plan/06_markdown_math_rendering.md#native-preview-layout
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -146,24 +148,46 @@ pub(super) struct TextLayoutCache {
     shapes: HashMap<TextLayoutKey, Arc<TextShape>>,
     seen_once: HashSet<TextLayoutKey>,
     /// Runs laid out around objects (`inline_objects`), under the same bounds.
-    inline: HashMap<inline_objects::InlineKey, Arc<inline_objects::InlineShape>>,
+    inline: HashMap<inline_objects::InlineKey, inline_objects::InlineShape>,
     inline_seen_once: HashSet<inline_objects::InlineKey>,
 }
 
 impl TextLayoutCache {
-    /// Keeps `shape` for `key` from the run's second sighting on, as plain text shapes are kept,
-    /// within the entry bound.
-    fn admit_inline(
-        &mut self,
-        key: inline_objects::InlineKey,
-        shape: &Arc<inline_objects::InlineShape>,
-    ) {
-        if self.inline_seen_once.remove(&key) {
-            if self.inline.len() < MAX_TEXT_LAYOUT_CACHE_ENTRIES {
-                self.inline.insert(key, Arc::clone(shape));
+    fn has_room(&self) -> bool {
+        self.shapes.len() + self.seen_once.len() + self.inline.len() + self.inline_seen_once.len()
+            < MAX_TEXT_LAYOUT_CACHE_ENTRIES
+    }
+}
+
+enum LayoutReuse<'a, V> {
+    Fresh(V),
+    Shared(&'a V),
+}
+
+/// A first sighting reserves a slot; the second stores the shape in that same slot.
+fn reuse_layout<'a, K: Eq + Hash, V>(
+    shapes: &'a mut HashMap<K, V>,
+    seen_once: &mut HashSet<K>,
+    key: K,
+    cacheable: bool,
+    has_room: bool,
+    build: impl FnOnce(&K) -> V,
+) -> LayoutReuse<'a, V> {
+    if !cacheable {
+        return LayoutReuse::Fresh(build(&key));
+    }
+    match shapes.entry(key) {
+        Entry::Occupied(entry) => LayoutReuse::Shared(entry.into_mut()),
+        Entry::Vacant(entry) => {
+            let shape = build(entry.key());
+            if seen_once.remove(entry.key()) {
+                LayoutReuse::Shared(entry.insert(shape))
+            } else {
+                if has_room {
+                    seen_once.insert(entry.into_key());
+                }
+                LayoutReuse::Fresh(shape)
             }
-        } else if self.inline.len() + self.inline_seen_once.len() < MAX_TEXT_LAYOUT_CACHE_ENTRIES {
-            self.inline_seen_once.insert(key);
         }
     }
 }
@@ -214,51 +238,52 @@ pub(super) fn make_text_chunk(
         align: align_key(align),
         wrap: wrap_key(wrap),
     };
-    let shaped = if let Some(shaped) = cache.shapes.get(&key) {
-        Arc::clone(shaped)
-    } else {
-        let mut attributed = Vec::new();
-        let mut start = 0;
-        for (index, span) in spans.iter().enumerate() {
-            let end = key.span_shapes[index].0;
-            append_attributed_runs(
-                &key.visual,
-                start..end,
-                index + 1,
-                span.style,
-                metrics,
-                fonts,
-                &mut attributed,
-            );
-            start = end;
-        }
-        if spans.is_empty() {
-            attributed.push((0..1, Attrs::new().metrics(metrics)));
-        }
-        let mut buffer = Buffer::new_empty(metrics);
-        buffer.set_size(Some(width), None);
-        buffer.set_wrap(wrap);
-        let default = Attrs::new().family(Family::Serif).metrics(metrics);
-        buffer.set_rich_text(
-            attributed
-                .iter()
-                .map(|(range, attrs)| (&key.visual[range.clone()], attrs.clone())),
-            &default,
-            Shaping::Advanced,
-            Some(align),
-        );
-        buffer.shape_until_scroll(font_system, false);
-        let shaped = Arc::new(TextShape::new(buffer));
-        if key.visual.len() <= MAX_TEXT_LAYOUT_CACHE_TEXT_BYTES {
-            if cache.seen_once.remove(&key) {
-                if cache.shapes.len() < MAX_TEXT_LAYOUT_CACHE_ENTRIES {
-                    cache.shapes.insert(key, Arc::clone(&shaped));
-                }
-            } else if cache.shapes.len() + cache.seen_once.len() < MAX_TEXT_LAYOUT_CACHE_ENTRIES {
-                cache.seen_once.insert(key);
+    let cacheable = key.visual.len() <= MAX_TEXT_LAYOUT_CACHE_TEXT_BYTES;
+    let has_room = cache.has_room();
+    let reuse = reuse_layout(
+        &mut cache.shapes,
+        &mut cache.seen_once,
+        key,
+        cacheable,
+        has_room,
+        |key| {
+            let mut attributed = Vec::new();
+            let mut start = 0;
+            for (index, span) in spans.iter().enumerate() {
+                let end = key.span_shapes[index].0;
+                append_attributed_runs(
+                    &key.visual,
+                    start..end,
+                    index + 1,
+                    span.style,
+                    metrics,
+                    fonts,
+                    &mut attributed,
+                );
+                start = end;
             }
-        }
-        shaped
+            if spans.is_empty() {
+                attributed.push((0..1, Attrs::new().metrics(metrics)));
+            }
+            let mut buffer = Buffer::new_empty(metrics);
+            buffer.set_size(Some(width), None);
+            buffer.set_wrap(wrap);
+            let default = Attrs::new().family(Family::Serif).metrics(metrics);
+            buffer.set_rich_text(
+                attributed
+                    .iter()
+                    .map(|(range, attrs)| (&key.visual[range.clone()], attrs.clone())),
+                &default,
+                Shaping::Advanced,
+                Some(align),
+            );
+            buffer.shape_until_scroll(font_system, false);
+            Arc::new(TextShape::new(buffer))
+        },
+    );
+    let shaped = match reuse {
+        LayoutReuse::Fresh(shaped) => shaped,
+        LayoutReuse::Shared(shaped) => Arc::clone(shaped),
     };
     let layout = TextLayout {
         shaped,

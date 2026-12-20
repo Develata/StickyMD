@@ -2,19 +2,20 @@
 //!
 //! plan_ref: docs/plan/06_markdown_math_rendering.md#inline-line-breaking
 
+use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
 
 use cosmic_text::{
-    Align, Attrs, AttrsList, AttrsOwned, BidiParagraphs, Ellipsize, Family, FontSystem, Hinting,
-    Metrics, ShapeBuffer, ShapeLine, Shaping, Stretch, Wrap,
+    Align, Attrs, AttrsList, BidiParagraphs, Ellipsize, Family, FontSystem, Hinting, Metrics,
+    ShapeBuffer, ShapeLine, Shaping, Stretch, Wrap,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::shape::{OwnedLine, TextLayoutRow, TextShape};
 use super::{
-    MAX_TEXT_LAYOUT_CACHE_TEXT_BYTES, TextLayout, TextLayoutCache, TextSegment, align_key,
-    append_attributed_runs,
+    LayoutReuse, MAX_TEXT_LAYOUT_CACHE_TEXT_BYTES, TextLayout, TextLayoutCache, TextSegment,
+    align_key, append_attributed_runs, reuse_layout, style_key,
 };
 use crate::preview::RenderSpan;
 use crate::source::FontSelection;
@@ -66,11 +67,11 @@ pub(in crate::preview) struct ObjectPlace {
     pub(in crate::preview) rtl: bool,
 }
 
-pub(in crate::preview) struct InlineLayout {
+pub(in crate::preview) struct InlineLayout<'a> {
     pub(in crate::preview) text: TextLayout,
     pub(in crate::preview) height: f32,
     /// Each object's place, in item order.
-    pub(in crate::preview) objects: Vec<ObjectPlace>,
+    pub(in crate::preview) objects: Cow<'a, [ObjectPlace]>,
 }
 
 /// Everything `layout_inline` reads to place a run, besides the pass's fonts and the copy ranges:
@@ -78,13 +79,21 @@ pub(in crate::preview) struct InlineLayout {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) struct InlineKey {
     visual: String,
-    attributes: Vec<(usize, usize, AttrsOwned)>,
+    /// Visual byte ends and styles in metadata order, including empty items. Together with
+    /// the text (including any separators), these determine the attribute runs.
+    item_shapes: Vec<(u16, ItemStyle)>,
     /// Each object's width, height and baseline, as bits.
-    objects: Vec<(u32, u32, u32)>,
+    objects: Vec<[u32; 3]>,
     width: u32,
     font_size: u32,
     line_height: u32,
     align: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum ItemStyle {
+    Text(u8),
+    Object,
 }
 
 /// A run's laid-out lines and object places, shared by equal runs of one pass.
@@ -104,35 +113,29 @@ pub(super) struct InlineShape {
 /// height = max(baseline + max(line height − font size, text and object descents), line height),
 /// where the text baseline is the one cosmic-text gives the row's text alone in a line-height row.
 ///
-/// A run equal to one already laid out in this pass (`cache`) reuses its lines and places, as
-/// plain text reuses its shaping (`make_text_chunk`): only its segments, which carry its copy
-/// ranges, are its own.
+/// Once a run is admitted on its second sighting, equal runs in the same pass reuse its lines
+/// and object places. Each occurrence builds its own segments, which carry its copy ranges.
 ///
 /// Postconditions: rows are contiguous from 0 to `height`, and no glyph starts left of 0; every
 /// object gets the place of its stand-in's first glyph.
-/// Cost: one shaping and one wrap of the text, none for a repeat; O(glyphs + spans + objects)
-/// besides.
-pub(in crate::preview) fn layout_inline(
+/// A cache hit skips shaping and wrapping.
+pub(in crate::preview) fn layout_inline<'a>(
     font_system: &mut FontSystem,
     fonts: &FontSelection,
     items: &[InlineItem<'_>],
     width: f32,
     metrics: Metrics,
     align: Align,
-    cache: &mut TextLayoutCache,
-) -> InlineLayout {
+    cache: &'a mut TextLayoutCache,
+) -> InlineLayout<'a> {
     let mut visual = String::new();
     let mut segments: Vec<TextSegment> = Vec::with_capacity(items.len());
-    // Attribute runs in visual order: ascending and disjoint.
-    let mut attributed: Vec<(Range<usize>, Attrs<'static>)> = Vec::new();
-    // (width, height, baseline) of each object, and the object each segment holds, if any.
     let mut objects = Vec::new();
-    let mut object_of_segment = vec![None; items.len()];
     for (index, item) in items.iter().enumerate() {
         match item {
             InlineItem::Text { span, selection } => {
                 if index > 0
-                    && object_of_segment[index - 1].is_some()
+                    && segments[index - 1].object
                     && span
                         .text
                         .chars()
@@ -141,21 +144,9 @@ pub(in crate::preview) fn layout_inline(
                 {
                     visual.push(OBJECT_SEPARATOR);
                     segments[index - 1].visual_range.end = visual.len();
-                    if let Some((range, _)) = attributed.last_mut() {
-                        range.end = visual.len();
-                    }
                 }
                 let start = visual.len();
                 visual.push_str(&span.text);
-                append_attributed_runs(
-                    &visual,
-                    start..visual.len(),
-                    index + 1,
-                    span.style,
-                    metrics,
-                    fonts,
-                    &mut attributed,
-                );
                 segments.push(TextSegment {
                     visual_range: start..visual.len(),
                     selection_range: selection.clone(),
@@ -176,16 +167,7 @@ pub(in crate::preview) fn layout_inline(
                     visual.push(OBJECT_SEPARATOR);
                 }
                 visual.push(OBJECT_STAND_IN);
-                attributed.push((
-                    start..visual.len(),
-                    Attrs::new()
-                        .family(Family::Name(fonts.latin_family))
-                        .stretch(OBJECT_STRETCH)
-                        .metadata(index + 1)
-                        .metrics(metrics),
-                ));
-                object_of_segment[index] = Some(objects.len());
-                objects.push((width, height, baseline));
+                objects.push([width.to_bits(), height.to_bits(), baseline.to_bits()]);
                 segments.push(TextSegment {
                     visual_range: start..visual.len(),
                     selection_range: 0..0,
@@ -198,33 +180,100 @@ pub(in crate::preview) fn layout_inline(
             }
         }
     }
-    let key = (visual.len() <= MAX_TEXT_LAYOUT_CACHE_TEXT_BYTES).then(|| InlineKey {
-        visual: visual.clone(),
-        attributes: attributed
+    let cacheable = visual.len() <= MAX_TEXT_LAYOUT_CACHE_TEXT_BYTES;
+    let item_shapes = if cacheable {
+        items
             .iter()
-            .map(|(range, attrs)| (range.start, range.end, AttrsOwned::new(attrs)))
-            .collect(),
-        objects: objects
-            .iter()
-            .map(|&(width, height, baseline): &(f32, f32, f32)| {
-                (width.to_bits(), height.to_bits(), baseline.to_bits())
+            .zip(&segments)
+            .map(|(item, segment)| {
+                let style = match item {
+                    InlineItem::Text { span, .. } => ItemStyle::Text(style_key(span.style)),
+                    InlineItem::Object { .. } => ItemStyle::Object,
+                };
+                // Cacheable byte ends are at most MAX_TEXT_LAYOUT_CACHE_TEXT_BYTES.
+                (segment.visual_range.end as u16, style)
             })
-            .collect(),
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let key = InlineKey {
+        visual,
+        item_shapes,
+        objects,
         width: width.to_bits(),
         font_size: metrics.font_size.to_bits(),
         line_height: metrics.line_height.to_bits(),
         align: align_key(align),
-    });
-    if let Some(shared) = key.as_ref().and_then(|key| cache.inline.get(key)) {
-        return InlineLayout {
-            text: TextLayout {
-                shaped: Arc::clone(&shared.shape),
-                segments,
-                hit_band: None,
-            },
-            height: shared.height,
-            objects: shared.objects.clone(),
-        };
+    };
+    let has_room = cache.has_room();
+    let reuse = reuse_layout(
+        &mut cache.inline,
+        &mut cache.inline_seen_once,
+        key,
+        cacheable,
+        has_room,
+        |key| shape_inline(font_system, fonts, items, &segments, key, metrics, align),
+    );
+    let (shaped, height, objects) = match reuse {
+        LayoutReuse::Fresh(shape) => (shape.shape, shape.height, Cow::Owned(shape.objects)),
+        LayoutReuse::Shared(shape) => (
+            Arc::clone(&shape.shape),
+            shape.height,
+            Cow::Borrowed(shape.objects.as_slice()),
+        ),
+    };
+    InlineLayout {
+        text: TextLayout {
+            shaped,
+            segments,
+            hit_band: None,
+        },
+        height,
+        objects,
+    }
+}
+
+fn shape_inline(
+    font_system: &mut FontSystem,
+    fonts: &FontSelection,
+    items: &[InlineItem<'_>],
+    segments: &[TextSegment],
+    key: &InlineKey,
+    metrics: Metrics,
+    align: Align,
+) -> InlineShape {
+    let visual = key.visual.as_str();
+    let width = f32::from_bits(key.width);
+    let objects = &key.objects;
+    let mut attributed = Vec::new();
+    let mut object_of_segment = vec![None; items.len()];
+    let mut next_object = 0;
+    for (index, (item, segment)) in items.iter().zip(segments).enumerate() {
+        let range = segment.visual_range.clone();
+        match item {
+            InlineItem::Text { span, .. } => append_attributed_runs(
+                visual,
+                range,
+                index + 1,
+                span.style,
+                metrics,
+                fonts,
+                &mut attributed,
+            ),
+            InlineItem::Object { .. } => {
+                attributed.push((
+                    range,
+                    Attrs::new()
+                        .family(Family::Name(fonts.latin_family))
+                        .stretch(OBJECT_STRETCH)
+                        .metadata(index + 1)
+                        .metrics(metrics),
+                ));
+                object_of_segment[index] = Some(next_object);
+                next_object += 1;
+            }
+        }
     }
     let object_of = |metadata: usize| {
         metadata
@@ -243,7 +292,7 @@ pub(in crate::preview) fn layout_inline(
     let mut next_attributes = 0;
     // The paragraphs a cosmic-text buffer would make of this text, with their byte offsets.
     let base = visual.as_ptr() as usize;
-    let paragraphs: Vec<Range<usize>> = BidiParagraphs::new(&visual)
+    let paragraphs: Vec<Range<usize>> = BidiParagraphs::new(visual)
         .map(|paragraph| {
             let start = paragraph.as_ptr() as usize - base;
             start..start + paragraph.len()
@@ -291,7 +340,7 @@ pub(in crate::preview) fn layout_inline(
             let advance = if std::mem::replace(&mut sized[object], true) {
                 0.0
             } else {
-                objects[object].0
+                f32::from_bits(objects[object][0])
             };
             glyph.x_advance = advance / metrics.font_size;
             glyph.y_advance = 0.0;
@@ -338,7 +387,7 @@ pub(in crate::preview) fn layout_inline(
             }
             for glyph in &line.glyphs {
                 if let Some(object) = object_of(glyph.metadata) {
-                    let (_, height, object_baseline) = objects[object];
+                    let [_, height, object_baseline] = objects[object].map(f32::from_bits);
                     baseline = baseline.max(object_baseline);
                     descent = descent.max(height - object_baseline);
                 }
@@ -350,7 +399,7 @@ pub(in crate::preview) fn layout_inline(
                 if let Some(object) = object_of(glyph.metadata) {
                     let place = places[object].get_or_insert(ObjectPlace {
                         x: glyph.x,
-                        top: top + baseline - objects[object].2,
+                        top: top + baseline - f32::from_bits(objects[object][2]),
                         row_top: top,
                         row_height: height,
                         rtl: glyph.level.is_rtl(),
@@ -393,22 +442,10 @@ pub(in crate::preview) fn layout_inline(
             })
         })
         .collect();
-    let shared = Arc::new(InlineShape {
+    InlineShape {
         shape: Arc::new(TextShape::owned(lines, rows, first_line_box_top)),
         height: if top > 0.0 { top } else { metrics.line_height },
         objects,
-    });
-    if let Some(key) = key {
-        cache.admit_inline(key, &shared);
-    }
-    InlineLayout {
-        text: TextLayout {
-            shaped: Arc::clone(&shared.shape),
-            segments,
-            hit_band: None,
-        },
-        height: shared.height,
-        objects: shared.objects.clone(),
     }
 }
 

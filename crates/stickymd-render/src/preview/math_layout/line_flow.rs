@@ -77,7 +77,7 @@ impl LineFlow {
     /// one: the first chunk tells a list marker what the item opens with.
     pub(super) fn place_run(
         &mut self,
-        run: InlineLayout,
+        run: InlineLayout<'_>,
         objects: Vec<InlinePiece>,
         objects_first: bool,
     ) {
@@ -94,7 +94,7 @@ impl LineFlow {
         if !objects_first {
             self.output.chunks.extend(text.take());
         }
-        for (mut piece, place) in objects.into_iter().zip(run.objects) {
+        for (mut piece, place) in objects.into_iter().zip(run.objects.iter().copied()) {
             fit_to_row(&mut piece, place);
             self.push_piece(piece, x + place.x, y + place.top);
         }
