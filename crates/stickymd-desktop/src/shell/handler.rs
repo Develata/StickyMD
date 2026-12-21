@@ -15,6 +15,7 @@ use winit::window::{Theme, WindowAttributes, WindowId};
 
 use super::DesktopShell;
 use super::window_geometry_runtime::geometry_event;
+use super::window_runtime::window_theme;
 use crate::frame::SoftwareSurface;
 use crate::host::{DesktopEvent, Host};
 use stickymd_app::config::{MIN_WINDOW_HEIGHT_DIP, MIN_WINDOW_WIDTH_DIP, ViewMode};
@@ -26,14 +27,10 @@ impl<H: Host> ApplicationHandler<DesktopEvent> for DesktopShell<H> {
         if self.window.is_some() || self.startup_failed {
             return;
         }
-        let configured_theme = match self.app.config().current().theme {
-            stickymd_app::config::ThemeMode::Light => Some(Theme::Light),
-            stickymd_app::config::ThemeMode::Dark => Some(Theme::Dark),
-            stickymd_app::config::ThemeMode::System => None,
-        };
+        // Created without a theme: on Windows, winit reports system theme changes only to a window
+        // whose attributes asked for none, whatever `set_theme` says later.
         let base = WindowAttributes::default()
             .with_title("StickyMD")
-            .with_theme(configured_theme)
             .with_decorations(false)
             .with_resizable(true)
             .with_visible(false)
@@ -58,6 +55,7 @@ impl<H: Host> ApplicationHandler<DesktopEvent> for DesktopShell<H> {
         self.host.milestone("window_created");
         window.set_ime_allowed(self.app.config().current().view_mode != ViewMode::Preview);
         self.system_theme = window.theme().unwrap_or(Theme::Light);
+        window.set_theme(window_theme(self.app.config().current().theme));
         let size = window.inner_size();
         let created = if self.host.presents_frames() {
             SoftwareSurface::for_host(size.width, size.height)

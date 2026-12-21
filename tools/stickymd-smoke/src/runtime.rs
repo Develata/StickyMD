@@ -937,7 +937,8 @@ fn run_window_shell_lifecycle(
     }
     move_to_primary_floating_and_wait(program_directory, window, "after top-right corner")?;
 
-    for theme in ["system", "dark", "light"] {
+    wait_for_config_field(program_directory, "theme = \"system\"")?;
+    for theme in ["dark", "light", "system"] {
         crate::window_control::click_toolbar(window, crate::window_control::ToolbarControl::Theme)?;
         wait_for_config_field(program_directory, &format!("theme = \"{theme}\""))?;
     }
@@ -1202,7 +1203,7 @@ fn prepare_isolation_layout(program_directory: &Path) -> Result<(), String> {
     .map_err(|error| format!("cannot seed isolated note: {error}"))?;
     fs::write(
         note_directory.join("config.toml"),
-        "version = 1\nview_mode = \"source\"\n",
+        "version = 1\ntheme = \"light\"\nview_mode = \"source\"\n",
     )
     .map_err(|error| format!("cannot seed isolated config: {error}"))
 }
@@ -2045,7 +2046,7 @@ fn prepare_resource_layout_with_seed(
         .map_err(|error| format!("cannot seed resource note: {error}"))?;
     fs::write(
         note_directory.join("config.toml"),
-        format!("version = 1\nview_mode = \"{view_mode}\"\n"),
+        format!("version = 1\ntheme = \"light\"\nview_mode = \"{view_mode}\"\n"),
     )
     .map_err(|error| format!("cannot seed resource config: {error}"))?;
     Ok(())
@@ -2126,7 +2127,7 @@ fn prepare_asset_layout(
         .map_err(|error| format!("cannot seed asset smoke note: {error}"))?;
     fs::write(
         note_directory.join("config.toml"),
-        format!("version = 1\nview_mode = \"{view_mode}\"\n"),
+        format!("version = 1\ntheme = \"light\"\nview_mode = \"{view_mode}\"\n"),
     )
     .map_err(|error| format!("cannot seed asset smoke config: {error}"))
 }
@@ -2257,7 +2258,7 @@ fn prepare_preview_layout(program_directory: &Path, view_mode: &str) -> Result<(
         .map_err(|error| format!("cannot seed preview smoke note: {error}"))?;
     fs::write(
         note_directory.join("config.toml"),
-        format!("version = 1\nview_mode = \"{view_mode}\"\n"),
+        format!("version = 1\ntheme = \"light\"\nview_mode = \"{view_mode}\"\n"),
     )
     .map_err(|error| format!("cannot seed preview smoke config: {error}"))?;
     Ok(())
@@ -2298,7 +2299,7 @@ fn prepare_phase11b_layout(program_directory: &Path) -> Result<(), String> {
         .map_err(|error| format!("cannot seed Phase 11-B smoke note: {error}"))?;
     fs::write(
         note_directory.join("config.toml"),
-        "version = 1\nview_mode = \"source\"\n",
+        "version = 1\ntheme = \"light\"\nview_mode = \"source\"\n",
     )
     .map_err(|error| format!("cannot seed Phase 11-B smoke config: {error}"))
 }
@@ -2321,7 +2322,7 @@ fn prepare_math_layout(program_directory: &Path, view_mode: &str) -> Result<(), 
         .map_err(|error| format!("cannot seed math smoke note: {error}"))?;
     fs::write(
         note_directory.join("config.toml"),
-        format!("version = 1\nview_mode = \"{view_mode}\"\n"),
+        format!("version = 1\ntheme = \"light\"\nview_mode = \"{view_mode}\"\n"),
     )
     .map_err(|error| format!("cannot seed math smoke config: {error}"))?;
     Ok(())

@@ -114,7 +114,7 @@ pub fn missing_and_partial_config_use_defaults(host: ConfigStorageUnderTest) {
     fs::write(&path, "version = 1\nopacity = 85\n").unwrap();
     let partial = (host.load)(&path);
     assert_eq!(partial.config.opacity, 85);
-    assert_eq!(partial.config.theme, ThemeMode::Light);
+    assert_eq!(partial.config.theme, ThemeMode::System);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -197,9 +197,9 @@ pub fn invalid_v1_values_and_older_versions_are_preserved_without_blocking_note_
 }
 
 /// The durable bytes of `RuntimeConfig::default()`, fixed before the config model left the Windows
-/// host (Phase 15): a change here changes `config.toml` on disk.
+/// host (Phase 15): a change here changes the first `config.toml` on disk.
 const DEFAULT_CONFIG_BYTES: &str = "version = 1
-theme = \"light\"
+theme = \"system\"
 opacity = 96
 content_zoom_percent = 100
 split_scroll_sync = true

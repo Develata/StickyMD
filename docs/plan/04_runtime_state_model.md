@@ -4,8 +4,8 @@
 
 - `Layer`: Architecture
 - `Status`: Approved Contract
-- `Version`: 0.3.1
-- `Last Review`: 2026-11-27
+- `Version`: 0.3.2
+- `Last Review`: 2026-12-22
 - `Scope`: 运行时状态结构、所有权与修改权、authority 划分、generation 语义、核心 invariant
 
 ---
@@ -369,7 +369,7 @@ enum ImeState {
 ```rust
 struct ConfigState {
     version: u32,             // = 1
-    theme: ThemeMode,         // light | system | dark
+    theme: ThemeMode,         // light | system | dark，默认 system
     opacity: u8,              // 40–100，默认 96
     content_zoom_percent: u16,// 50–300，默认 100；仅缩放内容投影
     split_scroll_sync: bool,  // 默认 true；仅控制 Split 语义滚动同步

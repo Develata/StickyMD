@@ -754,14 +754,10 @@ fn phase15_a_press_that_closes_the_popup_acts_once() {
     assert!(app.app.config.current().always_on_top, "toggled once");
 
     let mut app = open(ViewMode::Source);
-    assert_eq!(app.app.config.current().theme, ThemeMode::Light);
+    assert_eq!(app.app.config.current().theme, ThemeMode::System);
     press_control(&mut app, ControlId::Theme);
     assert!(!app.controls.opacity_popup_open);
-    assert_eq!(
-        app.app.config.current().theme,
-        ThemeMode::System,
-        "one step"
-    );
+    assert_eq!(app.app.config.current().theme, ThemeMode::Dark, "one step");
 
     let mut app = open(ViewMode::Source);
     press_control(&mut app, ControlId::Split);
