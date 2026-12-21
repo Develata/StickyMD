@@ -8,6 +8,8 @@ All notable changes are recorded here.
   is kept.
 - Windows: switching from a saved Light or Dark theme to System follows the system at once; before, it did so only after a
   restart.
+- A `config.toml` written by a newer version stays in place even when it holds values this version cannot read; before, such
+  a file was renamed to `config.invalid-<timestamp>.toml` and replaced by the defaults.
 
 ## 0.3.0 - 2026-12-20
 

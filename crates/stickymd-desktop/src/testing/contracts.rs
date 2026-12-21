@@ -156,19 +156,23 @@ pub fn corrupt_config_name_collision_preserves_both_evidence_files(host: ConfigS
 }
 
 pub fn newer_version_is_preserved_and_not_overwritten(host: ConfigStorageUnderTest) {
-    let root = (host.temp_path)("newer");
-    fs::create_dir(&root).unwrap();
-    let path = root.join("config.toml");
-    fs::write(&path, "version = 2\n").unwrap();
-    let outcome = (host.load)(&path);
-    assert_eq!(
-        outcome.warning,
-        Some(ConfigWarning::UnsupportedNewerVersion(2))
-    );
-    assert!(!outcome.should_create_default);
-    assert!(!outcome.persistence_allowed);
-    assert!(path.exists());
-    fs::remove_dir_all(root).unwrap();
+    // Version 1 cannot read the second file's theme; the version still decides.
+    for source in ["version = 2\n", "version = 2\ntheme = \"sepia\"\n"] {
+        let root = (host.temp_path)("newer");
+        fs::create_dir(&root).unwrap();
+        let path = root.join("config.toml");
+        fs::write(&path, source).unwrap();
+        let outcome = (host.load)(&path);
+        assert_eq!(
+            outcome.warning,
+            Some(ConfigWarning::UnsupportedNewerVersion(2))
+        );
+        assert!(!outcome.should_create_default);
+        assert!(!outcome.persistence_allowed);
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
 }
 
 pub fn invalid_v1_values_and_older_versions_are_preserved_without_blocking_note_startup(
