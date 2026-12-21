@@ -215,8 +215,24 @@
 - **测试位置：** 状态判断、整数 CPU 门、缩放确认与 R02 的测试在本机执行；启动收尾、有界终止（子进程先发就绪信号）的测试只在 Windows CI 上执行，本机只编译与 lint。
 
 **独立复审。** Codex（`gpt-6.2-sol`，high）复审候选 `aa99f8e` 与修正 `712fa03`，各提出两个阻断项：缩放最后一对可被迟到的写入冒充；“可见”与“贴边收起”可同时成立，
-副屏上尤其如此。按 `codex-orchestration`，`712fa03` 之后的修正交给 Codex 实施，共四轮；每轮由一名全新的 Opus 审查者独立复审，再由本会话重跑验收。
-第二、三、四轮修的是复审发现的残余漏判（10 像素感应条、半途收起、混合 DPI 的共享边、跨屏）。最后一轮之后不再复审（fix-and-freeze）。
+副屏上尤其如此。按 `codex-orchestration`，`712fa03` 之后的修正交给 Codex 实施，共四轮，每轮之后本会话核对改动并重跑验收。
+前三轮各由一名全新的 Opus 审查者独立复审；第二、三、四轮修的是复审发现的残余漏判（10 像素感应条、半途收起、混合 DPI 的共享边、跨屏）。
+第四轮（“完全位于某一个工作区内”）是第三轮审查者提出并用扫描验证过的修法，本身未再经独立复审：按 fix-and-freeze 在此冻结，这是有意的取舍。
+
+**超出这 10 条的改动：** 主屏收起的判定（`shell_matches` 的 `PrimaryEdgeCollapsed`）与 G4 的 `qualification/g4/cases/dock.rs` 改用共享的
+`dock_strip::primary_edge_collapsed`，新增“窗口沿该边与工作区有交叠”的要求。健康运行结果不变；唯一的行为差异是 G4 的 `wait_for_edge` 遇到感应条宽度合格、
+但沿边没有交叠的窗口时立即报错，不再重试。显示器枚举从人工记录器移到 `window_control/displays.rs`，行为不变。
+
+**须 USER 确认的合同变化（超出提案原文）：**
+
+- 缩放压力改为逐键等待写盘，按键之间有间隔；8 MiB 增长上限因此量的是这种节奏下的增长，与以往连续按键的历史读数不完全可比。
+- “展开可见”改为完全位于某一个显示器的工作区内（见第 1 条）。
+- 空闲 CPU 硬门改为整数比较，收据中的空闲 CPU 数值不再写成六位小数（见第 6 条）。
+- macOS R02 的最后一次采样永不作下界（见第 7 条）。
+- P14-A55、A63、A66 保持 `AUTOMATED PASS`（见下）。
+
+**模块证据：** 本分支改了 `window_control/`、`dock_strip.rs`、`mac_resources/`、`evidence.rs`、`runtime.rs`、`runner.rs` 与模块分类器本身，
+按 `qualification/module_ledger/fingerprint.rs` 的归属，Windows 的全部 harness 域（Runtime、Performance、Resources、G3、G4、G5）的既有模块证据都随之失效，需在新身份下重跑。
 
 未采纳或留待后续的：
 
@@ -228,5 +244,13 @@
   `window_control/manual_probe.rs` 仍按窗口 DPI 精确匹配感应条宽度，混合 DPI 的共享边可能漏判。都不在资源测量之内，另行处理。
 - **最后一次缩放之后的布局时序。** 2 秒等待之后读内存时，最后一次 Preview 重排是否已完成，只能在独占的 Windows 桌面上核实。
 
-**未验证：** 没有在 Windows 上运行，“只能在独占的 Windows 桌面上验证”一节的各项都还没有做；macOS 的改动没有在虚拟机 `mac-test` 里跑过 `mac-resources`。
+**未验证：**
+
+- **`GetWindowRect` 与产品设定的窗口外框相等。** 只读过 winit 0.30.13 源码（无边框窗口去掉了边框样式，客户区覆盖整个窗口）。若在工作区边缘差一个像素，
+  “展开可见”会使五组的每个样本都失败，须在 Windows 上最先核实。
+- 逐键轮询配置文件与产品原子替换之间在 Windows 上是否冲突；200 个键各 10 秒超时是否足够。
+- 镜像显示时 `EnumDisplayMonitors` 报告什么（重复的工作区现已不会误判，但未实测）。
+- 只能在 Windows 上执行的单元测试（启动收尾、有界终止及其 `--ignored` 子进程夹具）从未运行，须看推送后的 Windows CI。
+
+此外，没有在 Windows 上运行，“只能在独占的 Windows 桌面上验证”一节的各项都还没有做；macOS 的改动没有在虚拟机 `mac-test` 里跑过 `mac-resources`。
 P14-A46（`docs/acceptance-cases/phase-14.md:67`，五组完整资格化）仍为 `NOT TESTED`。
