@@ -340,7 +340,8 @@ mod tests {
         assert_eq!(result.field("status").unwrap().string().unwrap(), "FAILED");
         assert_eq!(result.field("samples").unwrap().array().unwrap().len(), 1);
         assert_eq!(result.field("gates").unwrap().array().unwrap().len(), 1);
-        assert!(text.contains("0.110000"));
+        // Idle CPU is written in full precision, not rounded to six decimals.
+        assert!(text.contains(r#""name":"idle_cpu","unit":"percent","value":0.11}"#));
         for group in crate::resource_plan::GROUPS {
             assert_eq!(
                 fs::read(ledger_root.join(format!("{}.json", group.ledger_id()))).unwrap(),
