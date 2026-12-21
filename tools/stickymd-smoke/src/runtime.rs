@@ -1255,6 +1255,12 @@ fn wait_for_layered_alpha(
     ))
 }
 
+/// A case that ended after two runs reports its maximum and raw samples only (plan 11
+/// #resource-early-stop).
+fn reported(statistic: &str, runs: usize) -> bool {
+    runs >= RESOURCE_REPETITIONS || statistic.ends_with("max")
+}
+
 fn memory_measurements(mode: &str, samples: &[MemorySample]) -> Vec<EvidenceMeasurement> {
     let mut private_working_set = samples
         .iter()
@@ -1277,6 +1283,7 @@ fn memory_measurements(mode: &str, samples: &[MemorySample]) -> Vec<EvidenceMeas
         ("private_bytes_max", private_bytes[samples.len() - 1]),
     ]
     .into_iter()
+    .filter(|(statistic, _)| reported(statistic, samples.len()))
     .map(|(statistic, value)| EvidenceMeasurement {
         name: format!("{mode}.{statistic}"),
         unit: "bytes".to_owned(),
@@ -1298,6 +1305,7 @@ fn cpu_measurements(mode: &str, samples: &[f64]) -> Vec<EvidenceMeasurement> {
         ("idle_cpu_max", sorted[sorted.len() - 1]),
     ]
     .into_iter()
+    .filter(|(statistic, _)| reported(statistic, sorted.len()))
     .map(|(statistic, value)| EvidenceMeasurement {
         name: format!("{mode}.{statistic}"),
         unit: "percent".to_owned(),
@@ -1315,6 +1323,7 @@ fn duration_measurements(mode: &str, samples: &[Duration]) -> Vec<EvidenceMeasur
         ("max", sorted[sorted.len() - 1]),
     ]
     .into_iter()
+    .filter(|(statistic, _)| reported(statistic, sorted.len()))
     .map(|(statistic, value)| EvidenceMeasurement {
         name: format!("{mode}.{statistic}"),
         unit: "ms".to_owned(),
@@ -1917,13 +1926,18 @@ fn print_cycle_checkpoint(child: &mut Child, label: &str, completed: usize) -> R
 }
 
 fn print_duration_summary(mode: &str, samples: &mut [Duration]) -> Result<(), String> {
-    if samples.len() != RESOURCE_REPETITIONS {
-        return Err(format!("{mode} produced {} timing samples", samples.len()));
+    if samples.is_empty() {
+        return Err(format!("{mode} produced no timing samples"));
     }
     samples.sort_unstable();
+    let median = if reported("median", samples.len()) {
+        format!("{:.3}", samples[samples.len() / 2].as_secs_f64() * 1_000.0)
+    } else {
+        "not-reported".to_owned()
+    };
     runtime_report!(
-        "timing summary mode={mode} median_ms={:.3} max_ms={:.3}",
-        samples[samples.len() / 2].as_secs_f64() * 1_000.0,
+        "timing summary mode={mode} runs={} median_ms={median} max_ms={:.3}",
+        samples.len(),
         samples[samples.len() - 1].as_secs_f64() * 1_000.0
     );
     Ok(())
@@ -2022,6 +2036,7 @@ fn prepare_resource_layout_with_seed(
         while fixture.len() < 20 * 1024 {
             fixture.push_str(padding_seed);
         }
+        // Truncating at a UTF-8 boundary can leave the fixture just under 20 KiB.
         while fixture.len() > 20 * 1024 {
             fixture.pop();
         }
@@ -2148,8 +2163,8 @@ fn print_resource_summary(
     samples: &[MemorySample],
     cpu_samples: &[f64],
 ) -> Result<(), String> {
-    if samples.len() != RESOURCE_REPETITIONS {
-        return Err(format!("{mode} produced {} samples", samples.len()));
+    if samples.is_empty() {
+        return Err(format!("{mode} produced no samples"));
     }
     let mut private_working_set: Vec<_> = samples
         .iter()
@@ -2170,11 +2185,27 @@ fn print_resource_summary(
     peak_private_bytes.sort_unstable();
     let mut cpu_sorted = cpu_samples.to_vec();
     cpu_sorted.sort_by(f64::total_cmp);
-    if !cpu_sorted.is_empty() && cpu_sorted.len() != RESOURCE_REPETITIONS {
+    if !cpu_sorted.is_empty() && cpu_sorted.len() != samples.len() {
         return Err(format!(
             "{mode} produced {} idle CPU samples",
             cpu_sorted.len()
         ));
+    }
+    if !reported("median", samples.len()) {
+        runtime_report!(
+            "resource summary mode={mode} runs={} private_working_set_max_bytes={} \
+             private_bytes_max={} peak_working_set_max_bytes={} peak_private_bytes_max={} \
+             idle_cpu_percent_max={}",
+            samples.len(),
+            private_working_set[samples.len() - 1],
+            private_bytes[samples.len() - 1],
+            peak_working_set[samples.len() - 1],
+            peak_private_bytes[samples.len() - 1],
+            cpu_sorted
+                .last()
+                .map_or_else(|| "not-measured".to_owned(), |max| format!("{max:.6}")),
+        );
+        return Ok(());
     }
     let middle = samples.len() / 2;
     let cpu_summary = if cpu_sorted.is_empty() {
@@ -2636,11 +2667,20 @@ mod tests {
                 Duration::from_millis(1),
                 Duration::from_millis(3),
                 Duration::from_millis(2),
+                Duration::from_millis(5),
+                Duration::from_millis(4),
             ],
         );
         assert_eq!(duration.len(), 2);
-        assert_eq!(duration[0].value, 2.0);
-        assert_eq!(duration[1].value, 3.0);
+        assert_eq!(duration[0].value, 3.0);
+        assert_eq!(duration[1].value, 5.0);
+        let early = duration_measurements(
+            "window.startup",
+            &[Duration::from_millis(9), Duration::from_millis(7)],
+        );
+        assert_eq!(early.len(), 1);
+        assert_eq!(early[0].name, "window.startup.max");
+        assert_eq!(early[0].value, 9.0);
     }
 
     #[test]

@@ -18,7 +18,7 @@
 
 use super::model::{self, Metrics, SCENARIOS, Sample};
 use crate::release::json::Value;
-use crate::resource_plan::CPU_SECONDS;
+use crate::resource_plan::{CPU_SECONDS, REPETITIONS, early_stop};
 
 /// `10`'s target table: idle CPU (a 60 s average) above 0.1% is a hard failure. R02 compares each
 /// scenario's median over its valid runs with it (USER 2026-11-24, plan 11 #phase-16-macos-host).
@@ -124,6 +124,16 @@ pub(super) fn median_over(mut values: Vec<u128>, denom: u128) -> bool {
     }
 }
 
+/// How many times a campaign runs each scenario (plan 11 #resource-early-stop).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Repetitions {
+    /// The runs of a scenario that does not end early.
+    pub full: usize,
+    /// Whether two quiet runs end a scenario: not for an explicit `--repetitions`, nor for the
+    /// `--wrong-view` calibration.
+    pub early_stop: bool,
+}
+
 /// One scenario as the rows judge it: its memory gate and, per run in order, the reading of a
 /// valid run (ended `VALID`, cleaned up, readings from its two samples) or `None`.
 #[derive(Clone, Debug)]
@@ -131,6 +141,27 @@ pub(super) struct Scenario {
     pub name: &'static str,
     pub limit: u64,
     pub runs: Vec<Option<Reading>>,
+}
+
+impl Scenario {
+    /// The runs the scenario must have, from the runs made so far. Quiet is a valid run whose
+    /// footprint and whole CPU time, in raw ticks, are both at most 70% of their hard limits.
+    pub(super) fn runs_due(&self, repetitions: Repetitions) -> usize {
+        if !repetitions.early_stop {
+            return repetitions.full;
+        }
+        let quiet: Vec<bool> = self
+            .runs
+            .iter()
+            .map(|run| {
+                run.is_some_and(|r| {
+                    early_stop::quiet_exact(u128::from(r.footprint), u128::from(self.limit))
+                        && early_stop::quiet_exact(r.cpu_scaled, BUDGET_NANOSECONDS * r.denom)
+                })
+            })
+            .collect();
+        early_stop::runs_required(&quiet, repetitions.full)
+    }
 }
 
 /// Where the campaign was measured: the system's product version and the main display's scale.
@@ -176,10 +207,11 @@ fn bytes(bytes: u64) -> String {
     format!("{bytes} B ({:.3} MiB)", bytes as f64 / 1048576.0)
 }
 
-/// Whether a scenario ran `repetitions` times (at least the plan's five) and every run is valid.
-fn complete(scenario: &Scenario, repetitions: usize) -> bool {
-    repetitions >= crate::resource_plan::REPETITIONS
-        && scenario.runs.len() == repetitions
+/// Whether a scenario ran exactly the times due (of a plan of at least five) and every run is
+/// valid.
+fn complete(scenario: &Scenario, repetitions: Repetitions) -> bool {
+    repetitions.full >= REPETITIONS
+        && scenario.runs.len() == scenario.runs_due(repetitions)
         && scenario.runs.iter().all(Option::is_some)
 }
 
@@ -192,7 +224,7 @@ fn valid(scenario: &Scenario) -> impl Iterator<Item = Reading> + '_ {
 /// naming what is missing.
 pub(super) fn judge(
     scenarios: &[Scenario],
-    repetitions: usize,
+    repetitions: Repetitions,
     conditions: &Conditions,
 ) -> [RowVerdict; 2] {
     let all = scenarios.len() == SCENARIOS.len();
@@ -201,9 +233,10 @@ pub(super) fn judge(
         .filter(|s| !complete(s, repetitions))
         .map(|s| {
             format!(
-                "{} ({} of {repetitions} runs valid)",
+                "{} ({} of {} runs valid)",
                 s.name,
-                valid(s).count()
+                valid(s).count(),
+                s.runs_due(repetitions)
             )
         })
         .collect();
@@ -527,11 +560,14 @@ fn reading(
         })
 }
 
-/// The value of `key: <value>` in `sw_vers` text.
+/// Read a unique field so mixed system records cannot be mistaken for one observation.
 fn sw_vers<'a>(text: &'a str, key: &str) -> Option<&'a str> {
-    text.lines()
-        .find_map(|line| line.strip_prefix(key)?.strip_prefix(':'))
-        .map(str::trim)
+    let mut values = text.lines().filter_map(|line| {
+        let (field, value) = line.split_once(':')?;
+        (field.trim() == key).then_some(value.trim())
+    });
+    let value = values.next()?;
+    (values.next().is_none() && !value.is_empty()).then_some(value)
 }
 
 /// The conditions, from one environment record whose parts agree (review B3): the system's
@@ -573,9 +609,10 @@ fn conditions(environment: &Value) -> Result<Conditions, String> {
     })
 }
 
-/// The rows a `mac-resources` evidence file (schema 7) establishes, recomputed from its raw
+/// The rows a `mac-resources` evidence file (schema 8) establishes, recomputed from its raw
 /// samples. Its scenarios, memory gates and timings must be this tool's, each scenario's runs its
-/// repetitions in order, and its stated `rows` must agree with the runs; otherwise it is refused.
+/// repetitions in order and, once finished, as many as its first two make due; its stated `rows`
+/// must agree with the runs. Otherwise it is refused.
 pub(crate) fn from_evidence(value: &Value) -> Result<[RowVerdict; 2], String> {
     let unsigned = |key: &str| value.field(key)?.unsigned();
     if unsigned("warmup_seconds")? != crate::resource_plan::WARMUP_SECONDS
@@ -583,7 +620,21 @@ pub(crate) fn from_evidence(value: &Value) -> Result<[RowVerdict; 2], String> {
     {
         return Err("the evidence was measured with other warm-up or idle times".into());
     }
-    let repetitions = usize::try_from(unsigned("repetitions")?).map_err(|e| e.to_string())?;
+    let early_stop = match value.field("early_stop")? {
+        Value::Bool(early_stop) => *early_stop,
+        other => return Err(format!("early_stop is {other:?}, not true or false")),
+    };
+    let repetitions = Repetitions {
+        full: usize::try_from(unsigned("repetitions")?).map_err(|e| e.to_string())?,
+        early_stop,
+    };
+    // The tool ends scenarios early only under its default of five.
+    if early_stop && repetitions.full != REPETITIONS {
+        return Err(format!(
+            "early_stop with {} repetitions, which the tool never writes",
+            repetitions.full
+        ));
+    }
     let finished = matches!(value.field("finished")?, Value::Bool(true));
     let base = value.field("mach_timebase")?;
     let timebase = (small(base.field("numer")?)?, small(base.field("denom")?)?);
@@ -600,7 +651,7 @@ pub(crate) fn from_evidence(value: &Value) -> Result<[RowVerdict; 2], String> {
     if listed.len() > SCENARIOS.len() {
         return Err("the evidence lists more scenarios than this tool measures".into());
     }
-    // A finished campaign ran every scenario, each its repetitions times (review S3).
+    // A finished campaign ran every scenario (review S3), each as often as due (below).
     if finished {
         if listed.len() != SCENARIOS.len() {
             return Err(format!(
@@ -609,16 +660,11 @@ pub(crate) fn from_evidence(value: &Value) -> Result<[RowVerdict; 2], String> {
                 SCENARIOS.len()
             ));
         }
-        if repetitions < crate::resource_plan::REPETITIONS {
-            return Err(format!("a finished campaign of {repetitions} repetitions"));
-        }
-        for scenario in listed {
-            if scenario.field("runs")?.array()?.len() != repetitions {
-                return Err(format!(
-                    "a finished campaign whose {} ran other than {repetitions} times",
-                    scenario.field("scenario")?.string()?
-                ));
-            }
+        if repetitions.full < REPETITIONS {
+            return Err(format!(
+                "a finished campaign of {} repetitions",
+                repetitions.full
+            ));
         }
     }
     let mut scenarios = Vec::new();
@@ -635,10 +681,11 @@ pub(crate) fn from_evidence(value: &Value) -> Result<[RowVerdict; 2], String> {
             ));
         }
         let listed_runs = scenario.field("runs")?.array()?;
-        if listed_runs.len() > repetitions {
+        if listed_runs.len() > repetitions.full {
             return Err(format!(
-                "scenario {name} lists {} runs for {repetitions} repetitions",
-                listed_runs.len()
+                "scenario {name} lists {} runs for {} repetitions",
+                listed_runs.len(),
+                repetitions.full
             ));
         }
         let mut runs = Vec::new();
@@ -654,11 +701,20 @@ pub(crate) fn from_evidence(value: &Value) -> Result<[RowVerdict; 2], String> {
                     .map_err(|e| format!("{name} run {}: {e}", index + 1))?,
             );
         }
-        scenarios.push(Scenario {
+        let scenario = Scenario {
             name: expected.name,
             limit: expected.limit,
             runs,
-        });
+        };
+        // A checkpoint may hold fewer runs than due, never more.
+        let due = scenario.runs_due(repetitions);
+        if scenario.runs.len() > due || (finished && scenario.runs.len() < due) {
+            return Err(format!(
+                "scenario {name} has {} runs where its first two make {due} due",
+                scenario.runs.len()
+            ));
+        }
+        scenarios.push(scenario);
     }
     let judged = judge(&scenarios, repetitions, &conditions);
     // Verdict and detail both: two NOT_TESTED rows for different reasons (another scale, a

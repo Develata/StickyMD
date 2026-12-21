@@ -27,7 +27,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const DIRECTORY: &str = "target/resource-diagnostics/v2";
+const DIRECTORY: &str = "target/resource-diagnostics/v3";
 const MAX_BYTES: u64 = 1024 * 1024;
 const MAX_AGE: u64 = 24 * 60 * 60;
 

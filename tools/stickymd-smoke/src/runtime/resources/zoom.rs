@@ -3,7 +3,7 @@
 use super::super::*;
 use super::{
     Output,
-    cohort::{Cohort, check_max},
+    cohort::{Cohort, check_max, due, extend_after_second_run, runs_required},
 };
 use crate::resource_plan::progress::Observer;
 
@@ -21,7 +21,7 @@ pub(super) fn run_zoom_resource_measurement(
         ));
     }
     runtime_report!(
-        "Phase 10 zoom resource contract: views=source/preview/split zoom=50/100/300 warmup={}s repetitions={}",
+        "Phase 10 zoom resource contract: views=source/preview/split zoom=50/100/300 warmup={}s max_repetitions={}",
         RESOURCE_WARMUP.as_secs(),
         RESOURCE_REPETITIONS,
     );
@@ -31,9 +31,17 @@ pub(super) fn run_zoom_resource_measurement(
         let zoom = case.percent;
         let limit = crate::resource_plan::baseline_private_working_set_limit(fixture.view_mode)
             .ok_or("unknown zoom fixture view")?;
-        let mut cohort = Cohort::new(label, RESOURCE_WARMUP.as_secs());
+        let mut cohort = Cohort::new(
+            label,
+            RESOURCE_WARMUP.as_secs(),
+            Some(limit),
+            fixture.measure_cpu,
+        );
         let outcome = (|| {
             for repetition in 0..RESOURCE_REPETITIONS {
+                if !due(&[&cohort], repetition) {
+                    break;
+                }
                 observer.stage(label, repetition + 1, "starting", 0)?;
                 let directory = root.join(format!("{label}-{repetition}"));
                 let executable = copy_executable(&source, &directory)?;
@@ -79,7 +87,7 @@ pub(super) fn run_zoom_resource_measurement(
                         )?;
                     }
                     let memory = process_metrics::memory(&child)?;
-                    cohort.memory(output, memory, Some(limit))?;
+                    cohort.memory(output, memory)?;
                     observer.stage(label, repetition + 1, "cpu", CPU_INTERVAL.as_secs())?;
                     let processors =
                         thread::available_parallelism().map_or(1, std::num::NonZero::get);
@@ -90,6 +98,12 @@ pub(super) fn run_zoom_resource_measurement(
                 })();
                 stop_child(&mut child);
                 let sample = result?;
+                extend_after_second_run(
+                    &[&cohort],
+                    repetition + 1,
+                    fixture.run_wait_seconds(),
+                    observer,
+                );
                 runtime_report!(
                     "Phase 10 zoom resource sample cohort={label} zoom={zoom} run={} private_working_set_bytes={} private_bytes={} peak_working_set_bytes={} peak_private_bytes={}",
                     repetition + 1,
@@ -101,9 +115,10 @@ pub(super) fn run_zoom_resource_measurement(
             }
             Ok::<_, String>(())
         })();
-        let summary = cohort.finish(output);
+        let runs = runs_required(&[&cohort]);
+        let summary = cohort.finish(output, runs);
         outcome.and(summary)?;
-        observer.stage(label, RESOURCE_REPETITIONS, "case-finished", 0)?;
+        observer.stage(label, runs, "case-finished", 0)?;
         output.checkpoint(crate::cli::ResourceModule::Zoom, observer)?;
     }
     Ok(())

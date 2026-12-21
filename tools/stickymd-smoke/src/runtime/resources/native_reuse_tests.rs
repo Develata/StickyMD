@@ -9,7 +9,7 @@ use crate::{
 };
 
 #[test]
-#[ignore = "takes the Windows desktop for five minutes; requires STICKYMD_SMOKE_PROBE_REPOSITORY; diagnostic only"]
+#[ignore = "takes the Windows desktop for at least two minutes; requires STICKYMD_SMOKE_PROBE_REPOSITORY; diagnostic only"]
 fn native_resource_alias_and_batch_reuse() {
     let repository = std::path::PathBuf::from(
         std::env::var_os("STICKYMD_SMOKE_PROBE_REPOSITORY").expect("explicit probe checkout"),
@@ -128,7 +128,7 @@ fn collect(repository: &Path, root: &Path, report: &mut Vec<EvidenceResult>) -> 
         .ok_or("missing origin")?;
     let fingerprint = origin.split(':').nth(1).ok_or("missing origin identity")?;
     let directory = repository
-        .join("target/resource-diagnostics/v2")
+        .join("target/resource-diagnostics/v3")
         .join(fingerprint);
     let path = directory.join(format!("{}.json", cases[0].label));
     let original = fs::read(&path).map_err(|e| e.to_string())?;
@@ -136,7 +136,7 @@ fn collect(repository: &Path, root: &Path, report: &mut Vec<EvidenceResult>) -> 
     let alias = next
         .load(repository, alias_case.into())?
         .ok_or("missing real equivalent case")?;
-    if alias.samples.len() != RESOURCE_REPETITIONS
+    if alias.samples.len() != fresh[0].samples.len()
         || alias
             .samples
             .iter()
@@ -157,13 +157,18 @@ fn collect(repository: &Path, root: &Path, report: &mut Vec<EvidenceResult>) -> 
     report.push(labelled("alias", &alias));
     let timing = EvidenceResult {
         id: "live diagnostic cache comparison".into(), status: EvidenceStatus::Passed,
-        detail: Some("Two real five-sample cohorts; single reads use four identity captures, batch uses two; DIAGNOSTIC_ONLY, not full resource qualification".into()),
+        detail: Some("Two real cohorts; single reads use four identity captures, batch uses two; DIAGNOSTIC_ONLY, not full resource qualification".into()),
         measurements: [("fresh_case_execution", fresh_seconds), ("single_loads", single_seconds), ("batch_load", batch_seconds)]
             .into_iter().map(|(name, value)| EvidenceMeasurement { name: name.into(), unit: "seconds".into(), value }).collect(),
         gates: Vec::new(), samples: Vec::new(), owners: Vec::new(),
     };
     eprintln!(
-        "LIVE_CACHE_REVIEW fresh_seconds={fresh_seconds:.6} single_seconds={single_seconds:.6} batch_seconds={batch_seconds:.6} fresh_samples=10 alias_samples=5; DIAGNOSTIC_ONLY"
+        "LIVE_CACHE_REVIEW fresh_seconds={fresh_seconds:.6} single_seconds={single_seconds:.6} batch_seconds={batch_seconds:.6} fresh_samples={} alias_samples={}; DIAGNOSTIC_ONLY",
+        fresh
+            .iter()
+            .map(|result| result.samples.len())
+            .sum::<usize>(),
+        alias.samples.len()
     );
     report.push(timing);
     Ok(())

@@ -14,7 +14,7 @@ fn baseline_memory_over_limit_is_rejected_even_with_consistent_samples() {
         ),
     ] {
         for (label, mib) in labels.into_iter().zip([40, 52, 64]) {
-            let mut result = valid_resource_result(group);
+            let mut result = limit_resource_result(group);
             let over = (mib * 1024 * 1024 + 1) as f64;
             for sample in &mut result.samples {
                 if sample.cohort == label {
@@ -30,10 +30,8 @@ fn baseline_memory_over_limit_is_rejected_even_with_consistent_samples() {
                     metric.value = over;
                 }
             }
-            assert!(
-                validate_receipt(&document(group, &result), group).is_err(),
-                "{label} accepted private working set above {mib} MiB"
-            );
+            let error = validate_receipt(&document(group, &result), group).unwrap_err();
+            assert!(error.contains("exceeded"), "{label} {mib} MiB: {error}");
         }
     }
 }
@@ -47,7 +45,7 @@ fn baseline_case_cache_requires_the_same_memory_gate_as_group_recording() {
                 continue;
             };
             let prefix = format!("{}.", case.label);
-            let mut result = valid_resource_result(group);
+            let mut result = limit_resource_result(group);
             result.id = case.label.into();
             result.measurements.retain(|m| m.name.starts_with(&prefix));
             result.gates.retain(|g| g.metric.starts_with(&prefix));
@@ -83,7 +81,7 @@ fn baseline_case_cache_requires_the_same_memory_gate_as_group_recording() {
 }
 
 #[test]
-fn full_plan_preserves_nineteen_names_with_fifteen_executions_and_1500_seconds_saved() {
+fn full_plan_preserves_nineteen_names_with_fifteen_executions_and_saves_shared_waits() {
     let mut cache = ScenarioCache::default();
     let mut executions = 0;
     let mut aliases = Vec::new();
@@ -106,7 +104,12 @@ fn full_plan_preserves_nineteen_names_with_fifteen_executions_and_1500_seconds_s
     assert_eq!((names.len(), executions, aliases.len()), (19, 15, 4));
     assert_eq!(
         minimum_wait_seconds(&GROUPS, false, None) - minimum_wait_seconds(&GROUPS, true, None),
-        1500
+        600
+    );
+    assert_eq!(
+        maximum_wait_seconds(&GROUPS, false, None) - maximum_wait_seconds(&GROUPS, true, None),
+        // The fourth alias, `preview-no-images`, has no limit and never runs more than twice.
+        1410
     );
     assert!(aliases.contains(&("preview-no-images", "preview-no-math")));
 }
@@ -118,9 +121,9 @@ fn operation_history_and_cpu_protocol_are_part_of_measurement_identity() {
     let first = cases[7];
     assert_eq!(
         minimum_wait_seconds(&[ResourceModule::Math], true, Some("preview-1-math")),
-        150
+        60
     );
-    assert_eq!(cases[9].minimum_wait_seconds(), 475);
+    assert_eq!(cases[9].minimum_wait_seconds(), 190);
     assert!(!first.equivalent(ResourceCase {
         measure_cpu: false,
         ..first
@@ -140,17 +143,46 @@ fn operation_history_and_cpu_protocol_are_part_of_measurement_identity() {
     );
 }
 
+/// A complete group whose cases all end after two quiet runs.
 pub(crate) fn valid_resource_result(group: ResourceModule) -> crate::evidence::EvidenceResult {
+    resource_result(group, false)
+}
+
+/// A complete group whose every gated reading sits exactly on its hard limit, so that each case
+/// with a gate runs five times.
+fn limit_resource_result(group: ResourceModule) -> crate::evidence::EvidenceResult {
+    resource_result(group, true)
+}
+
+fn resource_result(group: ResourceModule, at_the_limit: bool) -> crate::evidence::EvidenceResult {
     use crate::evidence::{EvidenceMeasurement, EvidenceResult, EvidenceSample, EvidenceStatus};
-    let mut measurements = coverage_measurements(group);
+    let gates = required_gates(group);
+    let limit = |name: &str, metric: &str| {
+        let metric = format!("{name}.{metric}_max");
+        gates
+            .iter()
+            .find(|gate| at_the_limit && gate.metric == metric)
+            .map(|gate| gate.value)
+    };
+    let runs = |name: &str| {
+        if ["private_working_set", "idle_cpu"]
+            .iter()
+            .any(|metric| limit(name, metric).is_some())
+        {
+            REPETITIONS
+        } else {
+            early_stop::EARLY_RUNS
+        }
+    };
+    let mut measurements = coverage_measurements(group, runs);
     if group == ResourceModule::Window {
         for case in window_comparison::CASES {
-            for run in 1..=REPETITIONS {
+            for run in 1..=runs(case.label) {
                 for stage in ["before", "after"] {
                     measurements.extend(
                         [
-                            ("width", f64::from(case.width_dip), "dip"),
-                            ("height", f64::from(case.height_dip), "dip"),
+                            ("width", f64::from(window_comparison::WIDTH_DIP), "dip"),
+                            ("height", f64::from(window_comparison::HEIGHT_DIP), "dip"),
                             ("dpi", 144.0, "dpi"),
                             ("style_verified", 1.0, "count"),
                             ("handles", 42.0, "count"),
@@ -159,7 +191,7 @@ pub(crate) fn valid_resource_result(group: ResourceModule) -> crate::evidence::E
                         ]
                         .into_iter()
                         .map(|(name, value, unit)| EvidenceMeasurement {
-                            name: format!("{}.run_{run}.{stage}.{name}", case.fixture.label),
+                            name: format!("{}.run_{run}.{stage}.{name}", case.label),
                             unit: unit.into(),
                             value,
                         }),
@@ -170,63 +202,62 @@ pub(crate) fn valid_resource_result(group: ResourceModule) -> crate::evidence::E
     }
     let mut samples = Vec::new();
     for (name, cpu, _) in group.cohorts() {
-        for run in 1..=REPETITIONS {
-            let mut values = [
-                "private_working_set",
-                "private_bytes",
-                "peak_working_set",
-                "peak_private_bytes",
-            ]
-            .map(|name| EvidenceMeasurement {
+        let memory = limit(name, "private_working_set").unwrap_or(1024.0);
+        let mut values = vec![
+            ("private_working_set", "bytes", memory),
+            ("private_bytes", "bytes", 1024.0),
+            ("peak_working_set", "bytes", 1024.0),
+            ("peak_private_bytes", "bytes", 1024.0),
+        ];
+        if cpu {
+            values.push((
+                "idle_cpu",
+                "percent",
+                limit(name, "idle_cpu").unwrap_or(0.0),
+            ));
+        }
+        let values: Vec<_> = values
+            .into_iter()
+            .map(|(name, unit, value)| EvidenceMeasurement {
                 name: name.into(),
-                value: 1024.0,
-                unit: "bytes".into(),
+                unit: unit.into(),
+                value,
             })
-            .to_vec();
-            if cpu {
-                values.push(EvidenceMeasurement {
-                    name: "idle_cpu".into(),
-                    value: 0.0,
-                    unit: "percent".into(),
-                });
-            }
+            .collect();
+        for run in 1..=runs(name) {
             samples.push(EvidenceSample {
                 cohort: name.into(),
                 run,
                 shared_from: None,
-                measurements: values,
+                measurements: values.clone(),
             });
         }
-        for metric in [
-            "private_working_set_median",
-            "private_working_set_max",
-            "private_bytes_median",
-            "private_bytes_max",
-        ] {
-            measurements.push(EvidenceMeasurement {
-                name: format!("{name}.{metric}"),
-                value: 1024.0,
-                unit: "bytes".into(),
-            });
-        }
-        if cpu {
-            for metric in ["idle_cpu_median", "idle_cpu_p95", "idle_cpu_max"] {
-                measurements.push(EvidenceMeasurement {
-                    name: format!("{name}.{metric}"),
-                    value: 0.0,
-                    unit: "percent".into(),
-                });
+        for metric in &values {
+            let statistics: &[&str] = match metric.name.as_str() {
+                "private_working_set" | "private_bytes" => &["median", "max"],
+                "idle_cpu" => &["median", "p95", "max"],
+                _ => &[],
+            };
+            for statistic in statistics {
+                // Two runs have only a maximum.
+                if *statistic == "max" || runs(name) == REPETITIONS {
+                    measurements.push(EvidenceMeasurement {
+                        name: format!("{name}.{}_{statistic}", metric.name),
+                        ..metric.clone()
+                    });
+                }
             }
         }
     }
     if group == ResourceModule::Window {
-        for run in 1..=REPETITIONS {
+        for run in 1..=runs("hidden-to-tray") {
             measurements.push(EvidenceMeasurement {
                 name: format!("hidden-to-tray.run_{run}.fixture_bytes"),
                 value: 20480.0,
                 unit: "bytes".into(),
             });
         }
+        measurements.extend(window_startup_measurements(runs("visible-source")));
         measurements.push(EvidenceMeasurement {
             name: "window.stress_completed".into(),
             value: 1.0,
@@ -245,9 +276,121 @@ pub(crate) fn valid_resource_result(group: ResourceModule) -> crate::evidence::E
         status: EvidenceStatus::Passed,
         detail: None,
         measurements,
-        gates: required_gates(group),
+        gates,
         samples,
         owners: Vec::new(),
+    }
+}
+
+pub(super) fn window_startup_measurements(
+    runs: usize,
+) -> Vec<crate::evidence::EvidenceMeasurement> {
+    use crate::evidence::EvidenceMeasurement;
+    let mut measurements: Vec<_> = (1..=runs)
+        .map(|run| EvidenceMeasurement {
+            name: format!("window.run_{run}.startup_to_paper"),
+            unit: "ms".into(),
+            value: 10.0 * run as f64,
+        })
+        .collect();
+    measurements.push(EvidenceMeasurement {
+        name: "window.startup_to_paper.max".into(),
+        unit: "ms".into(),
+        value: 10.0 * runs as f64,
+    });
+    if runs == REPETITIONS {
+        measurements.push(EvidenceMeasurement {
+            name: "window.startup_to_paper.median".into(),
+            unit: "ms".into(),
+            value: 30.0,
+        });
+    }
+    measurements
+}
+
+#[test]
+fn window_startup_samples_and_summaries_are_required_for_receipts_and_cache() {
+    use crate::evidence::{EvidenceMeasurement, EvidenceResult};
+    let group = ResourceModule::Window;
+    let check = |result: &EvidenceResult, expected_error: Option<&str>| {
+        let document = document(group, result);
+        let value = crate::release::json::parse(&document).unwrap();
+        for outcome in [
+            validate_receipt(&document, group),
+            diagnostic::Unit::Group(group)
+                .validate(&value.field("results").unwrap().array().unwrap()[0]),
+        ] {
+            if let Some(expected_error) = expected_error {
+                let error = outcome.unwrap_err();
+                assert!(error.contains(expected_error), "{error}");
+            } else {
+                outcome.unwrap();
+            }
+        }
+    };
+    for full in [false, true] {
+        let valid = resource_result(group, full);
+        check(&valid, None);
+        let mut missing = valid.clone();
+        missing
+            .measurements
+            .retain(|metric| !metric.name.contains("startup_to_paper"));
+        check(&missing, Some("window startup observation"));
+
+        for (name, unit, value, error) in [
+            (
+                "window.run_1.startup_to_paper",
+                "ms",
+                -1.0,
+                "window startup observation",
+            ),
+            (
+                "window.run_1.startup_to_paper",
+                "seconds",
+                10.0,
+                "window startup observation",
+            ),
+            (
+                "window.run_6.startup_to_paper",
+                "ms",
+                10.0,
+                "unexpected window startup",
+            ),
+            (
+                "window.startup_to_paper.max",
+                "ms",
+                999.0,
+                "startup_to_paper.max",
+            ),
+            (
+                "window.startup_to_paper.median",
+                "ms",
+                999.0,
+                "startup_to_paper.median",
+            ),
+            (
+                "window.startup_to_paper.p95",
+                "ms",
+                999.0,
+                "startup_to_paper.p95",
+            ),
+        ] {
+            let mut invalid = valid.clone();
+            invalid.measurements.retain(|metric| metric.name != name);
+            invalid.measurements.push(EvidenceMeasurement {
+                name: name.into(),
+                unit: unit.into(),
+                value,
+            });
+            check(&invalid, Some(error));
+        }
+        if full {
+            let mut missing_median = valid.clone();
+            missing_median
+                .measurements
+                .retain(|metric| metric.name != "window.startup_to_paper.median");
+            check(&missing_median, Some("startup_to_paper.median"));
+        }
     }
 }
 
@@ -266,7 +409,7 @@ pub(crate) fn document(group: ResourceModule, result: &crate::evidence::Evidence
         "\"qualification_environment\":{\"status\":\"VALID\"}",
     );
     format!(
-        "{{\"resource_protocol\":1,\"resource_group\":\"{}\",{}",
+        "{{\"resource_protocol\":{RESOURCE_PROTOCOL},\"resource_group\":\"{}\",{}",
         group.name(),
         &base[1..]
     )
@@ -347,7 +490,8 @@ fn resource_observations_reject_duplicate_runs_wrong_statistics_units_and_false_
 #[test]
 fn existing_resource_gates_reject_over_limit_observations_and_changed_limits() {
     for group in GROUPS {
-        let valid = valid_resource_result(group);
+        let valid = limit_resource_result(group);
+        validate_receipt(&document(group, &valid), group).unwrap();
         for gate in required_gates(group) {
             let mut over = valid.clone();
             let excess = gate.value + 1.0;
@@ -376,11 +520,8 @@ fn existing_resource_gates_reject_over_limit_observations_and_changed_limits() {
                     }
                 }
             }
-            assert!(
-                validate_receipt(&document(group, &over), group).is_err(),
-                "{}",
-                gate.metric
-            );
+            let error = validate_receipt(&document(group, &over), group).unwrap_err();
+            assert!(error.contains("exceeded"), "{}: {error}", gate.metric);
         }
         let mut wrong = valid.clone();
         wrong.gates[0].value += 1.0;

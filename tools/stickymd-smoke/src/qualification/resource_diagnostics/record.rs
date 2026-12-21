@@ -1,4 +1,4 @@
-//! Versioned, checksummed diagnostic records and strict five-observation decoding.
+//! Versioned, checksummed diagnostic records with complete observation validation.
 //! plan_ref: docs/plan/11_testing_and_release.md#resource-module-qualification
 
 use super::{Identity, MAX_AGE, MAX_BYTES, digest};

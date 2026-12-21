@@ -4,7 +4,7 @@
 use super::*;
 
 #[test]
-#[ignore = "exclusive desktop and STICKYMD_SMOKE_PROBE_REPOSITORY; 45 fresh resource observations, diagnostic only"]
+#[ignore = "exclusive desktop and STICKYMD_SMOKE_PROBE_REPOSITORY; three compact cases of two to five fresh observations, diagnostic only"]
 fn native_window_comparison_diagnostic() {
     super::super::native_diagnostics::diagnose("window-comparison", |repository, root| {
         probe::run(repository, root)?;
@@ -12,7 +12,7 @@ fn native_window_comparison_diagnostic() {
         let mut observer = crate::resource_plan::progress::Console {
             remaining: crate::resource_plan::window_comparison::CASES
                 .iter()
-                .map(|case| case.fixture.minimum_wait_seconds())
+                .map(|case| case.minimum_wait_seconds())
                 .sum(),
         };
         let result = comparison::run(repository, root, &mut output, &mut observer);

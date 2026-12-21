@@ -16,7 +16,7 @@ fn whole_group_requires_all_samples_stress_fixtures_gates_and_fresh_origins() {
         let document = record::encode(&identity(), unit, &result, 100.0, 100).unwrap();
         let reused = record::decode(&document, &identity(), unit, 101).unwrap();
         assert_eq!(reused.id, group.task_label());
-        assert_eq!(reused.samples.len(), group.cohorts().len() * 5);
+        assert_eq!(reused.samples.len(), result.samples.len());
         assert!(reused.samples.iter().all(|s| {
             s.shared_from
                 .as_deref()
@@ -56,10 +56,10 @@ fn whole_group_requires_all_samples_stress_fixtures_gates_and_fresh_origins() {
     assert!(Unit::Group(ResourceModule::Math).registered().is_err());
     assert_eq!(
         Unit::Group(ResourceModule::Window).minimum_wait_seconds(),
-        5400
+        1080
     );
     assert_eq!(
         Unit::Group(ResourceModule::Zoom).minimum_wait_seconds(),
-        4050
+        1620
     );
 }

@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::receipt::{self, Candidate};
 
 mod artifact;
+mod attempt;
 use super::{decisions, json, reuse, source_freeze};
 
 pub(super) const REMOTE_RECEIPT: &str = "dist/evidence/remote-workflow.json";
@@ -70,14 +71,14 @@ pub(super) fn record_workflow(root: &Path, run_id: u64, attempt: u64) -> Result<
     // its relation to the Source Freeze commit by the reuse judgement.
     crate::release::workflow::verify_run(&head, &head, &conclusion, &workflow)?;
     reuse::candidate_source_matches(root, &head, &source.source_commit)?;
-    let (artifact_id, artifact_name) = query_release_artifact(root, run_id)?;
+    let artifact_id = attempt::query_release_artifact(root, run_id, attempt)?;
     let evidence = RemoteWorkflow {
         source_commit: head,
         cargo_lock_sha256: source.cargo_lock_sha256,
         run_id,
         attempt,
         artifact_id,
-        artifact_name,
+        artifact_name: receipt::RELEASE_ARTIFACT_NAME.to_owned(),
         workflow,
         url,
     };
@@ -211,65 +212,6 @@ fn verify_supplied_copy(pairs: &[(&Path, &Path, &str)]) -> Result<(), String> {
     Ok(())
 }
 
-fn query_release_artifact(root: &Path, run_id: u64) -> Result<(u64, String), String> {
-    let repository = receipt::command_text(
-        root,
-        "gh",
-        &[
-            "repo",
-            "view",
-            "--json",
-            "nameWithOwner",
-            "--jq",
-            ".nameWithOwner",
-        ],
-    )?;
-    let endpoint = format!("repos/{repository}/actions/runs/{run_id}/artifacts");
-    let filter = format!(
-        ".artifacts[] | select(.name == \"{}\" and .expired == false) | [.id, .name] | @tsv",
-        receipt::RELEASE_ARTIFACT_NAME
-    );
-    let output = Command::new("gh")
-        .args(["api", &endpoint, "--jq", &filter])
-        .current_dir(root)
-        .output()
-        .map_err(|error| format!("cannot query workflow artifacts: {error}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "gh artifact query failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    parse_artifact_query(
-        &String::from_utf8(output.stdout)
-            .map_err(|error| format!("gh artifact output is not UTF-8: {error}"))?,
-    )
-}
-
-fn parse_artifact_query(output: &str) -> Result<(u64, String), String> {
-    let rows = output
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .collect::<Vec<_>>();
-    if rows.len() != 1 {
-        return Err(format!(
-            "remote run must expose exactly one non-expired `{}` artifact; observed {}",
-            receipt::RELEASE_ARTIFACT_NAME,
-            rows.len()
-        ));
-    }
-    let (id, name) = rows[0]
-        .split_once('\t')
-        .ok_or_else(|| "workflow artifact query output is malformed".to_owned())?;
-    let id = id
-        .parse::<u64>()
-        .map_err(|error| format!("workflow artifact id is invalid: {error}"))?;
-    if id == 0 || name != receipt::RELEASE_ARTIFACT_NAME {
-        return Err("workflow artifact identity is invalid".to_owned());
-    }
-    Ok((id, name.to_owned()))
-}
-
 fn read_remote(root: &Path) -> Result<RemoteWorkflow, String> {
     let document = json::parse_object(&receipt::read_receipt(&root.join(REMOTE_RECEIPT))?)?;
     if json::u64_field(&document, "schema_version")? != 2
@@ -395,25 +337,9 @@ fn unique_staging_directory(root: &Path) -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_artifact_query, verify_supplied_copy};
+    use super::verify_supplied_copy;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
-
-    #[test]
-    fn artifact_query_requires_one_exact_nonzero_identity() {
-        assert_eq!(
-            parse_artifact_query("9716585230\tstickymd-windows-x64-release\n"),
-            Ok((9716585230, "stickymd-windows-x64-release".to_owned()))
-        );
-        assert!(parse_artifact_query("").is_err());
-        assert!(parse_artifact_query("1\twrong\n").is_err());
-        assert!(
-            parse_artifact_query(
-                "1\tstickymd-windows-x64-release\n2\tstickymd-windows-x64-release\n"
-            )
-            .is_err()
-        );
-    }
 
     #[test]
     fn supplied_artifact_copy_must_match_authoritative_bytes() {

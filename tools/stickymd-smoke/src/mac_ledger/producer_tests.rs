@@ -238,25 +238,30 @@ fn resources_evidence_outside_the_vm_unfinished_old_or_inconsistent_is_refused()
         ("\"finished\":true", "\"finished\":false", "not finished"),
         // Each older schema is refused for what it lacks (review F7: schema 6 records no view).
         (
+            "\"schema_version\":8",
             "\"schema_version\":7",
+            "of schema 7 does not say how its run counts were chosen",
+        ),
+        (
+            "\"schema_version\":8",
             "\"schema_version\":6",
             "mac-resources evidence of schema 6 records no view for its runs",
         ),
         // Schema 5 took no sample before 60 s (review round 3, B3), nor recorded a view.
         (
-            "\"schema_version\":7",
+            "\"schema_version\":8",
             "\"schema_version\":5",
             "of schema 5 takes no sample before 60 s and records no view",
         ),
         (
-            "\"schema_version\":7",
+            "\"schema_version\":8",
             "\"schema_version\":4",
             "of schema 4 names neither the bundle nor the driver",
         ),
         (
-            "\"schema_version\":7",
             "\"schema_version\":8",
-            "is not of schema 7, the one this reader knows",
+            "\"schema_version\":9",
+            "is not of schema 8, the one this reader knows",
         ),
         // A VALID run with no real process (gate review D5).
         ("\"pid\":4242", "\"pid\":0", "names no process"),
@@ -275,8 +280,8 @@ fn resources_evidence_outside_the_vm_unfinished_old_or_inconsistent_is_refused()
     // Schema 4 evidence carried no tool member: it is neither mac-gui's nor this one's schema.
     let old = good.replacen("\"tool\":\"mac-resources\",", "", 1);
     let error =
-        record(&old.replacen("\"schema_version\":7", "\"schema_version\":4", 1)).unwrap_err();
-    assert!(error.contains("schema 7 of mac-resources"), "{error}");
+        record(&old.replacen("\"schema_version\":8", "\"schema_version\":4", 1)).unwrap_err();
+    assert!(error.contains("schema 8 of mac-resources"), "{error}");
     // The --wrong-view calibration is a bad sample: never recorded (review F7). As the tool
     // writes it, it is also never finished, so without its `calibration` member it is still
     // refused, as unfinished.

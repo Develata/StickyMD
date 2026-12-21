@@ -103,7 +103,7 @@ This supplements the existing Content Zoom/cache lifecycle checks; the historica
 - Action: resize at the same scale, cycle content scales back to the original value, then release Preview rasters/document projection.
 - Expected: a size-only change can reuse glyphs; obsolete scales are discarded; both Preview release paths clear text glyphs as well as formula/image rasters; text and generation remain unchanged.
 - Failure signals: one zoom cycle retains all old scales, release leaves text raster entries, or a cache operation changes canonical text/generation.
-- Entry: `cargo test -p stickymd-render --locked`; concrete counts and verification limits are in [the dated audit](../report/2026-09-07-runtime-audit.md). Cache counts do not substitute for the five-run Windows process memory protocol.
+- Entry: `cargo test -p stickymd-render --locked`; concrete counts and verification limits are in [the dated audit](../report/2026-09-07-runtime-audit.md). Cache counts do not substitute for the Windows process memory protocol.
 
 Shared entry compatibility (parameter scope, routing, failure and caller-state restoration)
 is verified by [P00-A11](phase-00.md); this does not change this phase's manual status.
@@ -112,11 +112,12 @@ is verified by [P00-A11](phase-00.md); this does not change this phase's manual 
 
 The historical P10-A32 receipt above is not evidence for the current checkout.
 The current Rust registry now requires separate Source/Preview/Split cohorts at
-50/100/300%, each with five memory samples after a 30-second warmup. Previous
+50/100/300%, each with five memory samples (since 2026-12-21 two or five, `11`
+#resource-early-stop) after a 30-second warmup. Previous
 Split-only or five-second observations remain historical and fail the updated
 coverage check. [P14-A62/A63/A65/A66](phase-14.md) cover the shared memory limits,
-60-second Zoom CPU, matched default/compact/normal-style observations, generated
-fixtures, cache rejection and wait budget. The normal-style arm changes only the
-isolated child's native style after startup. Tooling coverage and local native
+60-second Zoom CPU, the compact 220×120 window observations, generated fixtures, cache
+rejection and wait budget. The matched default-size and normal-style arms were dropped
+on 2026-12-21. Tooling coverage and local native
 diagnostics do not establish current exact-candidate qualification or change the
 manual UX statuses above; full native qualification remains P14-A46.

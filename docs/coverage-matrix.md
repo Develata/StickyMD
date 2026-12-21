@@ -22,7 +22,7 @@
 - **验收：** [Phase 16](acceptance-cases/phase-16.md) P16-R01、R02 的要求；[Phase 18](acceptance-cases/phase-18.md) P18-G04。
 - **代码：** `crates/stickymd-desktop/src/geometry.rs`（`ViewGeometry::shown_view`）、`host.rs` 与 `shell/render.rs`（`PresentFacts.view`）；
   `apps/stickymd-mac/src/platform/macos/view_report.rs`（报告的写出）；`tools/stickymd-smoke/src/mac_resources/view.rs`（报告的读取）、
-  `runner.rs`（每次运行读报告、校准）、`rows.rs` 与 `report.rs`（有效运行须报告其场景的视图）、`mac_ledger/resources.rs`（schema 7、拒绝校准）。
+  `runner.rs`（每次运行读报告、校准）、`rows.rs` 与 `report.rs`（有效运行须报告其场景的视图）、`mac_ledger/resources.rs`（schema 8、拒绝校准）。
 
 2026-11-24 macOS 发布门的两项生产者改动（M5 报告 Resolution 第 3 项，[M5 报告](report/2026-11-24-m5-macos-readiness-check.md)“生产者改动”节）：
 
@@ -368,7 +368,7 @@ P14-A42..A46 投影 plan 11 的资源子模块资格化：`resource_plan` 统一
 `qualification/resource_modules` 和 module ledger 持有五组 last-success。完整入口完成一组
 就登记，后续失败保留已完成组；readiness 要求五组兼容成功。旧 aggregate 不迁移，定向
 诊断不能写正式收据。共享窗口/进程输入使所有消费者失效，window/zoom 专属 harness
-按组失效。19 名称/15 测量和 25 分钟固定等待差是静态与无界面回归结论；
+按组失效。19 名称/15 测量和固定等待差（最多 23 分 30 秒）是静态与无界面回归结论；
 真实桌面资源与提速仍为 P14-A46 NOT TESTED，见
 [优化报告](report/2026-09-29-resource-verification-optimization.md)。
 
@@ -510,13 +510,14 @@ Plan 10 `initial-engineering-targets` / Plan 11 `resource-module-qualification` 
 [P14-A62/A63](acceptance-cases/phase-14.md)：基础三视图内存硬门从 `resource_plan` 单向供给
 实时采样、别名及缓存/正式组收据校验。Zoom 九种组合共用注册表，预热回到合同的 30 秒；
 旧的三种 Split-only/5 秒数据保留为历史观测，不能通过新覆盖检查。错误门槛、缺门、超限、
-部分 cohort、预算与真实 fixture 生成有回归；新增桌面采样、Zoom CPU、最小窗口与
-ToolWindow 资源差异仍未完成，本地工具测试不闭合 P14-A46、G5 或人工矩阵。
+部分 cohort、预算与真实 fixture 生成有回归；新增桌面采样、Zoom CPU 与最小窗口的资源资格化
+仍未完成（ToolWindow 与普通样式的资源差异自 2026-12-21 起不再每版测量），本地工具测试不闭合 P14-A46、G5 或人工矩阵。
 
 P14-A64..A66 继续投影同一 Plan 10/11 合同：`runtime/native_diagnostics` 的显式诊断
 复用正式执行器，保留 ready 后累计进程 CPU/查询延迟而不改变 wall gate；`resource_plan/zoom`
 补齐九组 60 秒 CPU；`resource_plan/window_comparison`、`runtime/resources/comparison` 与
-`window_control/resource_comparison` 共同覆盖三视图默认/最小尺寸/普通样式的稳态对照。
+`window_control/resource_comparison` 共同覆盖三视图最小尺寸的稳态资源（默认尺寸与普通样式的对照自 2026-12-21 起不再每版测量）。
+资源场景的次数（两次或五次，plan 11 `resource-early-stop`）由 `resource_plan/early_stop` 单点判定，执行器、收据校验、诊断缓存与 `mac_resources` 共用。
 平台层只采集与操作自有测试窗口，Rust 单点校验实际尺寸、DPI、样式和完整观测。专属规则变化仅使
 Window 组失效；共享规则保守失效消费者。单元/归档校验和 ignored 原生诊断均不冒充当前
 exact-candidate P14-A46 或人工通过；上段未关闭的是原生资格化，不再是工具尚无入口。

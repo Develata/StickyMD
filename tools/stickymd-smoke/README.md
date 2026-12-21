@@ -42,15 +42,18 @@ screen capture. This is window readiness, not proof of rendered formula correctn
 The tool then warms up for 30 seconds, samples `proc_pid_rusage` V4 footprint,
 and measures CPU and wake-ups over at least 60 seconds of monotonic elapsed time.
 Mach ticks use the recorded timebase; 100% CPU means one logical CPU.
-The default and minimum is five runs per visible scenario; `--repetitions N`
-can increase it. SIGTERM has a three-second grace period, followed by SIGKILL
+By default a scenario ends after two runs when both are valid and within 70% of every hard
+limit, and otherwise runs five times (plan 11 #resource-early-stop); `--repetitions N` (at
+least 5) runs exactly N. The evidence (schema 8) records which rule applied as `early_stop`,
+and the reader derives each count again from the raw samples. SIGTERM has a three-second grace period, followed by SIGKILL
 and a three-second reap deadline. Unreaped children prevent directory removal
 and stop the campaign. Cleanup checks the created directory's device/inode and
 canonical path and never follows a replacement root symlink.
 
 `mac-resources.json` is checkpointed atomically after each run and includes
 environment/display dimensions, executable and fixture SHA-256, raw counters,
-observed early-exit time/status, and median/max for memory, CPU and wake-ups.
+observed early-exit time/status, and median/max for memory, CPU and wake-ups (only the
+maximum for a scenario that ended after two runs).
 Schema version 4 (version 3 plus Hidden's per-run `status_item_wait_seconds`: how long the
 status item took to appear in the AX tree, up to five seconds, before the hide; version 3 added
 Hidden's per-run `hidden_seconds`, each scenario's `hidden_through_menu_bar`, and the top-level
@@ -61,14 +64,15 @@ wake-ups in XNU; they are never added. The old summed `wakeups_per_second` is re
 macOS uses its built-in `/usr/bin/shasum` for SHA-256. Failed and early-exit runs
 remain in evidence but never supply derived metrics. The scenarios pass only if
 every requested run is valid and their footprint maxima are at most
-72/96/128/48 MiB. CPU and wake-ups are reported without gates under this task's
-authorization. Hidden (48 MiB) opens in Source, then chooses the menu-bar item
+72/96/128/48 MiB and each scenario meets the 0.1% median idle CPU gate.
+Wake-ups are observations. Hidden (48 MiB) opens in Source, then chooses the menu-bar item
 `隐藏` through Accessibility (the `mac-gui` helper; this binary needs the
 permission, checked before any run) and waits until the window is off screen.
 Its 30 s warm-up starts from then, and the window must still be off screen at
-both samples (`NOT_HIDDEN` otherwise). The menu is opened through Accessibility,
+all three samples (`NOT_HIDDEN` otherwise). The menu is opened through Accessibility,
 not a mouse click; that path's own cost is part of the reading.
-Exit 0 covers all four scenarios; full acceptance remains incomplete, and
+Exit 0 means both resource rows pass or the `--wrong-view` calibration succeeds.
+Full acceptance remains incomplete, and
 P16-R01/P16-R02 are not updated by this command. Off macOS, measurement refuses
 with `NOT_TESTED` and a nonzero exit. Help and unit tests do not open windows.
 Release provenance, screen lock/occlusion and actual render completion are not
@@ -155,8 +159,15 @@ an exclusive interactive desktop; their receipts are independently required.
 Mixed-DPI Left/Right sensor behavior remains a guided human observation.
 
 `-Resources` is the long-running Windows resource measurement. It launches copied standalone
-Release executables, waits 30 seconds, records private working set/private bytes over five runs,
-and measures 60-second idle CPU for Source, Preview and Split. It is never part of headless CI.
+Release executables, waits 30 seconds, records private working set/private bytes over two to five
+runs, and measures 60-second idle CPU for Source, Preview and Split. It is never part of headless CI.
+
+Every case runs twice first. When both runs keep every reading that has a hard limit within 70%
+of it, the case ends; otherwise it runs five times (plan 11 #resource-early-stop,
+`resource_plan/early_stop.rs`). The visible, docked and hidden window states share a process and
+end together. A two-run case reports its raw samples and maximum, no median or p95. Receipts
+(`resource_protocol` 2) must hold exactly the count their own first two samples make due:
+shortened and padded cases are both refused, and so are protocol 1 receipts.
 
 The complete Phase 14 resource entry is:
 
@@ -174,7 +185,7 @@ source/EXE/ZIP identity and evidence hash. `qualification modules` reports missi
 or invalid receipts without launching desktop tests.
 
 Each group archive contains its complete raw observations and existing hard gates. Shared
-cohorts copy those observations with a `shared_from` origin; they remain the same five samples.
+cohorts copy those observations with a `shared_from` origin; they remain the same samples.
 Recording/readiness validates run coverage, units, summary consistency and hard-gate results.
 Count markers or `PASSED` alone cannot establish completeness.
 
@@ -184,30 +195,29 @@ group receipts consume the same Rust limits; an archive lacking the memory gate
 is rejected even when its samples are below the limit. Other image/cache stress
 observations do not silently gain a newly invented threshold.
 
-Zoom measures Source, Preview and Split separately at 50/100/300%, with five
-fresh-process observations per combination and a 30-second warmup. Source and
+Zoom measures Source, Preview and Split separately at 50/100/300%, with fresh-process
+observations and a 30-second warmup for each combination. Source and
 Preview cohorts never visit another view before sampling. The existing Split
 toolbar checks and 100-cycle growth check remain. Coverage, wait budgeting and
 execution use `resource_plan/zoom.rs`; old three-cohort or five-second-warmup
 receipts cannot claim the current matrix. Every observation also measures the
-full 60-second idle CPU interval. The fixed wait budget is 4,050 seconds,
+full 60-second idle CPU interval. The fixed wait budget is 1,620 to 4,050 seconds,
 excluding launch/probe/stress costs; memory-only archives fail current coverage.
 
-The Window group additionally compares Source/Preview/Split at default 520×680
-and compact 220×120 DIP, plus a default-size normal-style control for each view.
-`resource_plan/window_comparison.rs` owns these nine cohorts. Each has five
-fresh processes, 30-second warmup and 60-second CPU sampling. Matched arms use
-identical note bytes, 100% zoom and the same DPI; their order rotates across
-repetitions. The control changes only the disposable child's APPWINDOW/TOOLWINDOW
-bits after normal startup, so it measures steady-state style differences, not
-startup in an alternative product mode. Geometry/style are checked during every
-CPU bucket; before/after DPI, size, handle/GDI/USER counts are retained. Invalid
-facts or partial cohorts cannot complete the Window group. Comparisons add
-4,050 seconds of fixed wait. Tool tests do not close P14-A46 or manual UX gates.
+The Window group additionally measures Source, Preview and Split in the smallest window,
+220×120 DIP, with the base cases' note, 100% zoom, warmup and 60-second CPU sampling.
+`resource_plan/window_comparison.rs` owns these three cohorts; their private-working-set limits
+are the base cases'. The product's tool-window style and the geometry are checked during every
+CPU bucket; before/after DPI, size, handle/GDI/USER counts are retained. Invalid facts or
+partial cohorts cannot complete the Window group. The default-size and normal-style cohorts are
+no longer measured (USER 2026-12-21). Tool tests do not close P14-A46 or manual UX gates.
 
 Equivalent scenarios share a complete cohort within one command: the 19 Source/Preview,
 math and image names require 15 executions. The fixed waiting budget decreases by
-1,500 seconds (25 minutes); this is a calculated budget, not a measured speedup.
+600 to 1,410 seconds. The whole
+matrix waits 4,690 to 11,185 seconds; the command prints both ends, and its remaining budget
+starts at the minimum and grows by a case's other three runs when it needs five. These are
+calculated budgets, not measured speedups.
 Deduplication preserves each registered case's counts, warmup, CPU interval and gates. Operation history
 is part of scenario identity, so Preview-to-Source cache release is a separate execution.
 The command reports its waiting budget, per-case/group elapsed time and shared sample origins.
@@ -220,9 +230,8 @@ local preflight, packaging, release builds and headless CI keep their existing b
 Resource any/max gates stop after the first complete over-limit observation. Idle CPU still
 uses the entire 60-second average, never an individual 10-second bucket. A failure preserves
 raw memory/CPU observations, actual counts, thresholds and the error in JSON, leaves successful
-ledgers intact, and stops later work. Successful cohorts still collect all five samples;
-startup p95 sampling is unchanged. When the first CPU sample fails, skipping four remaining
-30+60-second trials saves 360 seconds of fixed waiting in that cohort (a budget, not a benchmark).
+ledgers intact, and stops later work. Startup p95 sampling is unchanged by this and by the
+early stop.
 
 `--resource-module=<group>` and `STICKYMD_SMOKE_RESOURCE_CASE` remain diagnostics.
 Use a separate output such as `dist/evidence/window-diagnostic.json`; partial requests
@@ -896,7 +905,7 @@ The probe cannot guarantee that the desktop remains undisturbed later in the run
 
 With `-Resources -Json -EvidenceFile <path>`, each completed matrix case saves an
 `INCOMPLETE` group checkpoint to the evidence file. Window runs retain diagnostic
-snapshots between complete repetitions; zoom cohorts checkpoint after five samples.
+snapshots between complete repetitions; zoom cohorts checkpoint when complete.
 The adjacent `<stem>.progress.json` reports the group, case, repetition, phase start,
 phase duration and remaining fixed-wait budget. It is always diagnostic progress,
 not a success receipt. File updates happen outside sampling windows; the budget
@@ -911,11 +920,11 @@ For **local diagnostics only**, opt into complete-case resume:
 
 The Rust flag is `--resource-resume`; it requires Phase 14 Resources and an ignored
 JSON output under `target/`. Canonical qualification paths and aliases reject it.
-Only complete, successful five-sample Source/Preview, Math and Images cases, or whole
-Window/Zoom groups, enter `target/resource-diagnostics/v2/`. Whole groups retain every
+Only complete, successful Source/Preview, Math and Images cases, or whole
+Window/Zoom groups, enter `target/resource-diagnostics/v3/`. Whole groups retain every
 fixture, stress and hard-gate check and require successful cleanup. Partial or failed units
-run again from the beginning; old diagnostic JSON and v1 caches
-is not imported. No qualification ledger or readiness result consumes this cache.
+run again from the beginning; old diagnostic JSON and v1/v2 caches
+are not imported. No qualification ledger or readiness result consumes this cache.
 
 Reuse binds all tracked and nonignored untracked input bytes, source commit, actual
 Release EXE and harness hashes, host/boot/logon, single-monitor geometry/DPI/work area,
@@ -945,7 +954,7 @@ Progress removes only the fixed waits actually avoided. Identity checks and cach
 writes happen between cases, outside measurement windows.
 
 Resume prints a per-unit plan before the desktop probe, with `RUN`, `REUSE_IF_VALID`
-or `SHARE_IN_COMMAND`, specific miss reasons, and expected fixed waits. It is advisory:
+or `SHARE_IN_COMMAND`, specific miss reasons, and minimum and maximum fixed waits. It is advisory:
 execution revalidates identity and records, and live progress credits only actual reuse.
 The internal `latest/` pointer explains changes without authorizing another identity.
 Private host/user/environment values are never printed.
@@ -953,6 +962,7 @@ Private host/user/environment values are never printed.
 To inspect without building or starting StickyMD, add `-ResourcePlan` (Rust:
 `--resource-plan`) to the same resume command. It emits `DIAGNOSTIC_PLAN` / `NOT_RUN`
 JSON on stdout and leaves `-EvidenceFile` untouched; that path still validates scope.
+The JSON includes the same wait range for each unit and for the whole plan.
 A missing program or unknown identity is shown as `RESUME_DISABLED`, never as a pass.
 `RESOURCE_IDENTITY` reports Git, artifact hashing, environment and input hashing times
 outside measurement windows.
@@ -984,8 +994,8 @@ cargo test -p stickymd-smoke --locked native_resource_alias_and_batch_reuse -- -
 
 Use a dedicated checkout with a matching Release executable and no existing
 `preview-no-images` cache for its current identity. Leave `STICKYMD_SMOKE_RESOURCE_CASE`
-unset. The test takes the desktop for about five minutes: two registered cases each
-retain all five 30-second warmups. It saves real complete records, reopens the Store,
+unset. The test takes the desktop for two to five minutes: two registered cases each
+retain every 30-second warmup. It saves real complete records, reopens the Store,
 compares individual and batch reads, and checks alias observations and unchanged
 origin bytes. It writes `target/acceptance-profiling/resource-native-reuse-review.json`
 under the probe checkout. Do not edit probe inputs or rebuild during the run. This

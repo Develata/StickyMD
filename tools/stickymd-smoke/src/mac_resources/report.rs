@@ -1,7 +1,8 @@
-//! JSON evidence and a short per-scenario summary; incomplete acceptance stays explicit. Schema 7
+//! JSON evidence and a short per-scenario summary; incomplete acceptance stays explicit. Schema 8
 //! names both byte identities of the bundle, the driver and the VM, takes three samples per run
-//! (schema 6) and records the view each run's product reported (review F7), so `mac-ledger
-//! record` can keep P16-R01 and P16-R02 for the release gate (plan 11 #phase-16-macos-host).
+//! (schema 6), records the view each run's product reported (review F7, schema 7) and may end a
+//! quiet scenario after two runs (plan 11 #resource-early-stop), so `mac-ledger record` can keep
+//! P16-R01 and P16-R02 for the release gate (plan 11 #phase-16-macos-host).
 //! plan_ref: docs/plan/10_performance_reliability.md#macos-gates
 //! plan_ref: docs/plan/11_testing_and_release.md#phase-16-macos-host
 
@@ -32,15 +33,25 @@ pub(super) struct Evidence {
     /// cleanup, is never taken for a finished one (mac-ledger records only finished runs).
     pub finished: bool,
     pub fixture_hash: String,
+    /// The runs of a scenario that does not end early.
     pub repetitions: usize,
+    /// Whether two quiet runs end a scenario (`rows::Repetitions`).
+    pub early_stop: bool,
     pub timebase: (u32, u32),
     pub scenarios: Vec<Vec<Run>>,
 }
 
-fn summary(value: Option<Summary>) -> String {
+/// A scenario that ended early has a maximum but no median (plan 11 #resource-early-stop).
+fn summary(value: Option<Summary>, ended_early: bool) -> String {
     value.map_or_else(
         || "null".into(),
-        |s| format!("{{\"median\":{},\"max\":{}}}", s.median, s.max),
+        |s| {
+            if ended_early {
+                format!("{{\"max\":{}}}", s.max)
+            } else {
+                format!("{{\"median\":{},\"max\":{}}}", s.median, s.max)
+            }
+        },
     )
 }
 
@@ -77,17 +88,38 @@ fn run_json(run: &Run) -> String {
 }
 
 impl Evidence {
-    /// P16-R01 and P16-R02 from the runs, by the rule the ledger applies to the written bytes.
-    pub fn rows(&self) -> [RowVerdict; 2] {
-        let scenarios: Vec<rows::Scenario> = self
-            .scenarios
+    fn repetitions(&self) -> rows::Repetitions {
+        rows::Repetitions {
+            full: self.repetitions,
+            early_stop: self.early_stop,
+        }
+    }
+
+    /// The runs scenario `index` must have, from the runs it has so far.
+    pub fn runs_due(&self, index: usize) -> usize {
+        self.judged()
+            .get(index)
+            .map_or(self.repetitions, |s| s.runs_due(self.repetitions()))
+    }
+
+    /// Whether scenario `index` is complete with two quiet runs.
+    fn ended_early(&self, index: usize) -> bool {
+        self.runs_due(index) < self.repetitions
+    }
+
+    /// The scenarios as the rows judge them.
+    fn judged(&self) -> Vec<rows::Scenario> {
+        model::SCENARIOS
             .iter()
-            .zip(model::SCENARIOS)
-            .map(|(runs, scenario)| rows::Scenario {
+            .enumerate()
+            .map(|(index, scenario)| rows::Scenario {
                 name: scenario.name,
                 limit: scenario.limit,
-                runs: runs
-                    .iter()
+                runs: self
+                    .scenarios
+                    .get(index)
+                    .into_iter()
+                    .flatten()
                     .map(|run| {
                         let metrics = run.metrics.as_ref()?;
                         // Valid: measured, cleaned up, and showing its scenario's view (F7).
@@ -104,8 +136,12 @@ impl Evidence {
                     })
                     .collect(),
             })
-            .collect();
-        rows::judge(&scenarios, self.repetitions, &self.conditions)
+            .collect()
+    }
+
+    /// P16-R01 and P16-R02 from the runs, by the rule the ledger applies to the written bytes.
+    pub fn rows(&self) -> [RowVerdict; 2] {
+        rows::judge(&self.judged(), self.repetitions(), &self.conditions)
     }
 
     /// Both rows PASS.
@@ -147,17 +183,18 @@ impl Evidence {
                     .filter(|r| r.status == "VALID" && r.cleanup_error.is_none())
                     .filter_map(|r| r.metrics.as_ref())
             };
-            let status = if model::passed(runs, self.repetitions, scenario.limit) {
+            let early = self.ended_early(index);
+            let status = if model::passed(runs, self.runs_due(index), scenario.limit) {
                 "PASS"
             } else {
                 "INCOMPLETE_OR_FAILED"
             };
             scenarios.push(format!("{{\"scenario\":{},\"config\":{},\"hidden_through_menu_bar\":{},\"memory_status\":{},\"valid_runs\":{},\"memory_limit_bytes\":{},\"footprint_bytes\":{},\"idle_cpu_percent\":{},\"interrupt_wakeups_per_second\":{},\"idle_wakeups_per_second\":{},\"runs\":[{}]}}",
                 quote(scenario.name), quote(&model::config(scenario.mode)), scenario.hidden, quote(status), valid().count(), scenario.limit,
-                summary(model::summarize(valid().map(|m| m.footprint_bytes as f64))),
-                summary(model::summarize(valid().map(|m| m.idle_cpu_percent))),
-                summary(model::summarize(valid().map(|m| m.interrupt_wakeups_per_second))),
-                summary(model::summarize(valid().map(|m| m.idle_wakeups_per_second))),
+                summary(model::summarize(valid().map(|m| m.footprint_bytes as f64)), early),
+                summary(model::summarize(valid().map(|m| m.idle_cpu_percent)), early),
+                summary(model::summarize(valid().map(|m| m.interrupt_wakeups_per_second)), early),
+                summary(model::summarize(valid().map(|m| m.idle_wakeups_per_second)), early),
                 runs.iter().map(run_json).collect::<Vec<_>>().join(",")));
         }
         let rows = self
@@ -182,7 +219,7 @@ impl Evidence {
             format!(",\"app_inputs\":{}", quote(inputs))
         });
         format!(
-            "{{\"schema_version\":7,\"tool\":\"mac-resources\"{calibration},\"status\":\"{}\",\"acceptance_status\":\"INCOMPLETE\",\"finished\":{},\"environment\":{}{inputs},\"app_executable_sha256\":{},\"app_bundle_manifest_sha256\":{},\"driver_sha256\":{},\"fixture_sha256\":{},\"fixture_bytes\":20480,\"formula_count\":20,\"repetitions\":{},\"warmup_seconds\":{},\"idle_seconds\":{},\"mach_timebase\":{{\"numer\":{},\"denom\":{}}},\"cpu_gate\":{{\"statistic\":\"median of the valid runs per scenario (USER 2026-11-24)\",\"hard_failure_above_percent\":{}}},\"wakeups_gate\":null,\"cpu_normalization\":\"one logical CPU = 100 percent\",\"rows\":[{rows}],\"scenarios\":[{}]}}\n",
+            "{{\"schema_version\":8,\"tool\":\"mac-resources\"{calibration},\"status\":\"{}\",\"acceptance_status\":\"INCOMPLETE\",\"finished\":{},\"environment\":{}{inputs},\"app_executable_sha256\":{},\"app_bundle_manifest_sha256\":{},\"driver_sha256\":{},\"fixture_sha256\":{},\"fixture_bytes\":20480,\"formula_count\":20,\"repetitions\":{},\"early_stop\":{},\"warmup_seconds\":{},\"idle_seconds\":{},\"mach_timebase\":{{\"numer\":{},\"denom\":{}}},\"cpu_gate\":{{\"statistic\":\"median of the valid runs per scenario (USER 2026-11-24)\",\"hard_failure_above_percent\":{}}},\"wakeups_gate\":null,\"cpu_normalization\":\"one logical CPU = 100 percent\",\"rows\":[{rows}],\"scenarios\":[{}]}}\n",
             if self.passed() {
                 "SCENARIOS_PASS"
             } else {
@@ -197,6 +234,7 @@ impl Evidence {
             quote(&self.driver),
             quote(&self.fixture_hash),
             self.repetitions,
+            self.early_stop,
             crate::resource_plan::WARMUP_SECONDS,
             crate::resource_plan::CPU_SECONDS,
             self.timebase.0,
@@ -209,6 +247,7 @@ impl Evidence {
     pub fn print_summary(&self) {
         for (index, scenario) in model::SCENARIOS.iter().enumerate() {
             let (mode, limit) = (scenario.name, &scenario.limit);
+            let early = self.ended_early(index);
             let runs = self.scenarios.get(index).map(Vec::as_slice).unwrap_or(&[]);
             let valid = || {
                 runs.iter()
@@ -222,16 +261,13 @@ impl Evidence {
             println!(
                 "{mode}: {} valid runs; footprint median/max={} MiB (limit {} MiB); idle CPU median/max={}%; interrupt wake-ups median/max={}/s; idle wake-ups median/max={}/s; {}",
                 valid().count(),
-                readable(memory),
+                readable(memory, 3, early),
                 limit / 1048576,
-                cpu.map_or_else(
-                    || "unavailable".into(),
-                    // Six decimals, as the rows judge it (review round 3).
-                    |s| format!("{:.6}/{:.6}", s.median, s.max)
-                ),
-                readable(wakeups),
-                readable(idle_wakeups),
-                if model::passed(runs, self.repetitions, *limit) {
+                // Six decimals, as the rows judge it (review round 3).
+                readable(cpu, 6, early),
+                readable(wakeups, 3, early),
+                readable(idle_wakeups, 3, early),
+                if model::passed(runs, self.runs_due(index), *limit) {
                     "memory PASS"
                 } else {
                     "memory INCOMPLETE_OR_FAILED: missing/invalid run or memory gate exceeded"
@@ -247,9 +283,16 @@ impl Evidence {
     }
 }
 
-fn readable(summary: Option<Summary>) -> String {
+fn readable(summary: Option<Summary>, decimals: usize, ended_early: bool) -> String {
     summary.map_or_else(
         || "unavailable".into(),
-        |s| format!("{:.3}/{:.3}", s.median, s.max),
+        |s| {
+            let median = if ended_early {
+                "-".into()
+            } else {
+                format!("{:.decimals$}", s.median)
+            };
+            format!("{median}/{:.decimals$}", s.max)
+        },
     )
 }

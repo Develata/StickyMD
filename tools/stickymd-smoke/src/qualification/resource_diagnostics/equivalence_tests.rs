@@ -63,7 +63,7 @@ fn all_four_equivalent_pairs_reuse_both_directions_without_new_records_or_renewa
                 .unwrap()
                 .unwrap();
             assert_eq!(reused.id, target.label);
-            assert_eq!(reused.samples.len(), 5);
+            assert_eq!(reused.samples.len(), 2);
             assert_eq!(reused.gates, result(target).gates);
             for (actual, initial) in reused.samples.iter().zip(&original.samples) {
                 assert_eq!(actual.cohort, target.label);

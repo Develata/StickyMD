@@ -98,6 +98,27 @@ pub(super) fn check(text: &str, pin: &str) -> Result<String, String> {
             "its pinned copy has `{AFTER_BUILD_PACKAGE}` before `{BUILD_PACKAGE}`"
         ));
     }
+    // The pin can change along with the workflow, so check the verification job's controls.
+    for line in &lines[end + 1..] {
+        let trimmed = line.trim_start();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if line.len() - trimmed.len() <= 2 {
+            break;
+        }
+        let field = trimmed.strip_prefix("- ").unwrap_or(trimmed).trim_start();
+        if let Some((key, _)) = field.split_once(':')
+            && matches!(
+                key.trim().trim_matches(['\'', '"']),
+                "if" | "continue-on-error"
+            )
+        {
+            return Err(format!(
+                "verify-artifact must run every step and propagate failure: {trimmed}"
+            ));
+        }
+    }
     Ok(lines[start..end]
         .iter()
         .map(|line| format!("{line}\n"))

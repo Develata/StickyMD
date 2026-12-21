@@ -45,7 +45,7 @@ fn complete_batches_check_identity_twice_and_partial_or_changed_batches_return_n
             let loaded = loaded.unwrap().unwrap();
             assert_eq!(loaded.len(), 2);
             assert_eq!(loaded[0].id, cases[0].label);
-            assert!(loaded.iter().all(|r| r.samples.len() == 5));
+            assert!(loaded.iter().all(|r| r.samples.len() == 2));
             assert!(
                 loaded[0]
                     .detail

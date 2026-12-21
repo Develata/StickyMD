@@ -134,7 +134,8 @@ fn memory_gate_includes_boundary_but_never_ignores_failed_or_missing_runs() {
         runs[0] = valid_run(1, limit);
         runs[0].cleanup_error = Some("not reaped".into());
         assert!(!passed(&runs, 6, limit));
-        assert!(!passed(&runs[1..4], 3, limit));
+        assert!(passed(&runs[1..3], 2, limit));
+        assert!(!passed(&runs[1..3], 5, limit));
     }
 }
 
@@ -201,6 +202,7 @@ fn cli_parses_paths_defaults_equals_help_and_rejects_incomplete_or_ambiguous_opt
         panic!("wrong route")
     };
     assert_eq!(options.repetitions, 5);
+    assert!(options.early_stop);
     assert!(!options.wrong_view);
     // The calibration bad sample is a flag (review F7); once only.
     let crate::cli::CommandLine::MacResources(calibration) =
@@ -208,7 +210,7 @@ fn cli_parses_paths_defaults_equals_help_and_rejects_incomplete_or_ambiguous_opt
     else {
         panic!("wrong route")
     };
-    assert!(calibration.wrong_view);
+    assert!(calibration.wrong_view && !calibration.early_stop);
     assert!(
         super::parse(&[
             "--app=x".into(),
@@ -218,15 +220,16 @@ fn cli_parses_paths_defaults_equals_help_and_rejects_incomplete_or_ambiguous_opt
         .is_err()
     );
     assert_eq!(options.app.to_str().unwrap(), "中文 path/StickyMD.app");
-    assert!(
-        parse(&[
-            "mac-resources",
-            "--app=x.app",
-            "--out=a b",
-            "--repetitions=6"
+    // An explicit count is exact, the default's five included.
+    for count in [5, 6] {
+        let explicit = super::parse(&[
+            "--app=x.app".into(),
+            "--out=a b".into(),
+            format!("--repetitions={count}"),
         ])
-        .is_ok()
-    );
+        .unwrap();
+        assert_eq!((explicit.repetitions, explicit.early_stop), (count, false));
+    }
     let crate::cli::CommandLine::MacResources(help) = parse(&["mac-resources", "--help"]).unwrap()
     else {
         panic!("wrong route")
@@ -268,6 +271,7 @@ pub(super) fn evidence() -> Evidence {
         finished: true,
         fixture_hash: crate::integrity::sha256_bytes(fixture().as_bytes()).unwrap(),
         repetitions: 5,
+        early_stop: true,
         timebase: (125, 3),
         scenarios: SCENARIOS
             .iter()
@@ -311,6 +315,7 @@ pub(crate) fn evidence_json(busy: bool) -> String {
 pub(super) fn calibration() -> Evidence {
     let mut evidence = evidence();
     evidence.calibration = true;
+    evidence.early_stop = false;
     for (runs, scenario) in evidence.scenarios.iter_mut().zip(SCENARIOS) {
         for run in runs {
             run.samples.clear();

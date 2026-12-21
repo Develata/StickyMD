@@ -4,15 +4,6 @@
 use super::*;
 use std::process::Child;
 
-#[link(name = "user32")]
-unsafe extern "system" {
-    fn SetWindowLongPtrW(window: isize, index: i32, value: isize) -> isize;
-}
-#[link(name = "kernel32")]
-unsafe extern "system" {
-    fn SetLastError(error: u32);
-}
-
 fn owned(child: &Child, window: WindowHandle) -> Result<(), String> {
     ensure_window(window)?;
     let mut pid = 0;
@@ -24,67 +15,10 @@ fn owned(child: &Child, window: WindowHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// The control arm changes only APPWINDOW/TOOLWINDOW after normal startup.
-/// It is a native-style resource comparison, not a supported product mode.
-pub(crate) fn apply_normal_style(child: &Child, window: WindowHandle) -> Result<(), String> {
-    owned(child, window)?;
-    // SAFETY: synchronous read of the verified test child's HWND.
-    let original = unsafe { GetWindowLongPtrW(window.0, GWL_EXSTYLE) };
-    let target = normal_style(original);
-    // SAFETY: these calls affect only the verified disposable test window;
-    // no pointer or handle ownership is transferred.
-    let previous = unsafe {
-        SetLastError(0);
-        SetWindowLongPtrW(window.0, GWL_EXSTYLE, target)
-    };
-    if previous == 0 && std::io::Error::last_os_error().raw_os_error() != Some(0) {
-        return Err(format!(
-            "cannot apply comparison style: {}",
-            std::io::Error::last_os_error()
-        ));
-    }
-    const SWP_NOZORDER: u32 = 0x0004;
-    const SWP_FRAMECHANGED: u32 = 0x0020;
-    const SWP_NOOWNERZORDER: u32 = 0x0200;
-    // SAFETY: recalculates the verified HWND frame without moving, resizing,
-    // activating, or changing the z-order of this or another window.
-    if unsafe {
-        SetWindowPos(
-            window.0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE
-                | SWP_NOSIZE
-                | SWP_NOACTIVATE
-                | SWP_NOZORDER
-                | SWP_FRAMECHANGED
-                | SWP_NOOWNERZORDER,
-        )
-    } == 0
-    {
-        return Err(format!(
-            "cannot refresh comparison frame: {}",
-            std::io::Error::last_os_error()
-        ));
-    }
-    Ok(())
-}
-
-fn normal_style(original: isize) -> isize {
-    (original & !WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW
-}
-
-pub(crate) fn facts(
-    child: &Child,
-    window: WindowHandle,
-    normal: bool,
-) -> Result<(f64, f64, u32), String> {
+pub(crate) fn facts(child: &Child, window: WindowHandle) -> Result<(f64, f64, u32), String> {
     owned(child, window)?;
     let style = style_facts(window)?;
-    validate_style(style, normal)?;
+    validate_style(style)?;
     let rect = client_rect(window)?;
     // SAFETY: scalar query of the verified child's live HWND.
     let dpi = unsafe { GetDpiForWindow(window.0) };
@@ -99,12 +33,9 @@ pub(crate) fn facts(
     ))
 }
 
-fn validate_style(style: WindowStyleFacts, normal: bool) -> Result<(), String> {
-    if style.tool_window == normal
-        || style.app_window != normal
-        || style.no_activate
-        || style.transparent
-    {
+/// The product's tool window: anything else would measure another style.
+fn validate_style(style: WindowStyleFacts) -> Result<(), String> {
+    if !style.tool_window || style.app_window || style.no_activate || style.transparent {
         return Err(format!(
             "resource comparison style changed or is ineligible: {style:?}"
         ));
@@ -116,39 +47,33 @@ fn validate_style(style: WindowStyleFacts, normal: bool) -> Result<(), String> {
 mod tests {
     use super::*;
     #[test]
-    fn control_style_keeps_opacity_activation_topmost_and_unknown_bits() {
-        let original = WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TOPMOST | 0x4000;
-        assert_eq!(
-            normal_style(original) ^ original,
-            WS_EX_TOOLWINDOW | WS_EX_APPWINDOW
-        );
+    fn only_the_product_tool_window_is_measured() {
         let valid = WindowStyleFacts {
-            tool_window: false,
-            app_window: true,
+            tool_window: true,
+            app_window: false,
             no_activate: false,
             transparent: false,
         };
-        assert!(validate_style(valid, true).is_ok());
-        assert!(validate_style(valid, false).is_err());
-        assert!(
-            validate_style(
-                WindowStyleFacts {
-                    no_activate: true,
-                    ..valid
-                },
-                true
-            )
-            .is_err()
-        );
-        assert!(
-            validate_style(
-                WindowStyleFacts {
-                    transparent: true,
-                    ..valid
-                },
-                true
-            )
-            .is_err()
-        );
+        assert!(validate_style(valid).is_ok());
+        for changed in [
+            WindowStyleFacts {
+                tool_window: false,
+                ..valid
+            },
+            WindowStyleFacts {
+                app_window: true,
+                ..valid
+            },
+            WindowStyleFacts {
+                no_activate: true,
+                ..valid
+            },
+            WindowStyleFacts {
+                transparent: true,
+                ..valid
+            },
+        ] {
+            assert!(validate_style(changed).is_err(), "{changed:?}");
+        }
     }
 }

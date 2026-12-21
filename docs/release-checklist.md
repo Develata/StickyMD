@@ -165,6 +165,7 @@ USER 接受启动 p95 超过 550 ms、G4 首次失败后单独复测通过，以
 - [ ] 只 push 被批准的 SHA；该 SHA 的普通 GitHub CI 全绿。
 - [ ] 获得一次 candidate-only `release.yml` dispatch authority。
 - [ ] workflow 从批准的 exact source 构建且成功；不创建 tag 或 Release。
+- [ ] 任一 job 失败时重跑整个 workflow（全部 job），不单独重跑失败的 job（`11` #platform-artifact-reuse“重试”）；macOS 相同。
 - [ ] 记录唯一 run、attempt、artifact id/name，不自动选择“最新同 commit build”。
 - [ ] Rust qualification CLI 核对记录的 artifact id 属于记录的 run 与 head、名称一致且未过期，再按该 id 下载 ZIP、`SHA256SUMS.txt` 与 SBOM。
 - [ ] 下载副本与用户指定副本逐字节一致。

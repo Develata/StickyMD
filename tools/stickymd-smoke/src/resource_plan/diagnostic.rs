@@ -59,6 +59,12 @@ impl Unit {
             Self::Group(group) => super::minimum_wait_seconds(&[group], false, None),
         }
     }
+    pub(crate) fn maximum_wait_seconds(self) -> u64 {
+        match self {
+            Self::Case(case) => case.maximum_wait_seconds(),
+            Self::Group(group) => super::maximum_wait_seconds(&[group], false, None),
+        }
+    }
     pub(crate) fn validate(self, result: &Value) -> Result<(), String> {
         self.registered()?;
         match self {

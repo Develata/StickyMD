@@ -59,8 +59,8 @@ pub(super) fn required_gates(group: ResourceModule) -> Vec<EvidenceGate> {
             }
             ResourceModule::Window => window_comparison::CASES
                 .iter()
-                .find(|case| case.fixture.label == name)
-                .and_then(|case| baseline_private_working_set_limit(case.fixture.view_mode)),
+                .find(|case| case.label == name)
+                .and_then(|case| baseline_private_working_set_limit(case.view_mode)),
             ResourceModule::Zoom => zoom::CASES
                 .iter()
                 .find(|case| case.fixture.label == name)
@@ -112,10 +112,12 @@ pub(crate) fn validate_case(result: &Value, case: ResourceCase) -> Result<(), St
         return Err("diagnostic cache requires one complete registered case".into());
     }
     let summary = measurements(result.field("measurements")?)?;
+    // How many there are; `validate_cohorts` derives how many there must be.
+    let runs = result.field("samples")?.array()?.len();
     for expected in coverage::cohort_coverage(
         case.label,
-        REPETITIONS,
-        if case.measure_cpu { REPETITIONS } else { 0 },
+        runs,
+        if case.measure_cpu { runs } else { 0 },
         WARMUP_SECONDS,
     ) {
         if summary.get(expected.name.as_str()) != Some(&(expected.value, expected.unit.as_str())) {
@@ -156,9 +158,6 @@ fn validate_cohorts(
     validate_origin: impl Fn(&str, Option<&str>) -> Result<(), String>,
 ) -> Result<(), String> {
     let samples = result.field("samples")?.array()?;
-    if samples.len() != cohorts.len() * REPETITIONS {
-        return Err("resource receipt must contain five actual observations per cohort".into());
-    }
     let mut observed = BTreeMap::new();
     for sample in samples {
         let name = sample.field("cohort")?.string()?;
@@ -178,9 +177,11 @@ fn validate_cohorts(
             return Err(format!("duplicate resource observation {name} run {run}"));
         }
     }
+    let runs = runs_per_cohort(cohorts, required, &observed)?;
     for &(name, cpu, _) in cohorts {
+        let runs = runs[name];
         let mut origin = None;
-        for run in 1..=REPETITIONS as u64 {
+        for run in 1..=runs as u64 {
             let (values, shared) = &observed[&(name, run)];
             if run == 1 {
                 origin = *shared;
@@ -210,27 +211,29 @@ fn validate_cohorts(
             if metric == "idle_cpu" && !cpu {
                 continue;
             }
-            let mut values = (1..=REPETITIONS as u64)
+            let mut values = (1..=runs as u64)
                 .map(|run| observed[&(name, run)].0[metric].0)
                 .collect::<Vec<_>>();
             values.sort_by(f64::total_cmp);
+            // Two runs have a maximum but no median or p95 (plan 11 #resource-early-stop).
+            let full = runs == REPETITIONS;
             for (stat, value) in [
-                ("median", values[REPETITIONS / 2]),
-                ("max", values[REPETITIONS - 1]),
+                ("median", full.then(|| values[runs / 2])),
+                ("max", Some(values[runs - 1])),
+                (
+                    "p95",
+                    (full && metric == "idle_cpu").then(|| values[runs - 1]),
+                ),
             ] {
-                if summary.get(format!("{name}.{metric}_{stat}").as_str()) != Some(&(value, unit)) {
+                if summary
+                    .get(format!("{name}.{metric}_{stat}").as_str())
+                    .copied()
+                    != value.map(|value| (value, unit))
+                {
                     return Err(format!(
-                        "{name}.{metric}_{stat} differs from its raw observations"
+                        "{name}.{metric}_{stat} differs from its {runs} raw observations"
                     ));
                 }
-            }
-            if metric == "idle_cpu"
-                && summary.get(format!("{name}.idle_cpu_p95").as_str())
-                    != Some(&(values[REPETITIONS - 1], unit))
-            {
-                return Err(format!(
-                    "{name}.idle_cpu_p95 differs from its five observations"
-                ));
             }
         }
     }
@@ -264,6 +267,53 @@ fn validate_cohorts(
         }
     }
     Ok(())
+}
+
+type Observed<'a> = BTreeMap<(&'a str, u64), (Measurements<'a>, Option<&'a str>)>;
+
+/// The runs of each cohort, which must be the ones its own first two make due (plan 11
+/// #resource-early-stop): numbered from 1 without a gap, and neither fewer nor more.
+fn runs_per_cohort<'a>(
+    cohorts: &[(&'a str, bool, u64)],
+    required: &[EvidenceGate],
+    observed: &Observed<'_>,
+) -> Result<BTreeMap<&'a str, usize>, String> {
+    // Every `_max` gate is checked on each run; the zoom growth is measured once and is not.
+    let quiet = |name: &str, run: u64| {
+        let Some((values, _)) = observed.get(&(name, run)) else {
+            return false;
+        };
+        required
+            .iter()
+            .filter_map(|gate| {
+                let (cohort, metric) = gate.metric.rsplit_once('.')?;
+                (cohort == name).then_some((metric.strip_suffix("_max")?, gate.value))
+            })
+            .all(|(metric, limit)| {
+                values
+                    .get(metric)
+                    .is_some_and(|(value, _)| early_stop::quiet(*value, limit))
+            })
+    };
+    let mut runs = BTreeMap::new();
+    for &(name, _, _) in cohorts {
+        let unit = early_stop::stop_unit(name);
+        let first: Vec<bool> = (1..=early_stop::EARLY_RUNS as u64)
+            .map(|run| unit.iter().all(|member| quiet(member, run)))
+            .collect();
+        let due = early_stop::runs_required(&first, REPETITIONS);
+        let present = observed
+            .keys()
+            .filter(|(cohort, _)| *cohort == name)
+            .count();
+        if present != due || !(1..=due as u64).all(|run| observed.contains_key(&(name, run))) {
+            return Err(format!(
+                "{name} has {present} observations; its first two make {due} due"
+            ));
+        }
+        runs.insert(name, due);
+    }
+    Ok(runs)
 }
 
 fn checked(

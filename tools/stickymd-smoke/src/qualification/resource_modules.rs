@@ -7,6 +7,7 @@ use super::{json, receipt};
 use crate::cli::ResourceModule;
 use crate::evidence::{self, EvidenceResult, EvidenceStatus};
 use crate::qualification_environment::QualificationEnvironment;
+use crate::resource_plan::RESOURCE_PROTOCOL;
 use std::path::Path;
 
 #[cfg(test)]
@@ -148,7 +149,7 @@ impl Campaign {
             environment,
         );
         let document = format!(
-            "{{\"resource_protocol\":1,\"resource_group\":\"{}\",\"resource_input_fingerprint\":\"{}\",{}",
+            "{{\"resource_protocol\":{RESOURCE_PROTOCOL},\"resource_group\":\"{}\",\"resource_input_fingerprint\":\"{}\",{}",
             group.name(),
             json::escape(&self.entry(group).fingerprint),
             &base[1..]

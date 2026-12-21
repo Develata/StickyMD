@@ -58,22 +58,22 @@ USER waiver 与仍未执行的极端环境项见
 | P14-A37 | Resources 在开始及每个主要场景完成后持久化显式 `INCOMPLETE` 收据，保留已完成测量；最终完整成功才清除该标识；checkpoint 写入失败不得把部分结果登记为成功 | Automated | `runner/resource_progress` 的旧收据替换、测量保留、写入失败和成功账本隔离回归 | AUTOMATED PASS |
 | P14-A38 | 资源矩阵的无公式及 1/20 公式样本仅包含指定数量的公式与图片；修复资源 padding 不改变既有 startup fixture bytes；fixture 变化使对应模块指纹失效 | Automated | runtime fixture 数量/UTF-8/尺寸和 startup SHA-256 回归；module fingerprint 实际文件变更回归 | AUTOMATED PASS |
 | P14-A39 | G3/G4/G5 的普通 case 失败仍原子写出本轮完整结果，保留已通过项目和原始错误；失败不得覆盖 last-success，证据写入失败同时报告两项错误 | Automated | `exact_desktop/evidence` 失败收据替换与账本隔离回归 | AUTOMATED PASS |
-| P14-A40 | 窗口资源压力循环结束后原子恢复原始 20 KiB 文档，等待真实 Source 投影与 clean 状态后才开始隐藏预热；每轮采样后逐字节校验基线并记录文档长度，不一致不得形成完整成功收据 | Automated exact candidate | `phase-14.ps1 -Resources -ResourceModule window` 定向回归；正式证据属于完整 Resources receipt，包含五次 `hidden-to-tray.run_N.fixture_bytes` 与真实 Source projection acknowledgement | NOT TESTED |
+| P14-A40 | 窗口资源压力循环结束后原子恢复原始 20 KiB 文档，等待真实 Source 投影与 clean 状态后才开始隐藏预热；每轮采样后逐字节校验基线并记录文档长度，不一致不得形成完整成功收据 | Automated exact candidate | `phase-14.ps1 -Resources -ResourceModule window` 定向回归；正式证据属于完整 Resources receipt，每次运行各有一条 `hidden-to-tray.run_N.fixture_bytes` 与真实 Source projection acknowledgement | NOT TESTED |
 | P14-A41 | G5 与 headless 回归共享同一份 PNG/JPEG/WebP/GIF bytes；验证实际产品解码、格式、尺寸、不透明彩色区域与 bytes 保留；图片变化必须使 G5 成功指纹失效 | Automated | render `qualification_images` 集成测试 + module fingerprint 实际文件变更回归 | AUTOMATED PASS |
-| P14-A42 | 同一资源命令的 19 个基础/数学/图片场景名称对应 15 份独立五次采样；四个等价别名记录来源，Preview→Source 历史不误合并，失败 cohort 不复用；固定等待差为 1500 秒 | Automated | resource plan、实际 fixture bytes/config 等价性与失败缓存回归；预算不是实测加速 | AUTOMATED PASS |
+| P14-A42 | 同一资源命令的 19 个基础/数学/图片场景名称对应 15 份独立采样（各两次或五次，`11` #resource-early-stop）；四个等价别名记录来源，Preview→Source 历史不误合并，失败 cohort 不复用；固定等待差最多 1410 秒、最少 600 秒 | Automated | resource plan、实际 fixture bytes/config 等价性与失败缓存回归；预算不是实测加速 | AUTOMATED PASS |
 | P14-A43 | 局部/筛选请求不能写正式 Runtime/Performance/Resources 路径；资源子收据只能由完整入口持有；缺项、重复项、错误次数或单个 sentinel 不能代表完整覆盖 | Automated | smoke scope、resource coverage 与 formal task-plan 回归 | AUTOMATED PASS |
 | P14-A44 | 每个完整资源组独立原子保存 last-success，后续失败保留兄弟成功；指纹或 candidate 在测量期间变化拒绝登记；readiness 缺任一组均阻塞，旧 aggregate 不自动导入 | Automated | module ledger、input/candidate drift 与逐组移除 readiness 回归 | AUTOMATED PASS |
 | P14-A45 | 共享窗口/进程适配器使所有消费者失效；独立 window/zoom 资源 harness 变化只使对应资源组失效；样本结构在启动等待前预检 | Automated | 实际文件变更 fingerprint 回归 + fixture preflight 回归 | AUTOMATED PASS |
 | P14-A46 | 新资源执行器在独占 Windows 桌面完成五组完整资格化，验证真实 CPU/内存、共享 cohort 来源、中断重跑与实际耗时 | Automated exact candidate | 完整 `phase 14 --resources` canonical 入口；必须使用新 Source Freeze / Promoted Candidate | NOT TESTED |
 | P14-A47 | Promoted Candidate 测量计划执行独立候选校验并省略未使用的本地 Release build；候选缺失/损坏阻断后续任务，正式覆盖不能用本地 build 冒充候选校验；preflight/package/release/CI 保留原构建 | Automated | candidate input planning、失败中止与 formal task coverage 回归 | AUTOMATED PASS |
-| P14-A48 | Resources 的 any/max 硬门在完整样本已超限时立即失败；原始样本、实际次数及门槛进入失败 JSON，不覆盖五类成功账本；阈值相等允许通过，成功仍须五次，startup p95 与 60 秒 CPU 窗口不变 | Automated | resource cohort 边界/首轮与后续轮失败、失败 JSON/账本隔离及指纹传播回归；原生实测仍由 P14-A46 持有 | AUTOMATED PASS |
+| P14-A48 | Resources 的 any/max 硬门在完整样本已超限时立即失败；原始样本、实际次数及门槛进入失败 JSON，不覆盖五类成功账本；阈值相等允许通过，成功仍须所定次数（`11` #resource-early-stop），startup p95 与 60 秒 CPU 窗口不变 | Automated | resource cohort 边界/首轮与后续轮失败、失败 JSON/账本隔离及指纹传播回归；原生实测仍由 P14-A46 持有 | AUTOMATED PASS |
 | P14-A49 | 正式 Runtime/Performance 仅共享同机同输入的完整 workspace tests；绑定 clean Source Freeze、全部仓库 bytes、实际 harness、工具链和执行设置，前后身份变化或失败不登记，未知配置绕过缓存；partial/CI/损坏收据不能冒充完整成功 | Automated | `qualification/workspace_tests` 可控执行器与真实 Git/freeze 身份回归；不替代原生桌面验收 | AUTOMATED PASS |
 | P14-A50 | 资源规划只枚举一次文件清单，每组只计算一次指纹供兼容性检查；摘要协议、证据完整性校验不变，复用/登记仍重新读取当前输入 | Automated | planned/fresh digest 一致性、新增文件失效与归档损坏拒绝回归 | AUTOMATED PASS |
 | P14-A51 | 任务失败也保留执行用时和已有错误/观测；共享测试的本轮身份核对耗时与历史执行耗时分开记录，资源规划输出总计/逐组用时 | Automated | runner timing、shared prerequisite measurements 与失败留证回归 | AUTOMATED PASS |
 | P14-A52 | 每个实际执行资源组在长采样前用独立副本验证物理激活/路由及三种视图的持久化确认；探针失败阻断采样，遮挡诊断只记录现场 HWND/PID、进程文件名和窗口类 | Automated | resource probe 短路、窗口路由诊断与显式 native probe；正式五组覆盖仍由 P14-A46 持有 | AUTOMATED PASS |
 | P14-A53 | 完整场景结束后原子保存当前组的 INCOMPLETE 检查点；独立进度文件显示轮次、阶段及剩余固定预算；进度/检查点失败不得把部分测量提升为成功，原始错误保留 | Automated | resource observer 持久化、预算、失败状态、写入失败与账本隔离回归 | AUTOMATED PASS |
-| P14-A54 | 显式诊断续跑只缓存完整五次采样场景，绑定实际程序/harness、源码输入和环境身份；失效重测、失败不缓存、历史观测标注来源，正式输出和账本拒绝诊断缓存 | Automated | diagnostic cache 原始观测/统计/硬门、损坏/过期/身份漂移、原子写入、路径别名及正式入口保护回归 | AUTOMATED PASS |
-| P14-A55 | Window/Zoom 仅以完整组诊断复用，原始五次观测、压力/fixture/硬门完整且清理成功；失败不缓存，历史样本不能登记正式成功 | Automated | 完整组校验、清理/写入失败回归；完整五组资格由 P14-A46 持有 | AUTOMATED PASS |
+| P14-A54 | 显式诊断续跑只缓存完整采样的场景，绑定实际程序/harness、源码输入和环境身份；失效重测、失败不缓存、历史观测标注来源，正式输出和账本拒绝诊断缓存 | Automated | diagnostic cache 原始观测/统计/硬门、损坏/过期/身份漂移、原子写入、路径别名及正式入口保护回归 | AUTOMATED PASS |
+| P14-A55 | Window/Zoom 仅以完整组诊断复用，全部原始观测、压力/fixture/硬门完整且清理成功；失败不缓存，历史样本不能登记正式成功 | Automated | 完整组校验、清理/写入失败回归；完整五组资格由 P14-A46 持有 | AUTOMATED PASS |
 | P14-A56 | 诊断计划逐项解释复用/重跑与身份失效，等价场景不重复预算；只看计划不启动产品、不覆盖 evidence，索引不授权跨身份复用 | Automated | plan 预算、失效原因、损坏索引与 CLI 只读入口回归 | AUTOMATED PASS |
 | P14-A57 | 诊断身份检查按阶段计时，省去相邻重复采集，读取前后与采样后/发布前仍检查，同命令共享独立检查 | Automated | 前后任一检查漂移均失败且保留旧记录，显式 native lookup profile | AUTOMATED PASS |
 | P14-A58 | 跨命令仅复用同身份的严格等价完整场景；保留原单元、原始采样和创建时间，不续期、不重存历史结果，Window/Zoom 不混用 | Automated | 四对等价场景双向复用、原始数据与门槛投影、不等价/损坏/过期拒绝回归 | AUTOMATED PASS |
@@ -81,10 +81,10 @@ USER waiver 与仍未执行的极端环境项见
 | P14-A60 | 可选诊断失败优先保持范围、前置任务和完整协议；提示只排序，选中失败单元强制重测，正式入口拒绝，计划只读 | Automated | 提示生命周期/失效/范围、组与场景排序、强制重测和 CLI/薄入口回归 | AUTOMATED PASS |
 | P14-A61 | 1 MiB Unicode 大小写不敏感搜索 Release 基准在 Phase 14、本地 Windows 模块与 CI performance 分片各执行一次；test-only/render-only 不误选 | Automated | `runner/headless/tests::phase14_search_measurement_reaches_local_and_ci_windows_plans` + `source_search::tests::phase14_one_mib_unicode_case_insensitive_search_p95_is_bounded` | AUTOMATED PASS |
 | P14-A62 | 基础 Source/Preview/Split 20 KiB 的 40/52/64 MiB 最大 PWS 硬门进入实时采样、等价别名、单 case 缓存与正式组收据；相等通过，超限或缺门拒绝 | Automated | `resource_plan/tests` 的一致超限原始观测、边界及缺门回归 + `runtime/resources/cohort` 首次失败保留回归 | AUTOMATED PASS |
-| P14-A63 | Zoom 的 Source/Preview/Split × 50/100/300% 九个独立内存 cohort、五次样本和 30 秒预热由共享注册表持有；旧三场景/短预热收据不能通过完整性检查 | Automated | `resource_plan/zoom::tests`、fixture preflight、整组缓存覆盖与预算回归；新增原生测量仍待 P14-A46 | AUTOMATED PASS |
+| P14-A63 | Zoom 的 Source/Preview/Split × 50/100/300% 九个独立内存 cohort、按 `11` #resource-early-stop 所定次数的样本和 30 秒预热由共享注册表持有；旧三场景/短预热收据不能通过完整性检查 | Automated | `resource_plan/zoom::tests`、fixture preflight、整组缓存覆盖与预算回归；新增原生测量仍待 P14-A46 | AUTOMATED PASS |
 | P14-A64 | 启动 ready 观测后的累计进程 CPU 与观测延迟单列；失败保留原始样本；显式诊断检查输出隔离及前后桌面环境，不写成功账本；ready 不替代真实焦点观测 | Automated | `runtime/native_diagnostics` 的 CPU 语义、失败保留、真实 Git 输出隔离和末尾环境拒绝回归；`runtime/startup_focus` 焦点判定单测；真实启动仍需对应原生入口 | AUTOMATED PASS |
 | P14-A65 | 九种 Zoom 组合每份内存样本均有完整 60 秒 CPU 观测及既有空闲 CPU 门；内存-only 旧收据不能补齐覆盖 | Automated | `resource_plan/zoom::tests`、整组校验及预算回归；原生验收由 P14-A46 持有 | AUTOMATED PASS |
-| P14-A66 | 三视图默认/220×120/普通样式九组对照共用 fixture；五次原始内存/CPU、实际尺寸/DPI/样式及前后对象计数受校验，普通样式只作用于测试子进程 | Automated | `resource_plan/window_comparison`、`runtime/resources/comparison`、`window_control/resource_comparison` 与组指纹回归；正式与人工验收仍分开 | AUTOMATED PASS |
+| P14-A66 | 三视图 220×120 小窗口三组共用基础场景的 20 KiB/20 公式 fixture；每次的原始内存/CPU、实际尺寸/DPI/样式及前后对象计数受校验。默认尺寸与普通样式两类对照不再每版测量（USER 2026-12-21，`10`），已有的结果是历史观测 | Automated | `resource_plan/window_comparison`、`runtime/resources/comparison`、`window_control/resource_comparison` 与组指纹回归；正式与人工验收仍分开 | AUTOMATED PASS |
 | P14-A67 | 发版新建的 linked worktree 解析到同一 `<git common dir>/stickymd/qualification-ledger/`，复用其他 worktree 记录的成功；G5 截图按 SHA-256 归档，查找时在同一把共享锁内从共享存储校验，缺截图或 origin 不符即判为无效；诊断输出不得指向共享存储 | Automated | `module_ledger::reuse_tests`、`module_ledger::store::tests` | AUTOMATED PASS |
 | P14-A68 | 仅发布版本号、发布说明、checklist、report 等改动不使功能模块失效（含以真实四个 member manifest 与 lock 的升级回归，以及"真实仓库 manifest 必须在语法内"的守卫）；依赖、产品代码、harness、plan/acceptance 变化仍失效；不在窄语法内的 manifest/lock 写法整体回退原始字节 | Automated | `fingerprint::normalize::tests`、`module_ledger::reuse_tests`、`fingerprint::tests` | AUTOMATED PASS |
 | P14-A69 | G3/G4/G5 readiness 将复用 evidence 的 version/source/EXE/ZIP 与记录 origin 比较，不要求等于当前 candidate；当前 candidate 一致性仍由 Source Freeze 与 exact-byte 门持有 | Automated | `module_evidence::tests`、`module_ledger::reuse_tests` 回归 | AUTOMATED PASS |
@@ -113,16 +113,16 @@ Expected：适用性能入口恰好选中一次 1 MiB 搜索，保留 `--locked`
 `--ignored` 和串行测量；不适用入口不选中。
 Failure Signals：遗漏、重复、错误 package/profile，或仅 workspace 普通测试通过却漏掉 ignored 基准。
 
-P14-A62 Preconditions：五次样本及汇总值保持一致的基础场景/等价别名收据。
+P14-A62 Preconditions：样本及汇总值保持一致的基础场景/等价别名收据。
 Action：分别设置 PWS 等于上限、超过一字节，移除门槛，并通过实时 cohort、组收据和单 case 缓存校验。
 Expected：相等可通过，超限保留失败样本且返回错误；缺门的旧记录不能复用。
 Failure Signals：超限返回成功、缓存绕过门槛，或失败覆盖成功账本。
 
 P14-A63 Preconditions：九种视图/缩放组合及固定 20 KiB、20 公式、12 图片 fixture。
 Action：核对注册表、实际生成的 fixture、预算及归档覆盖；移除 Source/Preview 样本，或把预热改为 5 秒。
-Expected：每种组合五次原始内存观测，预热 30 秒；缺项/短预热拒绝，Window/Zoom 仍按完整组诊断复用。
+Expected：每种组合有所定次数的原始内存观测，预热 30 秒；缺项/短预热拒绝，Window/Zoom 仍按完整组诊断复用。
 Failure Signals：toolbar 曾切换过某视图就冒充该视图的独立资源 cohort、旧收据升级为新矩阵通过。
-本项只证明工具规则；尚未测量的 Zoom CPU、220×120 与 normal-style/ToolWindow 资源差异，
+本项只证明工具规则；尚未测量的 Zoom CPU 与 220×120 资源，
 以及真实输入法/视觉项目，不因单元测试通过而变更状态。
 
 P14-A64 Preconditions：已停止 wall timer 的 ready 观测和累计 CPU/观测延迟；独立、干净的显式 probe checkout。
@@ -143,14 +143,22 @@ Source/Split 随后不再点击或调用聚焦 helper，直接发送物理 Enter
 
 P14-A65 Preconditions：完整九组 Zoom 原始内存/CPU 观测。
 Action：删除 CPU 样本、缩短间隔或移除空闲 CPU 门；检查覆盖拒绝与完整固定等待预算。
-Expected：每组五次完整 60 秒采样，沿用 0.1% 硬门；固定等待 4050 秒不含启动/压力成本。
+Expected：每次运行都有完整 60 秒采样，沿用 0.1% 硬门；固定等待最少 1620 秒、最多 4050 秒，不含启动/压力成本。
 Failure Signals：用瞬时 CPU 或旧内存-only 收据宣称完整覆盖。
 
+资源场景提前结束（`11` #resource-early-stop，P14-A42/A48/A63/A65/A66 与 P16-R01/R02 共用）：
+Action：对同一规则逐一注入：两次都在 70% 以内；恰为 70%；其中一次略高于 70%；只有一次样本；缺少一个有门的指标；窗口三状态中只有一个高于 70%；
+协议 1、schema 7 或更早的收据；Windows 两次样本却带中位数或 p95；Windows 场景或 macOS R01 有一次超过硬上限却标为通过。macOS R02 另注入：五次中只有首次超过 60 ms。
+Expected：前两种停在两次；第三、六种测满五次；R02 首次超过 60 ms 时测满五次，中位数在线内仍为 PASS；其余被拒。默认方式下，停在两次的收据补到五次、
+该测五次的删到两次，都被拒；显式 `--repetitions N` 的证据恰有 N 次时照常接受。
+测满时两平台都报告中位数与最大值，只有 Windows 空闲 CPU 报告 p95。macOS 导入器从原始采样重算判定，不读取场景摘要。
+Failure Signals：校验方读取“提前结束”的标记而不是原始样本；只看平均或中位；窗口三状态各自停止。
+
 P14-A66 Preconditions：相同 20 KiB/20 公式、100% 缩放、DPI、三视图；隔离子进程。
-Action：轮换默认 ToolWindow、220×120 ToolWindow、默认普通样式，分别预热 30 秒并取五次内存/60 秒 CPU；
+Action：三种视图各以 220×120 ToolWindow 启动，预热 30 秒并取内存/60 秒 CPU，次数按 `11` #resource-early-stop；
 修改夹具中的尺寸、DPI、样式确认或对象计数并检查拒绝。
-Expected：同视图对照的 note bytes 一致；样式只更改 APPWINDOW/TOOLWINDOW；每个 CPU bucket 复核平台事实；
-缺项或发生漂移不能形成完整 Window 成功。普通样式是在正常启动后设置的稳态资源对照，不证明另一种启动路径。
+Expected：三组的 note bytes 一致；每个 CPU bucket 复核尺寸、DPI 与 ToolWindow 样式；
+缺项或发生漂移不能形成完整 Window 成功。
 Failure Signals：影响用户窗口、隐式改变产品模式、把大小相近冒充 220×120，或以定向对照替代完整 Window 压力/隐藏验收。
 
 P14-A60 Preconditions：诊断续跑曾记录一个完整注册单元的失败提示。
@@ -171,7 +179,7 @@ Failure Signals：部分批次作为成功返回、漏跑失效场景、少了�
 
 P14-A58 Preconditions：同一完整身份下有另一个注册且等价场景的完整有效缓存。
 Action：分开建立 Store 后双向请求四对场景，并注入损坏、过期或不同 fixture/CPU/操作历史。
-Expected：只复用严格等价的完整五次观测，计划与执行来源一致；请求名称与历史来源可区分，
+Expected：只复用严格等价的完整观测，计划与执行来源一致；请求名称与历史来源可区分，
 缓存 bytes、创建时间不变，不创建别名副本；历史结果不能重新保存或登记正式成功。
 Failure Signals：跨身份/协议复用、丢失原始观测、混用 Window/Zoom、隐式续期。
 
@@ -193,7 +201,7 @@ Failure Signals：部分压力循环续跑、缺样本仍命中、历史观测�
 
 P14-A54 Preconditions：显式 Phase 14 Resources 诊断，`target/` 下 ignored JSON 输出；
 程序、harness、全部源码/fixture 输入和可识别的单显示器交互环境身份保持一致。
-Action：完成一个五次采样场景后再次运行；分别改变输入/身份、损坏/截断/过期缓存，
+Action：完成一个场景后再次运行；分别改变输入/身份、损坏/截断/过期缓存，
 注入缺样本、错误统计或硬门，并尝试 canonical 输出及目录别名。
 Expected：仅完整且仍匹配的场景标为 `DIAGNOSTIC_REUSED`，原始观测和历史耗时可区分；
 不匹配/损坏记录整场景重跑，运行期间身份变化中止，失败及部分轮次不保存为缓存；
@@ -202,8 +210,8 @@ Failure Signals：拼接部分轮次、无原始观测仍复用、身份漂移�
 诊断输出覆盖正式成功账本或通过路径别名写入缓存内部。真实五组资格仍由 P14-A46 持有。
 
 P14-A40 Preconditions：隔离 portable 目录、固定资源 fixture、独占交互桌面。
-Action：运行完整窗口资源模块，包括首轮持久化/图片压力循环和五轮隐藏采样。
-Expected：五轮隐藏采样均使用原始 20,480 bytes，首轮必须先观察到恢复后的编辑器内容；
+Action：运行完整窗口资源模块，包括首轮持久化/图片压力循环和每轮隐藏采样。
+Expected：每轮隐藏采样均使用原始 20,480 bytes，首轮必须先观察到恢复后的编辑器内容；
 恢复或校验失败时返回非零，不写完整成功账本。
 Failure Signals：首轮遗留压力文档、仅恢复磁盘而未等待投影、样本不一致仍报告通过。
 该工具回归通过不替代新候选的完整 Resources 资格化。
@@ -226,7 +234,7 @@ Failure Signals：默默回退到本地 EXE、缺少候选校验仍可登记正�
 P14-A48 Preconditions：可控的五轮 CPU/内存样本和已有成功账本。
 Action：分别注入第一轮、中间轮、最后一轮超限、阈值相等及负的缩放内存增长。
 Expected：完整超限样本立即返回失败并保留该样本；此前样本不裁剪，实际次数不补成五次；
-所有成功账本保持不变。未超限路径完整执行五次，负增长不被误判失败。
+所有成功账本保持不变。未超限路径执行所定次数（两次或五次），负增长不被误判失败。
 Failure Signals：超限仍继续等待、丢失失败样本、部分样本被标成完整通过、失败覆盖成功账本。
 
 P14-A49 Preconditions：隔离临时 Git 仓库与有效 Source Freeze，或可控的输入身份/执行器；
@@ -252,7 +260,7 @@ Action：记录任务用时并检查 JSON 测量项，检查资源指纹批次�
 Expected：失败详情与观测保持原样；历史运行用时仅标为 origin，本轮用时单独记录。
 Failure Signals：计时覆盖错误或样本、把历史时长当成本轮测量、宣称未经实测的整体提速。
 
-P14-A42/A43 独立 review 回归补充：每个资源子收据必须携带每个 cohort 的五份原始观测与
+P14-A42/A43 独立 review 回归补充：每个资源子收据必须携带每个 cohort 所定次数的全部原始观测与
 既有硬门。共享观测保留 `shared_from`，缺样本/硬门、重复 run、错误单位/统计、非等价来源、
 混用新测与复用来源或既有门超限均拒绝登记。Windows verbatim、短路径与 junction 别名
 及尚未创建的目标文件不能绕过正式/内部路径保护，失败诊断不得覆盖旧成功。

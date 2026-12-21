@@ -136,14 +136,12 @@ impl Observer for Resuming<'_> {
             .store
             .as_ref()
             .map_or(Ok(None), |store| store.load(self.root, case))?;
-        if result.is_some() {
+        if let Some(result) = &result {
             self.inner.waited(case.minimum_wait_seconds());
-            self.inner.stage(
-                case.key(),
-                crate::resource_plan::REPETITIONS,
-                "diagnostic-reused",
-                0,
-            )?;
+            // The last run of any of its cases.
+            let runs = result.samples.iter().map(|sample| sample.run).max();
+            self.inner
+                .stage(case.key(), runs.unwrap_or(0), "diagnostic-reused", 0)?;
         }
         Ok(result)
     }
@@ -202,6 +200,9 @@ impl Observer for Resuming<'_> {
     }
     fn waited(&mut self, seconds: u64) {
         self.inner.waited(seconds);
+    }
+    fn extended(&mut self, seconds: u64) {
+        self.inner.extended(seconds);
     }
     fn checkpoint(&mut self, result: EvidenceResult) -> Result<(), String> {
         self.inner.checkpoint(result)

@@ -158,7 +158,11 @@ fn a_missing_invalid_or_uncleaned_run_leaves_both_rows_not_tested() {
         verdicts(&partial),
         [("R01", "NOT_TESTED"), ("R02", "NOT_TESTED")]
     );
-    assert!(partial.rows()[1].detail.contains("3 of 4 scenarios"));
+    assert!(
+        partial.rows()[1]
+            .detail
+            .contains("hidden (0 of 5 runs valid)")
+    );
     // Fewer repetitions than the plan's five are not a campaign.
     let mut few = evidence();
     few.repetitions = 4;
@@ -186,7 +190,6 @@ fn a_finished_campaign_whose_evidence_lists_three_scenarios_is_refused() {
     let fourth = written.rfind(",{\"scenario\":\"hidden\"").unwrap();
     let text = format!("{}]}}\n", &written[..fourth]);
     assert_eq!(text.matches("\"scenario\":\"").count(), 3);
-    assert!(text.contains("3 of 4 scenarios measured"), "{text}");
     refused(&text, "a finished campaign lists 3 of 4 scenarios");
 }
 
@@ -297,9 +300,8 @@ fn the_reader_refuses_runs_that_are_not_the_repetitions_in_order() {
     refused(&repeated.json(), "repetitions 1..=5 in order");
     let mut extra = evidence();
     extra.scenarios[0].push(measured("source", 6, 1024, super::tests::IDLE_TICKS));
-    // A finished campaign ran each scenario exactly its repetitions (review S3); a checkpoint
-    // cannot list more runs than repetitions either.
-    refused(&extra.json(), "ran other than 5 times");
+    // Neither a finished campaign (review S3) nor a checkpoint lists more runs than repetitions.
+    refused(&extra.json(), "6 runs for 5 repetitions");
     extra.finished = false;
     refused(&extra.json(), "6 runs for 5 repetitions");
 }
@@ -373,7 +375,9 @@ fn the_reader_refuses_runs_the_driver_cannot_produce() {
         ("hiding", |e| e.scenarios[3][0].hidden_seconds = None),
         ("hiding", |e| super::tests::hide(&mut e.scenarios[0][2])),
         ("warm-up", |e| e.scenarios[3][1].hidden_seconds = Some(5.0)),
-        ("ran other than 5 times", |e| e.scenarios.truncate(3)),
+        ("has 0 runs where its first two make 5 due", |e| {
+            e.scenarios.truncate(3)
+        }),
         ("another note", |e| e.fixture_hash = "b".repeat(64)),
     ];
     for (words, change) in samples {
@@ -416,6 +420,22 @@ fn the_environment_must_agree_with_itself() {
     ] {
         assert!(good.contains(from), "{from}");
         refused(&good.replacen(from, to, 1), words);
+    }
+    for (line, conflict) in [
+        ("ProductVersion:\\t27.2", "ProductVersion:\\t26.0"),
+        ("BuildVersion:\\t26B123", "BuildVersion:\\t26C1"),
+    ] {
+        assert!(good.contains(line), "{line}");
+        refused(
+            &good.replacen(line, "OtherField: 1", 1),
+            "disagrees with itself",
+        );
+        for duplicate in [line, conflict] {
+            refused(
+                &good.replacen(line, &format!("{line}\\n{duplicate}"), 1),
+                "disagrees with itself",
+            );
+        }
     }
     let both = good
         .replacen("ProductVersion:\\t27.2", "ProductVersion:\\t27.2b", 1)
