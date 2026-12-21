@@ -2,6 +2,11 @@
 
 All notable changes are recorded here.
 
+## Unreleased
+
+- A `config.toml` written by a newer version stays in place even when it holds values this version cannot read; before, such
+  a file was renamed to `config.invalid-<timestamp>.toml` and replaced by the defaults.
+
 ## 0.3.0 - 2026-12-20
 
 - Release 0.3.0. From this version a release ships Windows x64 and macOS arm64 together (Phase 18); each platform's
