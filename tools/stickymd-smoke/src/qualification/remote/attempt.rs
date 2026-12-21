@@ -14,7 +14,10 @@ pub(super) fn query_release_artifact(
     attempt: u64,
 ) -> Result<u64, String> {
     let endpoint = format!("repos/{{owner}}/{{repo}}/actions/runs/{run_id}");
-    let query = |args: &[&str]| receipt::command_text(root, "gh", args);
+    let query = |args: &[&str]| {
+        String::from_utf8(super::artifact::gh(root, args)?)
+            .map_err(|error| format!("gh output is not UTF-8: {error}"))
+    };
     let started = query(&[
         "api",
         &format!("{endpoint}/attempts/{attempt}"),
@@ -81,7 +84,8 @@ fn select_release_artifact(
         }
     }
     selected.ok_or_else(|| {
-        "no unexpired release artifact was created since the attempt started".to_owned()
+        "no unexpired release artifact was created since the attempt started; rerun all jobs"
+            .to_owned()
     })
 }
 

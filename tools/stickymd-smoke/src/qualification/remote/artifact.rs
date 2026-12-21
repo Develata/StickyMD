@@ -25,7 +25,7 @@ impl Drop for DownloadedArtifact {
     }
 }
 
-fn gh(root: &Path, arguments: &[&str]) -> Result<Vec<u8>, String> {
+pub(super) fn gh(root: &Path, arguments: &[&str]) -> Result<Vec<u8>, String> {
     let output = Command::new("gh")
         .args(arguments)
         .current_dir(root)

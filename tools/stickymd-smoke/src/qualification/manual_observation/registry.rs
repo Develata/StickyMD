@@ -463,7 +463,7 @@ mod tests {
     use super::{CASES, Fixture, InstanceRule, Tier};
 
     /// SHA-256 of `docs/acceptance-cases/phase-12.md` (lines joined by `\n`) as last reviewed.
-    const PHASE12_SHA256: &str = "77c5826bd0ec32480eaae566b9e4ba46f0eaef53f7a6e37e0c8b67180a966610";
+    const PHASE12_SHA256: &str = "bd1272e1c7775d843b355d0a065d71699d638a3774a8e8d90b78f7844b27bfd5";
 
     #[test]
     fn registry_equals_the_phase12_manual_rows_with_unique_scenarios() {
