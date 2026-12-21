@@ -88,17 +88,14 @@ pub(crate) fn tokens(source: &str) -> Result<Vec<&str>, String> {
                     None => return Err("unterminated string".into()),
                 }
             }
-        } else if bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' {
-            i += 1;
-            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
-                i += 1;
-            }
         } else {
-            i += source[i..]
-                .chars()
-                .next()
-                .ok_or("missing character")?
-                .len_utf8();
+            // A word may hold non-ASCII letters; any other character is a token of its own.
+            let rest = &source[i..];
+            let word = rest
+                .find(|c: char| !c.is_alphanumeric() && c != '_')
+                .unwrap_or(rest.len());
+            let first = rest.chars().next().ok_or("missing character")?;
+            i += word.max(first.len_utf8());
         }
         out.push(&source[start..i]);
     }

@@ -277,6 +277,9 @@ fn phase6_expected_panic() {}
 
     let nested = "#[test]\n#[cfg_attr(windows, cfg_attr(ignore, ignore), should_panic)]\npub(crate) const fn phase6_nested() {}";
     assert!(declares_ignored(nested, "phase6_"));
+
+    let non_ascii = "#[test]\n#[ignore]\nfn 测量_phase6_x() {}";
+    assert!(declares_ignored(non_ascii, "phase6_"));
 }
 
 #[test]
