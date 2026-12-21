@@ -182,13 +182,7 @@ impl<H: Host> ApplicationHandler<DesktopEvent> for DesktopShell<H> {
                     },
                 );
             }
-            WindowEvent::ThemeChanged(theme) => {
-                self.system_theme = theme;
-                if self.app.config().current().theme == stickymd_app::config::ThemeMode::System {
-                    self.request_preview_relayout();
-                    self.request_redraw();
-                }
-            }
+            WindowEvent::ThemeChanged(theme) => self.apply_system_theme(theme),
             WindowEvent::Focused(focused) => {
                 self.apply_focus_change(focused);
             }

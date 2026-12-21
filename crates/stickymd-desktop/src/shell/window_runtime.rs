@@ -71,6 +71,15 @@ impl<H: Host> DesktopShell<H> {
         self.with_session(|app, _, out| app.dispatch_window_preference(intent, out));
     }
 
+    /// Takes the system's theme, which shows only while the preference follows it.
+    pub(super) fn apply_system_theme(&mut self, theme: Theme) {
+        self.system_theme = theme;
+        if self.app.config().current().theme == ThemeMode::System {
+            self.request_preview_relayout();
+            self.request_redraw();
+        }
+    }
+
     /// Shows a preference the configuration took.
     pub(super) fn show_window_preference(&mut self, effect: WindowPreferenceEffect) {
         match effect {

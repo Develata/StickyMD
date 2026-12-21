@@ -16,7 +16,7 @@
 
 ### Expected
 自动创建 `note/note.md`、`note/config.toml`、`note/images/`、`note/.trash/`；
-窗口以默认源码模式、Light、96% 透明度出现并可输入；不写任何程序目录外位置。
+窗口以默认源码模式、System 主题（明暗与系统当前的应用主题一致）、96% 透明度出现并可输入；不写任何程序目录外位置。
 
 ### Failure Signals
 写入失败却静默继续；fallback 到 AppData/Registry；目录不可写时未提示即创建 UI。
