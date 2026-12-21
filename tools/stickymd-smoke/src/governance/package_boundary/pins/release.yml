@@ -9,10 +9,12 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
 
-# The dependency policy, then three jobs on separate runners (plan 11 #platform-artifact-reuse).
+# Four jobs on separate runners (plan 11 #platform-artifact-reuse). The first three start together;
+# verify-artifact starts when all of them succeeded.
 # The job that builds the release bytes runs only code the Platform Build Input Fingerprint counts;
-# the verification tool runs before it (self-check) and on the uploaded artifact after it
-# (verify-artifact). The run succeeds only when every job does.
+# the verification tool runs in self-check, beside it, and on the uploaded artifact after it
+# (verify-artifact). The run succeeds only when every job does. After any failure, rerun all jobs,
+# not only the failed ones: the artifact name does not say which attempt built it.
 jobs:
   dependency-policy:
     name: Dependency policy
@@ -28,7 +30,6 @@ jobs:
 
   self-check:
     name: Self-check Windows x64 sources
-    needs: dependency-policy
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -54,7 +55,6 @@ jobs:
 
   build-package:
     name: Build and package Windows x64
-    needs: self-check
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -91,7 +91,7 @@ jobs:
 
   verify-artifact:
     name: Verify the uploaded Windows x64 artifact
-    needs: build-package
+    needs: [dependency-policy, self-check, build-package]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2

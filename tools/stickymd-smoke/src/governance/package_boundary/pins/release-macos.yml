@@ -3,12 +3,13 @@ name: release-macos
 # The macOS Release Exact Artifact (plan 11 #macos-release-artifact). Dispatched separately from
 # `release`, so a failure on one platform is retried without rebuilding the other.
 #
-# The dependency policy, then three jobs on separate runners (plan 11 #platform-artifact-reuse).
+# Four jobs on separate runners (plan 11 #platform-artifact-reuse). The first three start together;
+# verify-artifact starts when all of them succeeded.
 # The job that builds the release bytes runs only code the Platform Build Input Fingerprint counts;
-# the verification tool runs before it (self-check) and on the uploaded artifact after it
-# (verify-artifact). The run succeeds only when every job does. The artifact is named for the attempt that built it, so a
-# retry reruns from build-package (or the whole workflow): rerunning verify-artifact alone finds
-# no artifact of its attempt and fails.
+# the verification tool runs in self-check, beside it, and on the uploaded artifact after it
+# (verify-artifact). The run succeeds only when every job does. The artifact is
+# named for the attempt that built it, so after any failure rerun all jobs: rerunning only the
+# failed ones finds no artifact of its attempt and fails.
 on:
   workflow_dispatch:
 
@@ -33,7 +34,6 @@ jobs:
 
   self-check:
     name: Self-check macOS arm64 sources
-    needs: dependency-policy
     # The preview image with macOS 27 and Xcode 27.x; macos-latest still ships the macOS 26 SDK.
     runs-on: xcode-27
     timeout-minutes: 60
@@ -67,7 +67,6 @@ jobs:
 
   build-package:
     name: Build and package macOS arm64
-    needs: self-check
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -150,7 +149,7 @@ jobs:
 
   verify-artifact:
     name: Verify the uploaded macOS arm64 artifact
-    needs: build-package
+    needs: [dependency-policy, self-check, build-package]
     runs-on: xcode-27
     timeout-minutes: 30
     steps:

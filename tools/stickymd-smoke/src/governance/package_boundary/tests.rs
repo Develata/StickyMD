@@ -488,7 +488,7 @@ fn no_file_names_the_verification_tool_in_any_case_comments_included() {
     }
 }
 
-const WORKFLOW: &str = "name: release\non:\n  workflow_dispatch:\njobs:\n  dependency-policy:\n    steps: []\n  self-check:\n    needs: dependency-policy\n    steps:\n      - run: cargo run -p stickymd-smoke -- release workspace-version\n  build-package:\n    needs: self-check\n    steps:\n      - run: ./tools/release/package.ps1\n  verify-artifact:\n    needs: build-package\n    steps:\n      - run: ./tools/release/verify-package.ps1\n";
+const WORKFLOW: &str = "name: release\non:\n  workflow_dispatch:\njobs:\n  dependency-policy:\n    steps: []\n  self-check:\n    steps:\n      - run: cargo run -p stickymd-smoke -- release workspace-version\n  build-package:\n    steps:\n      - run: ./tools/release/package.ps1\n  verify-artifact:\n    needs: [dependency-policy, self-check, build-package]\n    steps:\n      - run: ./tools/release/verify-package.ps1\n";
 
 /// The whole workflow equals its pin; the pin's `build-package` section is what the name search
 /// reads, so the tool named elsewhere in the workflow is fine and named in that job is not.
@@ -497,7 +497,7 @@ fn a_release_workflow_equals_its_pin_whole() {
     let section = workflow::check(WORKFLOW, WORKFLOW).unwrap();
     assert_eq!(
         section,
-        "  build-package:\n    needs: self-check\n    steps:\n      - run: ./tools/release/package.ps1\n"
+        "  build-package:\n    steps:\n      - run: ./tools/release/package.ps1\n"
     );
     check_names(section.as_bytes()).unwrap();
     // Line endings are made LF on both sides.
@@ -562,19 +562,17 @@ fn the_pins_are_exactly_the_counted_workflows() {
     assert!(error.contains("but stickymd-smoke pins"), "{error}");
 }
 
-/// The real pins hold the release workflows of plan 11: the dependency policy and the three
-/// release jobs, in order, each needing the one before.
+/// The real pins hold the release workflows of plan 11: the dependency policy, the self-check and
+/// the build wait for nothing, and only the artifact's verification waits, for all three.
 #[test]
 fn the_pins_hold_the_jobs_of_plan_11() {
     for (path, pin) in workflow::RELEASE_WORKFLOWS {
         let order: Vec<usize> = [
             "  dependency-policy:",
             "  self-check:",
-            "    needs: dependency-policy",
             "  build-package:",
-            "    needs: self-check",
             "  verify-artifact:",
-            "    needs: build-package",
+            "    needs: [dependency-policy, self-check, build-package]",
             "        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0",
         ]
         .iter()
@@ -587,6 +585,18 @@ fn the_pins_hold_the_jobs_of_plan_11() {
         assert!(
             order.windows(2).all(|pair| pair[0] < pair[1]),
             "{path}: {order:?}"
+        );
+        let waits = pin
+            .lines()
+            .filter(|line| line.trim_start().starts_with("needs:"))
+            .count();
+        assert_eq!(
+            waits, 1,
+            "{path}: only verify-artifact waits for other jobs"
+        );
+        assert!(
+            !pin.contains("\n    if:") && !pin.contains("continue-on-error"),
+            "{path}: a job condition could let the run succeed without every job"
         );
     }
 }
@@ -687,8 +697,8 @@ fn the_lists_are_the_contract_s() {
 fn the_pins_set_no_compile_variables() {
     let with = |line: &str| {
         WORKFLOW.replace(
-            "    needs: self-check\n",
-            &format!("    needs: self-check\n    env:\n      {line}\n"),
+            "  build-package:\n",
+            &format!("  build-package:\n    env:\n      {line}\n"),
         )
     };
     let fine = WORKFLOW.replace("./tools/release/package.ps1", "rustc -vV");
