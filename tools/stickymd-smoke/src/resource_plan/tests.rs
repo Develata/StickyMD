@@ -108,7 +108,8 @@ fn full_plan_preserves_nineteen_names_with_fifteen_executions_and_saves_shared_w
     );
     assert_eq!(
         maximum_wait_seconds(&GROUPS, false, None) - maximum_wait_seconds(&GROUPS, true, None),
-        1500
+        // The fourth alias, `preview-no-images`, has no limit and never runs more than twice.
+        1410
     );
     assert!(aliases.contains(&("preview-no-images", "preview-no-math")));
 }

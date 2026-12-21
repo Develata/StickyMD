@@ -71,6 +71,8 @@ pub(super) fn record_workflow(root: &Path, run_id: u64, attempt: u64) -> Result<
     crate::release::workflow::verify_run(&head, &head, &conclusion, &workflow)?;
     reuse::candidate_source_matches(root, &head, &source.source_commit)?;
     let (artifact_id, artifact_name) = query_release_artifact(root, run_id)?;
+    // Asked after the artifact query: a later attempt can only have added artifacts since.
+    require_latest_attempt(&latest_attempt(root, run_id)?, attempt)?;
     let evidence = RemoteWorkflow {
         source_commit: head,
         cargo_lock_sha256: source.cargo_lock_sha256,
@@ -207,6 +209,38 @@ fn verify_supplied_copy(pairs: &[(&Path, &Path, &str)]) -> Result<(), String> {
                 "supplied {label} is not byte-identical to the recorded workflow artifact"
             ));
         }
+    }
+    Ok(())
+}
+
+fn latest_attempt(root: &Path, run_id: u64) -> Result<String, String> {
+    receipt::command_text(
+        root,
+        "gh",
+        &[
+            "run",
+            "view",
+            &run_id.to_string(),
+            "--json",
+            "attempt",
+            "--jq",
+            ".attempt",
+        ],
+    )
+}
+
+/// The Windows artifact's name carries no attempt and is looked up by run, so only the latest
+/// attempt's conclusion says anything about it: a later attempt may have uploaded a package and
+/// then failed (plan 11 #platform-artifact-reuse, "重试").
+fn require_latest_attempt(latest: &str, attempt: u64) -> Result<(), String> {
+    let latest = latest
+        .trim()
+        .parse::<u64>()
+        .map_err(|error| format!("workflow run attempt is invalid: {error}"))?;
+    if latest != attempt {
+        return Err(format!(
+            "attempt {attempt} is not the run's latest ({latest}); its artifact cannot be told from a later attempt's"
+        ));
     }
     Ok(())
 }
@@ -395,7 +429,7 @@ fn unique_staging_directory(root: &Path) -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_artifact_query, verify_supplied_copy};
+    use super::{parse_artifact_query, require_latest_attempt, verify_supplied_copy};
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -413,6 +447,22 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn only_the_latest_attempt_vouches_for_the_runs_artifact() {
+        assert_eq!(require_latest_attempt("2\n", 2), Ok(()));
+        assert!(
+            require_latest_attempt("2", 1)
+                .unwrap_err()
+                .contains("not the run's latest")
+        );
+        for malformed in ["", "null", "1\n2"] {
+            assert!(
+                require_latest_attempt(malformed, 1).is_err(),
+                "{malformed:?}"
+            );
+        }
     }
 
     #[test]

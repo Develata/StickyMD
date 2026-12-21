@@ -104,6 +104,9 @@ fn a_violation_or_an_invalid_run_among_the_first_two_is_never_an_early_pass() {
     // Over the memory gate: five runs are due and R01 fails.
     let over = campaign(&[(limit + 1, IDLE_TICKS), QUIET, QUIET, QUIET, QUIET]);
     assert_eq!(verdicts(&over), ["FAIL", "PASS"]);
+    // R02 is a median: one run over the budget makes five due, and four quiet ones hold it.
+    let spike = campaign(&[(1024, BUDGET_TICKS + 1), QUIET, QUIET, QUIET, QUIET]);
+    assert_eq!(verdicts(&spike), ["PASS", "PASS"]);
     // One invalid run: the scenario goes on to five and stays NOT_TESTED, as before.
     let invalid = |runs: usize| {
         let mut evidence = campaign(&vec![QUIET; runs]);

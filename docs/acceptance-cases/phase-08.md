@@ -48,7 +48,7 @@ verification; a marker alone is not acceptance evidence.
 | P08-A14 | Source/Preview/persistence/assets regressions | Automated | workspace tests plus `phase8_` lifecycle regressions preserve document authority, safe Quit, split width and DPI cache keys | AUTOMATED PASS |
 | P08-A15 | Phase 8 Release performance | Automated | [`phase-08.ps1 -Performance`](../../tools/smoke/phase-08.ps1) runs ignored `phase8_` state/geometry/layout baselines with median/p95/max output | AUTOMATED PASS |
 | P08-A16 | Phase 8 copied-Release lifecycle | Automated | [`phase-08.ps1 -Runtime`](../../tools/smoke/phase-08.ps1) uses physical pointer drag plus real shell focus loss for consecutive Left -> Top -> Left -> Right snap-auto-collapse-sensor-reveal without a Floating intermediate state, runs Right while Pin is ON, drives both top-corner priority cases, WM_CLOSE and same-directory wake; exact 700-ms guards and `Top > Left > Right` ties also have deterministic reducer coverage | AUTOMATED PASS |
-| P08-A17 | Phase 8 hidden resource gate | Automated | [`phase-08.ps1 -Resources`](../../tools/smoke/phase-08.ps1) measures five hidden-to-tray runs after 30 s and selected 60 s idle CPU; hard gates are 36 MiB and 0.1% | AUTOMATED PASS |
+| P08-A17 | Phase 8 hidden resource gate | Automated | [`phase-08.ps1 -Resources`](../../tools/smoke/phase-08.ps1) measures five hidden-to-tray runs (reruns after 2026-12-21: two or five, `11` #resource-early-stop) after 30 s and selected 60 s idle CPU; hard gates are 36 MiB and 0.1% | AUTOMATED PASS |
 | P08-A18 | CI headless ownership | Automated | `all --ci` includes P08 headless tests and Release baseline exactly once and excludes every P08 runtime/resource task | AUTOMATED PASS |
 | P08-A19 | Manual evidence honesty | Automated | governance accepts manual PASS only with a checked-in `receipt:` and every row below is currently `NOT TESTED` | AUTOMATED PASS |
 | P08-M01 | AC-019 left dock visual/timing | Manual | Real 100/125/150/200% DPI drag, 3-DIP strip, hover reveal, focus collapse and greater-than-16-DIP undock receipt required | NOT TESTED |
@@ -168,7 +168,7 @@ environment-sensitive behavior is never relabelled automated merely because a sy
 | P08-D091 | display-topology change uses events, not polling | Automated | A04/A13 scheduler/adapter tests PASS | AUTOMATED PASS |
 | P08-D092 | config persistence has no write flood | Automated | A07-A09 coalescing/effect-count tests PASS | AUTOMATED PASS |
 | P08-D093 | shell memory is measured | Automated | Phase 8 resource matrix extension PASS | AUTOMATED PASS |
-| P08-D094 | hidden memory is measured | Automated | A17 five-run hidden-to-tray route PASS | AUTOMATED PASS |
+| P08-D094 | hidden memory is measured | Automated | A17 hidden-to-tray route PASS (five runs, or as A17 states for reruns) | AUTOMATED PASS |
 | P08-D095 | collapsed memory is measured | Automated | Phase 8 resource matrix extension PASS | AUTOMATED PASS |
 | P08-D096 | tray memory delta is measured | Automated | Phase 8 before/after process matrix PASS | AUTOMATED PASS |
 | P08-D097 | startup timing is measured | Automated | Phase 8 copied-Release timing route PASS | AUTOMATED PASS |

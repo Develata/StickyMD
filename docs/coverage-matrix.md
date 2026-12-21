@@ -368,7 +368,7 @@ P14-A42..A46 投影 plan 11 的资源子模块资格化：`resource_plan` 统一
 `qualification/resource_modules` 和 module ledger 持有五组 last-success。完整入口完成一组
 就登记，后续失败保留已完成组；readiness 要求五组兼容成功。旧 aggregate 不迁移，定向
 诊断不能写正式收据。共享窗口/进程输入使所有消费者失效，window/zoom 专属 harness
-按组失效。19 名称/15 测量和固定等待差（最多 25 分钟）是静态与无界面回归结论；
+按组失效。19 名称/15 测量和固定等待差（最多 23 分 30 秒）是静态与无界面回归结论；
 真实桌面资源与提速仍为 P14-A46 NOT TESTED，见
 [优化报告](report/2026-09-29-resource-verification-optimization.md)。
 
@@ -509,8 +509,8 @@ Plan 10 `initial-engineering-targets` / Plan 11 `resource-module-qualification` 
 [P14-A62/A63](acceptance-cases/phase-14.md)：基础三视图内存硬门从 `resource_plan` 单向供给
 实时采样、别名及缓存/正式组收据校验。Zoom 九种组合共用注册表，预热回到合同的 30 秒；
 旧的三种 Split-only/5 秒数据保留为历史观测，不能通过新覆盖检查。错误门槛、缺门、超限、
-部分 cohort、预算与真实 fixture 生成有回归；新增桌面采样、Zoom CPU、最小窗口与
-ToolWindow 资源差异仍未完成，本地工具测试不闭合 P14-A46、G5 或人工矩阵。
+部分 cohort、预算与真实 fixture 生成有回归；新增桌面采样、Zoom CPU 与最小窗口的资源资格化
+仍未完成（ToolWindow 与普通样式的资源差异自 2026-12-21 起不再每版测量），本地工具测试不闭合 P14-A46、G5 或人工矩阵。
 
 P14-A64..A66 继续投影同一 Plan 10/11 合同：`runtime/native_diagnostics` 的显式诊断
 复用正式执行器，保留 ready 后累计进程 CPU/查询延迟而不改变 wall gate；`resource_plan/zoom`

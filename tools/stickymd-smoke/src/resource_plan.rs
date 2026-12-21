@@ -277,35 +277,49 @@ pub(crate) fn minimum_wait_seconds(
     deduplicate: bool,
     filter: Option<&str>,
 ) -> u64 {
-    early_stop::EARLY_RUNS as u64 * run_wait_seconds(groups, deduplicate, filter)
+    wait_seconds(groups, deduplicate, filter, early_stop::EARLY_RUNS)
 }
 
-/// The fixed waits when every case runs five times.
+/// The fixed waits when every case that can go on to five runs does. A case without a limit that
+/// is checked on each run always ends after two.
 pub(crate) fn maximum_wait_seconds(
     groups: &[ResourceModule],
     deduplicate: bool,
     filter: Option<&str>,
 ) -> u64 {
-    REPETITIONS as u64 * run_wait_seconds(groups, deduplicate, filter)
+    wait_seconds(groups, deduplicate, filter, REPETITIONS)
 }
 
-fn run_wait_seconds(groups: &[ResourceModule], deduplicate: bool, filter: Option<&str>) -> u64 {
+fn wait_seconds(
+    groups: &[ResourceModule],
+    deduplicate: bool,
+    filter: Option<&str>,
+    gated_runs: usize,
+) -> u64 {
     let mut seen: Vec<ResourceCase> = Vec::new();
     let mut seconds = 0;
     for group in groups {
         if group.cases().is_empty() {
-            seconds += group
-                .cohorts()
-                .iter()
-                .map(|(_, cpu, warmup)| warmup + if *cpu { CPU_SECONDS } else { 0 })
-                .sum::<u64>();
+            // Every Window unit and Zoom case has such a limit.
+            seconds += gated_runs as u64
+                * group
+                    .cohorts()
+                    .iter()
+                    .map(|(_, cpu, warmup)| warmup + if *cpu { CPU_SECONDS } else { 0 })
+                    .sum::<u64>();
         }
         for &case in group.cases() {
             if filter.is_some_and(|filter| !filter.is_empty() && case.label != filter) {
                 continue;
             }
             if !deduplicate || !seen.iter().any(|other| other.equivalent(case)) {
-                seconds += case.run_wait_seconds();
+                let gated = case.measure_cpu || case.private_working_set_limit().is_some();
+                let runs = if gated {
+                    gated_runs
+                } else {
+                    early_stop::EARLY_RUNS
+                };
+                seconds += runs as u64 * case.run_wait_seconds();
                 seen.push(case);
             }
         }

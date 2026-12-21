@@ -214,7 +214,7 @@ no longer measured (USER 2026-12-21). Tool tests do not close P14-A46 or manual 
 Equivalent scenarios share a complete cohort within one command: the 19 Source/Preview,
 math and image names require 15 executions. The fixed waiting budget decreases by
 600 seconds when every case ends after two runs and 1,500 when all run five times. The whole
-matrix waits 4,690 to 11,725 seconds; the command prints both ends, and its remaining budget
+matrix waits 4,690 to 11,185 seconds; the command prints both ends, and its remaining budget
 starts at the minimum and grows by a case's other three runs when it needs five. These are
 calculated budgets, not measured speedups.
 Deduplication preserves each registered case's counts, warmup, CPU interval and gates. Operation history

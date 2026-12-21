@@ -57,7 +57,7 @@ from the [release checklist](../release-checklist.md).
 | P06-M01 | AC-014 representative visual fidelity | Manual | Current-commit Windows 11 Release screenshot matrix for focused and rendering-stress formula fixtures required | NOT TESTED |
 | P06-M02 | AC-014 inline baseline and display centering | Manual | 100/125/150/200% DPI Light/Dark mixed-typography receipt required | NOT TESTED |
 | P06-M03 | AC-015 error border/icon/hover presentation | Manual | malformed-formula hover and readability receipt required | NOT TESTED |
-| P06-A17 | 10 formula memory and idle CPU | Automated | Six-state, five-run Private Working Set/Private Bytes matrix and 60 s CPU intervals through [`phase-06.ps1 -Resources`](../../tools/smoke/phase-06.ps1), with current-commit receipt in the Phase 6 report | AUTOMATED PASS |
+| P06-A17 | 10 formula memory and idle CPU | Automated | Six-state, five-run (reruns after 2026-12-21: two or five, `11` #resource-early-stop) Private Working Set/Private Bytes matrix and 60 s CPU intervals through [`phase-06.ps1 -Resources`](../../tools/smoke/phase-06.ps1), with current-commit receipt in the Phase 6 report | AUTOMATED PASS |
 | P06-A18 | 10 binary-size delta | Automated | Phase 5/Phase 6 stripped Release artifact byte count in the Phase 6 report | AUTOMATED PASS |
 | P06-A19 | 10 source latency while math builds | Automated | 100 canonical 1 MiB source edits while the dedicated math worker is building, measured by the Phase 6 Release baseline | AUTOMATED PASS |
 | P06-A20 | 04/05 persistence and reconciliation regression | Automated | Phase 6 Rust smoke reruns autosave, external clean reload/conflict, stale generation and byte-exact copied-runtime tests alongside math projection tests | AUTOMATED PASS |

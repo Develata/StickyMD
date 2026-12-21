@@ -1137,14 +1137,18 @@ macOS 集合与 Windows 完全分开：独立的 workflow、run、checksum 文�
     3. `verify-artifact`（`needs: [dependency-policy, self-check, build-package]`，三者都成功才开始）：下载刚上传的 artifact，用 `stickymd-smoke` 在这份字节上校验（Windows 为包校验；macOS 为完整的
        三件套：恰好 ZIP、checksum 文件与 SBOM，三者彼此一致），并在摘要中写下构建来源的平台指纹。
 
-    **为什么可以同时开始：** 顺序不承担安全作用。`build-package` 会在 `cargo deny` 与自检得出结论之前编译并上传 artifact，但它的 runner 是一次性的，
-    权限只有 `contents: read`，没有 secret；同一提交在 `main` 的 CI 中本来就与依赖策略同时编译。任一 job 失败，run 的结论就不是成功，
-    那份 artifact 不能晋升。能否晋升只看 run 的结论与 artifact 的身份，不看它上传时别的 job 到了哪一步。
+    **为什么可以同时开始：** 顺序不承担安全作用。`build-package` 会在 `cargo deny` 与自检得出结论之前编译并上传 artifact，但每个 job 用自己的一次性 runner，
+    自动提供的 `GITHUB_TOKEN` 只有 `contents: read`，不能写 Release，也没有传入别的 secret。上传后的 artifact 在 run 结束之前就能下载，run 失败后也还在：
+    这样的包**没有候选资格**。任一 job 失败，这个 attempt 的结论就不是成功；晋升只认成功的 attempt 与它校验过的 artifact。
 
-    **重试：** 任一 job 失败后重跑整个 workflow（全部 job），两个平台都是，发布清单照此执行。macOS 的 artifact 以构建它的 attempt 命名
-    （#macos-release-artifact），只重跑失败的 job 时 `verify-artifact` 找不到本 attempt 的 artifact，以失败结束。Windows 的 artifact 名不带 attempt，
-    只重跑失败的 job 会取回同一 run 中较早 attempt 上传的 artifact 并可能成功；工具目前不拒绝这种混合 attempt 的 run（它的源码与各 job 的提交相同），
-    按 attempt 收紧另行决定（见下文“触发与步骤”）。
+    **重试：** 任一 job 失败后重跑整个 workflow（全部 job），两个平台都是。这是发布清单的操作要求，工具不强制。只重跑失败的 job 时，macOS 的 artifact 以构建它的
+    attempt 命名（#macos-release-artifact），构建没有重跑则 `verify-artifact` 找不到本 attempt 的 artifact，以失败结束；构建本身失败而重跑的，可以成功。Windows 的
+    artifact 名不带 attempt，会取回同一 run 中较早 attempt 上传的 artifact 并可能成功。这两种混合 attempt 的 run 中，各 job 的提交相同，`verify-artifact` 依赖其余
+    三个 job，总在最后一个 attempt 重跑并校验了那份 artifact。
+
+    **Windows 的 attempt 须是最新的：** artifact 按 run 查询，不带 attempt。若 attempt 1 成功后又重跑，attempt 2 上传了新包却在别的 job 失败，而旧包已删，
+    就会把 attempt 1 的成功结论配上 attempt 2 的包。所以登记 run 时，先确认该 attempt 成功、run 中恰有一份未过期的 artifact，再确认该 attempt 仍是这个 run 的最新
+    attempt，否则拒绝。
 
     run 的结论要求全部 job 都成功，晋升与 TAG、DRAFT、PUBLISH 照旧只认成功的 run 与它上传的 artifact。被排除的代码因此不与产出字节的步骤共用
     文件系统或环境；governance 按上文“边界的证明”中的 workflow 一条核对 job 结构与固定副本。
@@ -1298,7 +1302,7 @@ Resources 是 source-preview、math、images、window、zoom 五类兼容成功�
 分组、操作历史、采样协议、覆盖要求和固定等待预算，runner/readiness 不得另建跳过清单。
 
 - 同一次命令的相同样本、初始配置、操作历史及采样协议可以共享一份完整测量；别名必须
-  指向实际测量来源，不能伪装为额外独立样本。每个独立场景仍保留原有次数和时间窗口。
+  指向实际测量来源，不能伪装为额外独立样本。每个独立场景的次数按 #resource-early-stop，时间窗口不变。
   Preview→Source 释放、窗口压力循环等有状态过程不得只按最终画面合并。
 - 只有 `phase 14 --resources` 的无筛选完整请求，显式写入 canonical
   `dist/evidence/resources-qualification.json`，才进入子模块资格化。要求 clean worktree、
@@ -1396,14 +1400,25 @@ Windows 的 Resources 与 macOS 的 `mac-resources` 对每个资源场景先测�
   - 只有观测、没有逐次硬门的场景（例如 `preview-no-math`）两次即停。
   - 每组只做一次的门不参与条件，也不因为停在两次而省略：缩放循环的内存增长、窗口压力循环，都在第一次运行中完成。
 - **不变的部分：** 硬上限、预热与采样时长、统计口径、启动样本数。任一完整样本超过硬上限照旧立即失败（Windows）；macOS 照旧按 R01、R02 判定。
-- **次数只能是两种结果：** 场景的运行数必须恰等于由它自己的前两次原始样本按上述条件得出的次数。校验方从原始样本重新推导，不读取任何“为什么停”的标记：
-  该测五次却只有两次，或该停在两次却有五次，都拒绝。共享观测（`shared_from`）沿用来源场景的样本，按同一条件校验。
-- **统计：** 五次时报告中位数、p95（CPU）与最大值，两次时只报告最大值与原始样本，不得出现中位数与 p95。macOS 的 R02 在两次时取两者的平均为中位数，两次都不超过上限的 70%，所以必然成立。
+- **完整结果的次数：** 单位内每个场景的运行数必须恰等于由该单位前两次的原始样本按上述条件得出的次数，窗口三个状态因此总是相同。校验方从原始样本重新推导，
+  不读取任何“为什么停”的标记：该测五次却只有两次，或该停在两次却有五次，都拒绝；缺少应有的指标也拒绝，不当作没有门的场景。共享观测（`shared_from`）沿用来源场景的样本，
+  按同一条件校验。Windows 因超过硬上限而立即失败的收据不是完整结果，照旧保留实际样本与次数。
+- **比较用收据写下的值：** Windows 的读数与上限都先按收据的格式取六位小数，再作整数比较，执行器与校验方因此总得出同一次数。舍入至多 0.0000005 个百分点
+  （CPU），只影响测两次还是五次；硬上限仍由执行器按未舍入的读数判定。macOS 比较原始计数，没有舍入。
+- **统计：** 逐场景而定：测满五次（或显式的 N 次）时报告中位数、p95（CPU）与最大值，两次时场景摘要只有最大值与原始样本，没有中位数与 p95。窗口循环附带的启动用时是观测，
+  随同一单位的次数，照同一规则报告；cold/warm 启动硬门是另一组测量，样本数不变。macOS 的 R02 在两次时取两者的平均为中位数，判定原因照写这个数；两次都不超过上限的 70%，所以必然成立。
 - **一个实现：** 判定次数的规则在 `resource_plan` 中只有一份，Windows 执行器、收据校验、诊断缓存与 `mac-resources` 共用。
-- **版本：** 资源收据的协议为 2，诊断缓存目录为 `v3`，`mac-resources` 的证据为 schema 8；更早的版本不登记、不复用。账本中已有的记录照旧可读，不改写。
-- **`mac-resources --repetitions N`：** 显式给出时（至少 5）每个场景恰测 N 次，不提前结束，证据写 `"early_stop":false`；`--wrong-view` 校准同样不提前结束。
-  未给出时 `repetitions` 为 5，证据写 `"early_stop":true`。这个字段只说明用哪条规则，次数仍按上文重新推导。
-- **固定等待预算：** 计划同时给出最少（全部停在两次）与最多（全部测满五次）的秒数；执行中的剩余预算从最少算起，某单位需要测满时加上后三次。
+- **版本：** 资源收据的协议为 2，诊断缓存目录为 `v3`，`mac-resources` 的证据为 schema 8；更早的版本不登记、不复用
+  （诊断缓存以目录为界，目录内记录自己的 schema 不变）。账本中已有的记录照旧可读，不改写；它们没有记下证据的 schema，能否算数由驱动摘要等身份决定，新工具的摘要必然不同。
+- **`mac-resources` 的三种方式**，别的字段组合都拒绝；`early_stop` 只说明用哪条规则，次数仍重新推导：
+
+  | 方式 | `early_stop` | `repetitions` | 每个场景的次数 |
+  | --- | --- | --- | --- |
+  | 默认 | `true` | 5 | 按上文推导，2 或 5 |
+  | 显式 `--repetitions N`（N ≥ 5） | `false` | N | 恰为 N |
+  | `--wrong-view` 校准（可同时给 N） | `false` | 5 或 N | 恰为该数；不测量、不标 `finished`、不能登记 |
+
+- **固定等待预算：** 计划同时给出最少（全部停在两次）与最多（有门的单位都测满五次，没有逐次硬门的场景仍为两次）的秒数；执行中的剩余预算从最少算起，某单位需要测满时加上后三次。
 - **局限：** 两次比五次更难遇到偶发超限。某版出现测满五次后在第三至第五次才超限的场景时，记录下来，并在下一次冻结前由 USER 复议 70% 这条线。
 
 ### Phase 14 qualification environment、独立证据通道与 partial evidence
@@ -1587,8 +1602,8 @@ private release lab。
    `workflow_dispatch` operation 执行对应动作。每次 dispatch 显式携带发布提交 SHA、tag、Windows 候选的 workflow run id 与 artifact id、
    macOS 候选的 workflow run id、attempt 与 artifact id，以及 Release Attachment Set（`01`）：六个文件的名称与预期 SHA-256。
    TAG 用它们核对两个候选与 R；DRAFT 的授权固定这六件；PUBLISH 引用 DRAFT 批准的同一组。
-4. 每个 operation 都确认两个 artifact id 分别属于指定的 run（macOS 的 artifact 名带 attempt，再核对该 attempt 的结论；Windows 沿用现行做法，
-   核对 run 的结论与 artifact 名，按 attempt 收紧 Windows 另行决定），按 id 下载，逐文件比对 Release Attachment Set，
+4. 每个 operation 都确认两个 artifact id 分别属于指定的 run（macOS 的 artifact 名带 attempt，再核对该 attempt 的结论；Windows
+   核对 run 的结论（即最新 attempt 的）与 artifact 名，登记时已要求所记 attempt 为最新），按 id 下载，逐文件比对 Release Attachment Set，
    并核对每个平台的构建来源等于发布提交或按 #platform-artifact-reuse 可沿用。TAG operation 只为发布提交创建 tag；DRAFT operation 为每个平台以其 checksum 文件列出的文件生成
    provenance attestation、为每个 ZIP 附 SBOM attestation，然后创建或更新 draft，并在上传后核对草稿上的附件恰为该集合；
    PUBLISH operation 重新下载草稿的全部附件，比对完整的文件名集合与哈希（缺件、多件、残留的旧附件都拒绝），再只把既有 draft 公开。

@@ -60,7 +60,7 @@ USER waiver 与仍未执行的极端环境项见
 | P14-A39 | G3/G4/G5 的普通 case 失败仍原子写出本轮完整结果，保留已通过项目和原始错误；失败不得覆盖 last-success，证据写入失败同时报告两项错误 | Automated | `exact_desktop/evidence` 失败收据替换与账本隔离回归 | AUTOMATED PASS |
 | P14-A40 | 窗口资源压力循环结束后原子恢复原始 20 KiB 文档，等待真实 Source 投影与 clean 状态后才开始隐藏预热；每轮采样后逐字节校验基线并记录文档长度，不一致不得形成完整成功收据 | Automated exact candidate | `phase-14.ps1 -Resources -ResourceModule window` 定向回归；正式证据属于完整 Resources receipt，每次运行各有一条 `hidden-to-tray.run_N.fixture_bytes` 与真实 Source projection acknowledgement | NOT TESTED |
 | P14-A41 | G5 与 headless 回归共享同一份 PNG/JPEG/WebP/GIF bytes；验证实际产品解码、格式、尺寸、不透明彩色区域与 bytes 保留；图片变化必须使 G5 成功指纹失效 | Automated | render `qualification_images` 集成测试 + module fingerprint 实际文件变更回归 | AUTOMATED PASS |
-| P14-A42 | 同一资源命令的 19 个基础/数学/图片场景名称对应 15 份独立采样（各两次或五次，`11` #resource-early-stop）；四个等价别名记录来源，Preview→Source 历史不误合并，失败 cohort 不复用；固定等待差最多 1500 秒、最少 600 秒 | Automated | resource plan、实际 fixture bytes/config 等价性与失败缓存回归；预算不是实测加速 | AUTOMATED PASS |
+| P14-A42 | 同一资源命令的 19 个基础/数学/图片场景名称对应 15 份独立采样（各两次或五次，`11` #resource-early-stop）；四个等价别名记录来源，Preview→Source 历史不误合并，失败 cohort 不复用；固定等待差最多 1410 秒、最少 600 秒 | Automated | resource plan、实际 fixture bytes/config 等价性与失败缓存回归；预算不是实测加速 | AUTOMATED PASS |
 | P14-A43 | 局部/筛选请求不能写正式 Runtime/Performance/Resources 路径；资源子收据只能由完整入口持有；缺项、重复项、错误次数或单个 sentinel 不能代表完整覆盖 | Automated | smoke scope、resource coverage 与 formal task-plan 回归 | AUTOMATED PASS |
 | P14-A44 | 每个完整资源组独立原子保存 last-success，后续失败保留兄弟成功；指纹或 candidate 在测量期间变化拒绝登记；readiness 缺任一组均阻塞，旧 aggregate 不自动导入 | Automated | module ledger、input/candidate drift 与逐组移除 readiness 回归 | AUTOMATED PASS |
 | P14-A45 | 共享窗口/进程适配器使所有消费者失效；独立 window/zoom 资源 harness 变化只使对应资源组失效；样本结构在启动等待前预检 | Automated | 实际文件变更 fingerprint 回归 + fixture preflight 回归 | AUTOMATED PASS |
@@ -148,8 +148,9 @@ Failure Signals：用瞬时 CPU 或旧内存-only 收据宣称完整覆盖。
 
 资源场景提前结束（`11` #resource-early-stop，P14-A42/A48/A63/A65/A66 与 P16-R01/R02 共用）：
 Action：对同一规则逐一注入：两次都在 70% 以内；恰为 70%；其中一次略高于 70%；只有一次样本；缺少一个有门的指标；窗口三状态中只有一个高于 70%；
-首次超限却标为通过；协议 1、schema 7 或更早的收据；两次样本却带中位数或 p95。
-Expected：前两种停在两次，第三、六种测满五次；其余被拒。停在两次的收据补到五次、该测五次的删到两次，都被拒。
+协议 1、schema 7 或更早的收据；两次样本却带中位数或 p95；Windows 场景或 macOS R01 有一次超过硬上限却标为通过。macOS R02 另注入：五次中只有首次超过 60 ms。
+Expected：前两种停在两次；第三、六种测满五次；R02 首次超过 60 ms 时测满五次，中位数在线内仍为 PASS；其余被拒。默认方式下，停在两次的收据补到五次、
+该测五次的删到两次，都被拒；显式 `--repetitions N` 的证据恰有 N 次时照常接受。
 Failure Signals：校验方读取“提前结束”的标记而不是原始样本；只看平均或中位；窗口三状态各自停止。
 
 P14-A66 Preconditions：相同 20 KiB/20 公式、100% 缩放、DPI、三视图；隔离子进程。
