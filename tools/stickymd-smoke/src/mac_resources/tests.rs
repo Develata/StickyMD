@@ -404,3 +404,32 @@ fn measurement_off_macos_never_succeeds() {
     let options = super::parse(&["--app=x.app".into()]).unwrap();
     assert!(super::execute(&options).unwrap_err().contains("NOT_TESTED"));
 }
+
+#[test]
+fn a_reading_whose_instant_is_uncertain_is_taken_again_or_refused() {
+    use super::model::timed;
+    // Each read sees one pair of clock values; the first pair spans a 2 s pause.
+    let clock = |values: &'static [f64]| {
+        let mut values = values.iter().copied();
+        move || values.next().expect("no further look at the clock")
+    };
+    let mut reads = 0;
+    let read = || {
+        reads += 1;
+        Ok(reads)
+    };
+    let taken = timed(clock(&[60.0, 62.0, 62.0, 62.001]), read);
+    assert_eq!(taken, Ok((62.001, 2)));
+
+    let mut now = 0.0;
+    let paused = timed(
+        || {
+            now += 0.006;
+            now
+        },
+        || Ok(()),
+    );
+    assert!(paused.is_err());
+    let failed = timed(clock(&[0.0]), || Err::<(), _>("exited".into()));
+    assert_eq!(failed, Err("exited".into()));
+}

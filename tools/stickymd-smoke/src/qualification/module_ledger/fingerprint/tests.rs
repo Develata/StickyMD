@@ -310,6 +310,10 @@ fn resource_group_harness_only_invalidates_its_group() {
             Window,
         ),
         (
+            "tools/stickymd-smoke/src/resource_plan/window_stress.rs",
+            Window,
+        ),
+        (
             "tools/stickymd-smoke/src/runtime/resources/comparison.rs",
             Window,
         ),
@@ -371,6 +375,7 @@ fn fixture() -> std::path::PathBuf {
         "tools/stickymd-smoke/src/runtime/resources/zoom.rs",
         "tools/stickymd-smoke/src/resource_plan/zoom.rs",
         "tools/stickymd-smoke/src/resource_plan/window_comparison.rs",
+        "tools/stickymd-smoke/src/resource_plan/window_stress.rs",
         "tools/stickymd-smoke/src/runtime/resources/comparison.rs",
         "tools/stickymd-smoke/src/window_control/resource_comparison.rs",
         "tools/stickymd-smoke/src/runtime/resources/cohort.rs",

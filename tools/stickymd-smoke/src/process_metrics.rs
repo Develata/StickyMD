@@ -61,6 +61,7 @@ unsafe extern "system" {
     ) -> i32;
     fn GetProcessHandleCount(process: *mut c_void, count: *mut u32) -> i32;
     fn GetGuiResources(process: *mut c_void, flags: u32) -> u32;
+    fn SetLastError(code: u32);
 }
 
 pub(crate) fn objects(child: &Child) -> Result<ObjectSample, String> {
@@ -76,15 +77,20 @@ pub(crate) fn objects(child: &Child) -> Result<ObjectSample, String> {
             std::io::Error::last_os_error()
         ));
     }
-    // SAFETY: both calls inspect the live target process handle and return
-    // scalar resource counts without retaining pointers or ownership.
-    let gdi_objects = unsafe { GetGuiResources(handle.cast(), GR_GDIOBJECTS) };
-    // SAFETY: same contract as the adjacent GDI-object query.
-    let user_objects = unsafe { GetGuiResources(handle.cast(), GR_USEROBJECTS) };
+    let gui_objects = |kind, flags| {
+        // SAFETY: SetLastError only sets this thread's error code. The query inspects the live
+        // target process handle and returns a scalar without retaining pointers or ownership.
+        let count = unsafe {
+            SetLastError(0);
+            GetGuiResources(handle.cast(), flags)
+        };
+        let error = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+        crate::resource_plan::readings::gui_object_count(kind, count, error.cast_unsigned())
+    };
     Ok(ObjectSample {
         handles,
-        gdi_objects,
-        user_objects,
+        gdi_objects: gui_objects("GDI", GR_GDIOBJECTS)?,
+        user_objects: gui_objects("USER", GR_USEROBJECTS)?,
     })
 }
 

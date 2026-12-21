@@ -3,9 +3,13 @@
 use super::super::*;
 use super::{
     Output,
-    cohort::{Cohort, due, extend_after_second_run, runs_required},
+    cohort::{Cohort, check_max, due, extend_after_second_run, runs_required},
+    state::confirm_shell,
 };
-use crate::resource_plan::progress::Observer;
+use crate::resource_plan::{progress::Observer, window_stress};
+
+const COLLAPSED: ShellStateExpectation =
+    ShellStateExpectation::PrimaryEdgeCollapsed(crate::window_control::PrimaryDockEdge::Left);
 
 pub(super) fn run_window_resource_measurement(
     repository: &Path,
@@ -76,6 +80,7 @@ pub(super) fn run_window_resource_measurement(
                 thread::sleep(RESOURCE_WARMUP);
                 observer.waited(RESOURCE_WARMUP.as_secs());
                 ensure_alive(&mut child, "visible window resource instance")?;
+                confirm_shell(window, ShellStateExpectation::Visible, "visible-source")?;
                 let visible = process_metrics::memory(&child)?;
                 runtime_report!(
                     "resource sample mode=visible-source run={} private_working_set_bytes={} private_bytes={} peak_working_set_bytes={} peak_private_bytes={}",
@@ -92,8 +97,13 @@ pub(super) fn run_window_resource_measurement(
                     "cpu",
                     CPU_INTERVAL.as_secs(),
                 )?;
-                let cpu =
-                    measure_idle_cpu(&mut child, "visible-source", logical_processors, window)?;
+                let cpu = measure_idle_cpu(
+                    &mut child,
+                    "visible-source",
+                    logical_processors,
+                    window,
+                    |_| confirm_shell(window, ShellStateExpectation::Visible, "visible-source"),
+                )?;
                 observer.waited(CPU_INTERVAL.as_secs());
                 visible_cohort.cpu(output, cpu)?;
                 crate::window_control::move_to_primary_left_edge(window)?;
@@ -113,6 +123,7 @@ pub(super) fn run_window_resource_measurement(
                 thread::sleep(RESOURCE_WARMUP);
                 observer.waited(RESOURCE_WARMUP.as_secs());
                 ensure_alive(&mut child, "collapsed window resource instance")?;
+                confirm_shell(window, COLLAPSED, "docked-collapsed")?;
                 let collapsed = process_metrics::memory(&child)?;
                 runtime_report!(
                     "resource sample mode=docked-collapsed run={} private_working_set_bytes={} private_bytes={} peak_working_set_bytes={} peak_private_bytes={}",
@@ -129,13 +140,20 @@ pub(super) fn run_window_resource_measurement(
                     "cpu",
                     CPU_INTERVAL.as_secs(),
                 )?;
-                let cpu =
-                    measure_idle_cpu(&mut child, "docked-collapsed", logical_processors, window)?;
+                let cpu = measure_idle_cpu(
+                    &mut child,
+                    "docked-collapsed",
+                    logical_processors,
+                    window,
+                    |_| confirm_shell(window, COLLAPSED, "docked-collapsed"),
+                )?;
                 observer.waited(CPU_INTERVAL.as_secs());
                 collapsed_cohort.cpu(output, cpu)?;
                 if repetition == 0 {
                     observer.stage("window-stress", repetition + 1, "stress", 0)?;
-                    run_window_leak_cycles(&directory, &executable, &mut child, window)?;
+                    let [before, after] =
+                        run_window_leak_cycles(&directory, &executable, &mut child, window)?;
+                    record_stress(output, before, after)?;
                     // Persistence/image stress replaces the document. Restore the same
                     // baseline before hidden warmup so every sample measures it.
                     crate::atomic_evidence::write(&note, &baseline_note)?;
@@ -162,6 +180,7 @@ pub(super) fn run_window_resource_measurement(
                 thread::sleep(RESOURCE_WARMUP);
                 observer.waited(RESOURCE_WARMUP.as_secs());
                 ensure_alive(&mut child, "hidden-to-tray resource instance")?;
+                confirm_shell(window, ShellStateExpectation::Hidden, "hidden-to-tray")?;
                 let hidden = process_metrics::memory(&child)?;
                 runtime_report!(
                     "resource sample mode=hidden-to-tray run={} private_working_set_bytes={} private_bytes={} peak_working_set_bytes={} peak_private_bytes={}",
@@ -178,8 +197,13 @@ pub(super) fn run_window_resource_measurement(
                     "cpu",
                     CPU_INTERVAL.as_secs(),
                 )?;
-                let cpu =
-                    measure_idle_cpu(&mut child, "hidden-to-tray", logical_processors, window)?;
+                let cpu = measure_idle_cpu(
+                    &mut child,
+                    "hidden-to-tray",
+                    logical_processors,
+                    window,
+                    |_| confirm_shell(window, ShellStateExpectation::Hidden, "hidden-to-tray"),
+                )?;
                 observer.waited(CPU_INTERVAL.as_secs());
                 hidden_cohort.cpu(output, cpu)?;
                 let observed_note = fs::read(&note)
@@ -204,8 +228,7 @@ pub(super) fn run_window_resource_measurement(
                 });
                 Ok::<_, String>(())
             })();
-            stop_child(&mut child);
-            result?;
+            with_cleanup(result, child.kill_and_wait())?;
             extend_after_second_run(
                 &[&visible_cohort, &collapsed_cohort, &hidden_cohort],
                 repetition + 1,
@@ -232,4 +255,45 @@ pub(super) fn run_window_resource_measurement(
         summary?;
     }
     Ok(())
+}
+
+/// Every reading and gate is in the output before any of them is judged, so that a failed
+/// receipt shows all four.
+fn record_stress(
+    output: &mut Output,
+    before: window_stress::Readings,
+    after: window_stress::Readings,
+) -> Result<(), String> {
+    output
+        .measurements
+        .extend(window_stress::measurements(before, after));
+    let mut outcome = Ok(());
+    for growth in window_stress::growths(before, after) {
+        let checked = check_max(
+            output,
+            &growth.metric,
+            growth.value,
+            growth.limit,
+            growth.unit,
+            "docs/plan/10_performance_reliability.md#initial-engineering-targets",
+        );
+        outcome = outcome.and(checked);
+    }
+    outcome
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_stress_keeps_all_four_readings_and_gates() {
+        let mut output = Output::default();
+        let error = record_stress(&mut output, [1024, 400, 19, 29], [1024, 417, 19, 29]);
+        assert!(error.unwrap_err().contains("window.stress.handles.growth"));
+        assert_eq!((output.measurements.len(), output.gates.len()), (12, 4));
+        let mut output = Output::default();
+        record_stress(&mut output, [1024, 400, 19, 29], [512, 416, 27, 20]).unwrap();
+        assert_eq!((output.measurements.len(), output.gates.len()), (12, 4));
+    }
 }

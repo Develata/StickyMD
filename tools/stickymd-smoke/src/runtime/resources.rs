@@ -9,6 +9,7 @@ mod native_diagnostics;
 #[cfg(test)]
 mod native_reuse_tests;
 mod probe;
+mod state;
 mod whole_group;
 mod window;
 mod zoom;
@@ -314,6 +315,7 @@ fn measure_case(
             thread::sleep(RESOURCE_WARMUP);
             observer.waited(RESOURCE_WARMUP.as_secs());
             ensure_alive(&mut child, "resource measurement instance")?;
+            state::confirm_shell(window, ShellStateExpectation::Visible, mode)?;
             if case.transition == Transition::PreviewToSource {
                 observer.stage(mode, repetition + 1, "transition", 5)?;
                 crate::window_control::switch_to_source(child.id())?;
@@ -335,11 +337,14 @@ fn measure_case(
             cohort.memory(output, sample)?;
             if case.measure_cpu {
                 observer.stage(mode, repetition + 1, "cpu", CPU_INTERVAL.as_secs())?;
-                let cpu = measure_idle_cpu(&mut child, mode, logical_processors, window)?;
+                let cpu = measure_idle_cpu(&mut child, mode, logical_processors, window, |_| {
+                    state::confirm_shell(window, ShellStateExpectation::Visible, mode)
+                })?;
                 observer.waited(CPU_INTERVAL.as_secs());
                 cohort.cpu(output, cpu)?;
             }
-            stop_child(&mut child);
+            state::confirm_loaded(&directory, window, case.sampled_view(), 100)?;
+            child.kill_and_wait()?;
             cohort::extend_after_second_run(
                 &[&cohort],
                 repetition + 1,

@@ -150,6 +150,30 @@ pub(super) const WINDOW_TOLERANCE_SECONDS: f64 = 0.5;
 /// sleeps overshoot by at most 20 ms, so 0.1 s leaves room.
 pub(super) const LOWER_SAMPLE_SECONDS: f64 = 59.9;
 
+/// How far a sample's recorded instant may lie after its counters were read.
+pub(super) const READ_GAP_SECONDS: f64 = 0.005;
+
+/// Reads the counters between two looks at the clock and gives the later one as their instant.
+/// A pause between the read and the clock would misstate the window the CPU was spent in, so a
+/// wider gap is read again, and a reading that never gets a narrow one is an error.
+pub(super) fn timed<T>(
+    mut clock: impl FnMut() -> f64,
+    mut read: impl FnMut() -> Result<T, String>,
+) -> Result<(f64, T), String> {
+    const ATTEMPTS: usize = 5;
+    for _ in 0..ATTEMPTS {
+        let before = clock();
+        let value = read()?;
+        let after = clock();
+        if after - before <= READ_GAP_SECONDS {
+            return Ok((after, value));
+        }
+    }
+    Err(format!(
+        "the counters took more than {READ_GAP_SECONDS} s to read, {ATTEMPTS} times in a row"
+    ))
+}
+
 /// The readings between two samples. The window must be `10`'s 60 s, overshooting by at most
 /// [`WINDOW_TOLERANCE_SECONDS`].
 pub(super) fn metrics(

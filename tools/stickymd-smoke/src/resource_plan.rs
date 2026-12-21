@@ -8,9 +8,14 @@ pub(crate) mod early_stop;
 mod early_stop_tests;
 mod observations;
 pub(crate) mod progress;
+// Only the Windows executor takes these readings.
+#[cfg(any(windows, test))]
+pub(crate) mod readings;
 #[cfg(test)]
 pub(crate) mod tests;
 pub(crate) mod window_comparison;
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub(crate) mod window_stress;
 pub(crate) mod zoom;
 
 use crate::cli::ResourceModule;
@@ -87,6 +92,14 @@ impl ResourceCase {
     const fn release(mut self) -> Self {
         self.transition = Transition::PreviewToSource;
         self
+    }
+    /// The view the case is sampled in, which a transition makes another than it opened in.
+    #[cfg(any(windows, test))]
+    pub(crate) fn sampled_view(self) -> &'static str {
+        match self.transition {
+            Transition::Fresh => self.view_mode,
+            Transition::PreviewToSource => "source",
+        }
     }
     pub(crate) fn equivalent(self, other: Self) -> bool {
         Self {

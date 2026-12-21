@@ -117,13 +117,8 @@ pub(crate) fn run(
         run_inner(repository, &root, scenario, &mut children)
             .map(|()| RuntimeEvidence::passed(Vec::new()))
     };
-    stop_children(&mut children);
-    let cleanup = cleanup_root(&root);
-    match (result, cleanup) {
-        (Err(error), _) => Err(error),
-        (Ok(_), Err(error)) => Err(error),
-        (Ok(evidence), Ok(())) => Ok(evidence),
-    }
+    let result = with_cleanup(result, stop_children(&mut children));
+    with_cleanup(result, cleanup_root(&root))
 }
 
 const fn requires_measurement_isolation(scenario: RuntimeScenario) -> bool {
@@ -674,23 +669,27 @@ fn measure_editor_ready(
         let external = started.elapsed();
         let process_cpu_at_observation = process_metrics::cpu_time(&child)?;
         let cpu_observation_lag = started.elapsed().saturating_sub(external);
-        ensure_alive(&mut child, "startup measurement instance")?;
-        let milestones_us = wait_for_startup_trace(&trace)?;
-        let status = wait_for_exit(&mut child, EXIT_TIMEOUT)?;
-        if !status.success() {
-            return Err(format!(
-                "diagnostic startup instance exited unsuccessfully: {status}"
-            ));
-        }
         Ok(StartupSample {
             external,
-            milestones_us,
+            milestones_us: finish_startup(&mut child, &trace)?,
             process_cpu_at_observation,
             cpu_observation_lag,
         })
     })();
-    stop_child(&mut child);
-    result
+    with_cleanup(result, child.kill_and_wait())
+}
+
+/// The product exits by itself once it is ready, so by now it may already have gone: its trace
+/// and exit status say whether the start was good, not whether it still runs.
+fn finish_startup(child: &mut ChildGuard, trace: &Path) -> Result<Vec<(String, u128)>, String> {
+    let milestones_us = wait_for_startup_trace(trace)?;
+    let status = wait_for_exit(child, EXIT_TIMEOUT)?;
+    if !status.success() {
+        return Err(format!(
+            "diagnostic startup instance exited unsuccessfully: {status}"
+        ));
+    }
+    Ok(milestones_us)
 }
 
 fn startup_command(executable: &Path, directory: &Path, ready: &str, trace: &Path) -> Command {
@@ -1332,16 +1331,8 @@ fn duration_measurements(mode: &str, samples: &[Duration]) -> Vec<EvidenceMeasur
     .collect()
 }
 
+/// `observe` confirms, in every bucket, that the instance still is what the sample names.
 fn measure_idle_cpu(
-    child: &mut Child,
-    mode: &str,
-    logical_processors: usize,
-    window: crate::window_control::WindowHandle,
-) -> Result<f64, String> {
-    measure_idle_cpu_observed(child, mode, logical_processors, window, |_| Ok(()))
-}
-
-fn measure_idle_cpu_observed(
     child: &mut Child,
     mode: &str,
     logical_processors: usize,
@@ -1351,15 +1342,17 @@ fn measure_idle_cpu_observed(
     const BUCKETS: u32 = 6;
     let before = process_metrics::cpu_time(child)?;
     let wall_started = Instant::now();
-    let bucket_interval = CPU_INTERVAL / BUCKETS;
     let mut previous_cpu = before;
     let mut previous_wall = wall_started;
-    for bucket in 0..BUCKETS {
-        thread::sleep(bucket_interval);
+    for bucket in 1..=BUCKETS {
+        // Buckets end at fixed instants, and the CPU is read before anything slow is done, so
+        // the window is 60 s plus one wake-up whatever the checks and the log take.
+        let end = wall_started + CPU_INTERVAL / BUCKETS * bucket;
+        thread::sleep(end.saturating_duration_since(Instant::now()));
         ensure_alive(child, &format!("{mode} idle CPU instance"))?;
-        observe(child)?;
-        let current_wall = Instant::now();
         let current_cpu = process_metrics::cpu_time(child)?;
+        let current_wall = Instant::now();
+        observe(child)?;
         let bucket_cpu = current_cpu.saturating_sub(previous_cpu).as_secs_f64()
             / current_wall.duration_since(previous_wall).as_secs_f64()
             / logical_processors as f64
@@ -1370,7 +1363,7 @@ fn measure_idle_cpu_observed(
             "resource cpu bucket mode={mode} bucket={}/{} average_percent={bucket_cpu:.6} \
              private_working_set_bytes={} private_bytes={} window_x={} window_y={} \
              window_width={} window_height={}",
-            bucket + 1,
+            bucket,
             BUCKETS,
             memory.private_working_set_bytes,
             memory.private_bytes,
@@ -1382,15 +1375,13 @@ fn measure_idle_cpu_observed(
         previous_cpu = current_cpu;
         previous_wall = current_wall;
     }
-    let elapsed = wall_started.elapsed();
-    let after = process_metrics::cpu_time(child)?;
-    let cpu = after.saturating_sub(before).as_secs_f64()
-        / elapsed.as_secs_f64()
-        / logical_processors as f64
-        * 100.0;
+    let cpu = crate::resource_plan::readings::idle_cpu_percent(
+        previous_cpu.saturating_sub(before),
+        logical_processors,
+    );
     runtime_report!(
         "resource cpu mode={mode} interval_seconds={:.3} average_percent={cpu:.6}",
-        elapsed.as_secs_f64()
+        previous_wall.duration_since(wall_started).as_secs_f64()
     );
     Ok(cpu)
 }
@@ -1557,12 +1548,13 @@ fn reveal_primary_edge_and_wait(
     Err(last_error.unwrap_or_else(|| "StickyMD sensor reveal produced no observation".into()))
 }
 
+/// Runs the window stress procedure and returns its readings before and after.
 fn run_window_leak_cycles(
     program_directory: &Path,
     executable: &Path,
     child: &mut Child,
     window: crate::window_control::WindowHandle,
-) -> Result<(), String> {
+) -> Result<[crate::resource_plan::window_stress::Readings; 2], String> {
     const ANIMATION_CYCLES: usize = 1_000;
     const TRAY_CYCLES: usize = 100;
     const CONTROL_CYCLES: usize = 100;
@@ -1638,23 +1630,18 @@ fn run_window_leak_cycles(
         before_memory.private_bytes,
         after_memory.private_bytes
     );
-    const PRIVATE_GROWTH_LIMIT: u64 = 8 * 1024 * 1024;
-    if after_memory.private_bytes
-        > before_memory
-            .private_bytes
-            .saturating_add(PRIVATE_GROWTH_LIMIT)
-    {
-        return Err("Phase 8 repeated shell cycles grew private bytes by more than 8 MiB".into());
-    }
-    if after_objects.handles > before_objects.handles.saturating_add(16)
-        || after_objects.gdi_objects > before_objects.gdi_objects.saturating_add(8)
-        || after_objects.user_objects > before_objects.user_objects.saturating_add(8)
-    {
-        return Err(format!(
-            "Phase 8 repeated shell cycles leaked observable objects: before={before_objects:?} after={after_objects:?}"
-        ));
-    }
-    Ok(())
+    let readings = |memory: MemorySample, objects: process_metrics::ObjectSample| {
+        [
+            memory.private_bytes,
+            objects.handles.into(),
+            objects.gdi_objects.into(),
+            objects.user_objects.into(),
+        ]
+    };
+    Ok([
+        readings(before_memory, before_objects),
+        readings(after_memory, after_objects),
+    ])
 }
 
 fn warm_window_leak_paths(
@@ -2418,7 +2405,10 @@ fn ensure_alive(child: &mut Child, label: &str) -> Result<(), String> {
     }
 }
 
-fn wait_for_exit(child: &mut Child, timeout: Duration) -> Result<std::process::ExitStatus, String> {
+fn wait_for_exit(
+    child: &mut ChildGuard,
+    timeout: Duration,
+) -> Result<std::process::ExitStatus, String> {
     let deadline = Instant::now() + timeout;
     loop {
         if let Some(status) = child
@@ -2428,9 +2418,10 @@ fn wait_for_exit(child: &mut Child, timeout: Duration) -> Result<std::process::E
             return Ok(status);
         }
         if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(format!("secondary process did not exit within {timeout:?}"));
+            return with_cleanup(
+                Err(format!("secondary process did not exit within {timeout:?}")),
+                child.kill_and_wait(),
+            );
         }
         thread::sleep(Duration::from_millis(50));
     }
@@ -2445,29 +2436,20 @@ fn file_state(path: &Path) -> Result<(Vec<u8>, SystemTime), String> {
     Ok((bytes, modified))
 }
 
-fn stop_children(children: &mut [ChildGuard]) {
-    for child in children {
-        match child.try_wait() {
-            Ok(Some(_)) => {}
-            Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-        }
-    }
+/// Stops every child, each within `STOP_WAIT`, even when an earlier one could not be stopped.
+fn stop_children(children: &mut [ChildGuard]) -> Result<(), String> {
+    children
+        .iter_mut()
+        .map(ChildGuard::kill_and_wait)
+        .fold(Ok(()), with_cleanup)
 }
 
-fn stop_child(child: &mut Child) {
-    match child.try_wait() {
-        Ok(Some(_)) => {}
-        Ok(None) | Err(_) => {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+/// A failed cleanup fails the task, but never hides the error that came first.
+fn with_cleanup<T>(outcome: Result<T, String>, cleanup: Result<(), String>) -> Result<T, String> {
+    match (outcome, cleanup) {
+        (outcome, Ok(())) => outcome,
+        (Ok(_), Err(error)) => Err(error),
+        (Err(original), Err(error)) => Err(format!("{original}; cleanup also failed: {error}")),
     }
 }
 
@@ -2521,6 +2503,59 @@ mod tests {
             environment.get(std::ffi::OsStr::new("STICKYMD_DIAGNOSTIC_READY_EVENT")),
             Some(&Some(std::ffi::OsStr::new("unique-ready")))
         );
+    }
+
+    #[test]
+    fn a_startup_instance_that_already_exited_is_judged_by_its_trace_and_status() {
+        let root = super::create_smoke_root().unwrap();
+        let trace = root.join("startup.trace");
+        std::fs::write(&trace, crate::startup_trace::fixture()).unwrap();
+        let exited = |code: &str| {
+            let mut command = super::Command::new("cmd.exe");
+            command.args(["/D", "/C", "exit", code]);
+            let mut child = super::ChildGuard::spawn(&mut command, "start exit fixture").unwrap();
+            // The race: the product has gone before the harness looks at it.
+            child.wait().unwrap();
+            child
+        };
+        let milestones = super::finish_startup(&mut exited("0"), &trace);
+        assert_eq!(milestones.unwrap().len(), 26);
+        let failed = super::finish_startup(&mut exited("3"), &trace).unwrap_err();
+        assert!(failed.contains("unsuccessfully"), "{failed}");
+        std::fs::write(&trace, "truncated").unwrap();
+        assert!(super::finish_startup(&mut exited("0"), &trace).is_err());
+        super::cleanup_root(&root).unwrap();
+    }
+
+    #[test]
+    fn a_failed_cleanup_is_reported_without_hiding_the_first_error() {
+        let failed = |text: &str| Err::<(), _>(text.to_owned());
+        assert_eq!(super::with_cleanup(Ok(7), Ok(())), Ok(7));
+        assert_eq!(
+            super::with_cleanup(Ok(7), failed("stuck")),
+            Err("stuck".into())
+        );
+        assert_eq!(super::with_cleanup(failed("over"), Ok(())), failed("over"));
+        assert_eq!(
+            super::with_cleanup(failed("over"), failed("stuck")),
+            failed("over; cleanup also failed: stuck")
+        );
+    }
+
+    #[test]
+    fn a_process_that_never_exits_by_itself_is_stopped_within_the_bound() {
+        let mut command = super::Command::new("cmd.exe");
+        command.args(["/D", "/C", "pause"]);
+        command
+            .stdin(super::Stdio::piped())
+            .stdout(super::Stdio::null());
+        let mut child = super::ChildGuard::spawn(&mut command, "start waiting fixture").unwrap();
+        let started = std::time::Instant::now();
+        let error = super::wait_for_exit(&mut child, Duration::from_millis(100)).unwrap_err();
+        assert!(error.contains("did not exit within"), "{error}");
+        assert!(!error.contains("cleanup"), "{error}");
+        assert!(started.elapsed() < super::managed_process::STOP_WAIT);
+        assert!(!child.is_running().unwrap());
     }
 
     use std::time::Duration;
