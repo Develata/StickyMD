@@ -119,7 +119,7 @@ fn prepare(directory: &Path, fixture: ResourceCase) -> Result<(), String> {
     )?;
     super::preflight_fixture(directory, fixture)?;
     let config = format!(
-        "version = 1\nview_mode = \"{}\"\ncontent_zoom_percent = 100\n[window]\nwidth_dip = {WIDTH_DIP}\nheight_dip = {HEIGHT_DIP}\n",
+        "version = 1\ntheme = \"light\"\nview_mode = \"{}\"\ncontent_zoom_percent = 100\n[window]\nwidth_dip = {WIDTH_DIP}\nheight_dip = {HEIGHT_DIP}\n",
         fixture.view_mode
     );
     crate::atomic_evidence::write(&directory.join("note/config.toml"), config.as_bytes())

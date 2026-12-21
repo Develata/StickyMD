@@ -19,7 +19,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-const CONFIG: &str = "version = 1\nview_mode = \"source\"\nopacity = 100\nalways_on_top = false\ncontent_zoom_percent = 100\n[window]\nwidth_dip = 520\nheight_dip = 480\ndock_edge = \"none\"\n";
+const CONFIG: &str = "version = 1\ntheme = \"light\"\nview_mode = \"source\"\nopacity = 100\nalways_on_top = false\ncontent_zoom_percent = 100\n[window]\nwidth_dip = 520\nheight_dip = 480\ndock_edge = \"none\"\n";
 /// Key codes on the US/ABC layout: `A` (Cmd+A selects the whole note first, so each case
 /// starts from its own text) and `S` (Cmd+Shift+S opens the export dialog).
 const KEY_A: u16 = 0;

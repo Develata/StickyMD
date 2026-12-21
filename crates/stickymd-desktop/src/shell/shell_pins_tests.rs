@@ -32,7 +32,7 @@ use stickymd_render::source::SourceScrollMetrics;
 use tiny_skia::Pixmap;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, MouseButton};
-use winit::window::CursorIcon;
+use winit::window::{CursorIcon, Theme};
 
 use super::headless_tests::{HeadlessApp, TestApp, fixture};
 use stickymd_app::config::{ThemeMode, ViewMode};
@@ -737,6 +737,38 @@ fn phase15_a_press_on_the_popup_blank_does_not_fall_through() {
     }
 }
 
+/// A system theme change redraws only a window that follows the system; one with its own theme
+/// shows the change once System is chosen.
+#[test]
+fn phase8_a_system_theme_change_shows_only_while_it_is_followed() {
+    use crate::shell::presentation::PendingRedraw;
+    let mut app = windowed(
+        "canonical text",
+        ViewMode::Split,
+        PhysicalSize::new(520, 680),
+    );
+    assert_eq!(app.app.config.current().theme, ThemeMode::System);
+    app.pending_redraw = PendingRedraw::None;
+    app.apply_system_theme(Theme::Dark);
+    assert!(app.resolved_dark_theme());
+    assert_eq!(app.pending_redraw, PendingRedraw::Full);
+
+    app.app
+        .config
+        .update(|c| c.theme = ThemeMode::Dark)
+        .unwrap();
+    app.pending_redraw = PendingRedraw::None;
+    app.apply_system_theme(Theme::Light);
+    assert!(app.resolved_dark_theme());
+    assert_eq!(app.pending_redraw, PendingRedraw::None);
+
+    app.app
+        .config
+        .update(|c| c.theme = ThemeMode::System)
+        .unwrap();
+    assert!(!app.resolved_dark_theme());
+}
+
 /// A press outside the popup closes it and the control under it acts once: each of these moves its
 /// setting one step, and the Opacity button, which would reopen the popup, leaves it closed.
 #[test]
@@ -754,14 +786,10 @@ fn phase15_a_press_that_closes_the_popup_acts_once() {
     assert!(app.app.config.current().always_on_top, "toggled once");
 
     let mut app = open(ViewMode::Source);
-    assert_eq!(app.app.config.current().theme, ThemeMode::Light);
+    assert_eq!(app.app.config.current().theme, ThemeMode::System);
     press_control(&mut app, ControlId::Theme);
     assert!(!app.controls.opacity_popup_open);
-    assert_eq!(
-        app.app.config.current().theme,
-        ThemeMode::System,
-        "one step"
-    );
+    assert_eq!(app.app.config.current().theme, ThemeMode::Dark, "one step");
 
     let mut app = open(ViewMode::Source);
     press_control(&mut app, ControlId::Split);
