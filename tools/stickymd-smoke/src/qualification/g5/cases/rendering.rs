@@ -6,12 +6,15 @@ use std::fs;
 use std::path::Path;
 
 use super::super::super::exact_desktop::{CaseEvidence, seed_note};
-use super::support;
+use super::{Screenshots, support};
 
 const STRESS: &str =
     include_str!("../../../../../../crates/stickymd-render/tests/fixtures/rendering-stress.md");
 
-pub(super) fn run(repository: &Path, program: &Path) -> Result<CaseEvidence, String> {
+pub(in crate::qualification::g5) fn run(
+    screenshots: &Screenshots<'_>,
+    program: &Path,
+) -> Result<CaseEvidence, String> {
     let mut fixture = STRESS.to_owned();
     fixture.push_str(concat!(
         "\n\n## G5 image-format appendix\n\n",
@@ -40,20 +43,12 @@ pub(super) fn run(repository: &Path, program: &Path) -> Result<CaseEvidence, Str
     )?;
     assert_note_unchanged(program, &before, "preview-selection")?;
     let mut artifacts = Vec::new();
-    support::capture_when_stable(
-        repository,
-        child.id(),
-        "G5-04",
-        "preview-top",
-        None,
-        &mut artifacts,
-    )?;
+    screenshots.capture_when_stable(child.id(), "G5-04", "preview-top", None, &mut artifacts)?;
     assert_note_unchanged(program, &before, "preview-top-capture")?;
     crate::window_control::scroll_preview_down(window, 2_000)?;
     assert_note_unchanged(program, &before, "preview-wheel")?;
     let top_sha = artifacts[0].sha256.clone();
-    support::capture_when_stable(
-        repository,
+    screenshots.capture_when_stable(
         child.id(),
         "G5-04",
         "preview-bottom",
@@ -69,14 +64,7 @@ pub(super) fn run(repository: &Path, program: &Path) -> Result<CaseEvidence, Str
         &["G5 image-format appendix", "G5_IMAGE_FORMAT_END"],
     )?;
     crate::window_control::scroll_preview_down(window, 2_000)?;
-    support::capture_when_stable(
-        repository,
-        child.id(),
-        "G5-04",
-        "split-bottom",
-        None,
-        &mut artifacts,
-    )?;
+    screenshots.capture_when_stable(child.id(), "G5-04", "split-bottom", None, &mut artifacts)?;
     assert_note_unchanged(program, &before, "split-selection-scroll")?;
     child.kill_and_wait()?;
     Ok(CaseEvidence {
