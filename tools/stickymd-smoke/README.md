@@ -412,7 +412,9 @@ Each recipe names the packages that own its tests; module selection and reports 
 that. When a run holds several recipes, all of them select the union of those packages
 and build unit-test targets only, so Cargo resolves one feature set and links each
 fat-LTO test program once. No integration target holds a Release measurement, and
-`runner/test_filters` fails if one appears. `--plan` prints the commands as they run.
+`runner/test_filters` fails if one appears. It reads the sources and is one of this tool's own tests:
+CI runs it when this tool is in scope, and both release self-checks run it. A change to a product
+package alone does not. `--plan` prints the commands as they run.
 Every measurement still uses the locked Release profile and runs serially. Cargo owns artifact freshness and compilation
 parallelism; no executable path cache bypasses its source checks.
 

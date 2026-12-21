@@ -19,6 +19,16 @@ fn declared_name<'a>(line: &'a str, keyword: &str) -> Option<&'a str> {
         .next()
 }
 
+/// Whether an attribute line ignores its test, in every build or under a condition. A conditional
+/// one counts because the recipes are Release builds and this check does not evaluate conditions.
+fn ignores(line: &str) -> bool {
+    line.starts_with("#[ignore")
+        || (line.starts_with("#[cfg_attr(")
+            && line
+                .split(|character: char| !character.is_alphanumeric() && character != '_')
+                .any(|word| word == "ignore"))
+}
+
 /// Whether the function declared at `lines[index]` is a test and, if it is, whether it is ignored,
 /// looking up through the attributes and comments directly above it.
 fn test_mode(lines: &[&str], index: usize) -> Option<bool> {
@@ -30,7 +40,7 @@ fn test_mode(lines: &[&str], index: usize) -> Option<bool> {
     above
         .iter()
         .any(|line| **line == "#[test]")
-        .then(|| above.iter().any(|line| line.starts_with("#[ignore")))
+        .then(|| above.iter().any(|line| ignores(line)))
 }
 
 /// Whether the module declared at `lines[index]` of `file` holds a test: in its own body, or in
@@ -166,6 +176,11 @@ fn declares_ignored(text: &str, filter: &str) -> bool {
 #[test]
 fn only_a_test_function_or_a_module_holding_one_counts() {
     assert!(declares("#[test]\nfn phase8_one() {}", "phase8_"));
+    // Ignored only in Release: a measurement as far as the Release recipes go.
+    let release_only = "#[test]\n#[cfg_attr(not(debug_assertions), ignore)]\nfn phase8_one() {}";
+    assert!(declares_ignored(release_only, "phase8_"));
+    let unrelated = "#[test]\n#[cfg_attr(windows, should_panic)]\nfn phase8_one() {}";
+    assert!(!declares_ignored(unrelated, "phase8_"));
     let ignored = "#[test]\n#[ignore = \"Release\"]\n/// Why.\nfn phase8_one() {}";
     assert!(declares_ignored(ignored, "phase8_"));
     assert!(!declares(ignored, "phase8_"));
