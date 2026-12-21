@@ -69,7 +69,7 @@ pub(super) fn fixture() -> String {
 }
 
 pub(super) fn config(mode: &str) -> String {
-    format!("version = 1\nview_mode = \"{mode}\"\n")
+    format!("version = 1\ntheme = \"light\"\nview_mode = \"{mode}\"\n")
 }
 
 #[derive(Clone, Debug)]

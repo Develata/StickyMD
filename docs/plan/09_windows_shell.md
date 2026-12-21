@@ -4,8 +4,8 @@
 
 - `Layer`: Capability
 - `Status`: Approved Contract
-- `Version`: 0.4.1
-- `Last Review`: 2026-11-27
+- `Version`: 0.4.2
+- `Last Review`: 2026-12-22
 - `Scope`: 窗口生命周期、托盘、置顶、透明度、主题、dock 状态机、多显示器、DPI、单实例唤醒；Windows 实现细节与核心行为契约分离
 
 ---
@@ -149,7 +149,8 @@ Phase 17 M1 起，提示由本节的提示条呈现，取代原先只画在 Sour
 ### 主题、透明度与内容缩放
 
 - 三态：Light / System / Dark；三态滑块 ☀ / ▣ / ☾。
-- 首次默认 Light；System 跟随 Windows 应用主题且运行时变化立即响应。
+- 首次默认 System（USER 决定 2026-12-22）；已写入 config 的选择不变。System 跟随系统的应用主题（Windows、macOS），
+  运行时变化立即响应；从 Light 或 Dark 切到 System 时立即采用系统当前的主题。
 - 写入 config；不提供主题编辑器/自定义颜色/主题文件。
 
 内容缩放为 50–300% 的呈现状态；Source、Preview 与 Split 必须共享同一缩放投影，

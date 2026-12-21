@@ -7,6 +7,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use serde::Deserialize;
+
 use super::{CONFIG_VERSION, RuntimeConfig};
 
 pub type ConfigSerializeError = toml::ser::Error;
@@ -95,6 +97,12 @@ impl ConfigWarning {
     }
 }
 
+/// The one field every version shares, read before the fields only some versions understand.
+#[derive(Deserialize)]
+struct DeclaredVersion {
+    version: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConfigLoadOutcome {
     pub config: RuntimeConfig,
@@ -126,17 +134,19 @@ impl ConfigLoadOutcome {
         }
     }
 
-    /// The verdict on the file's text; `None` is a corrupt file the host must move aside.
+    /// The verdict on the file's text; `None` is a corrupt file the host must move aside. The
+    /// version decides first: a newer file may hold values this version cannot read.
     pub fn from_text(source: &str) -> Option<Self> {
-        let parsed: RuntimeConfig = toml::from_str(source).ok()?;
-        if parsed.version > CONFIG_VERSION {
+        let declared: DeclaredVersion = toml::from_str(source).ok()?;
+        if let Some(newer) = declared.version.filter(|version| *version > CONFIG_VERSION) {
             return Some(Self {
                 config: RuntimeConfig::default(),
-                warning: Some(ConfigWarning::UnsupportedNewerVersion(parsed.version)),
+                warning: Some(ConfigWarning::UnsupportedNewerVersion(newer)),
                 should_create_default: false,
                 persistence_allowed: false,
             });
         }
+        let parsed: RuntimeConfig = toml::from_str(source).ok()?;
         if parsed.version != CONFIG_VERSION || !parsed.is_semantically_valid() {
             return None;
         }
@@ -210,6 +220,7 @@ mod tests {
     fn load_preserves_corrupt_text_once_and_reports_whether_it_moved() {
         for source in [
             "not = [valid",
+            "version = 2\nnot = [valid",
             "version = 0\n",
             "version = 1\ntheme = \"purple\"\n",
             "version = 1\nopacity = 1\n",
@@ -320,6 +331,34 @@ mod tests {
             Some(ConfigWarning::UnsupportedNewerVersion(newer))
         );
         assert!(!outcome.persistence_allowed && !outcome.should_create_default);
+    }
+
+    #[test]
+    fn a_newer_file_with_fields_this_version_cannot_read_is_never_moved() {
+        for source in [
+            "version = 2\ntheme = \"sepia\"\n",
+            "version = 2\nopacity = \"auto\"\n",
+            "version = 2\n[window]\ndock_edge = \"bottom\"\n",
+        ] {
+            let outcome = load_config_from(Ok(source.into()), || {
+                panic!("a newer file must not be moved: {source}")
+            });
+            assert_eq!(outcome.config, RuntimeConfig::default());
+            assert_eq!(
+                outcome.warning,
+                Some(ConfigWarning::UnsupportedNewerVersion(2))
+            );
+            assert!(!outcome.should_create_default && !outcome.persistence_allowed);
+        }
+    }
+
+    #[test]
+    fn a_file_without_a_version_is_read_as_the_current_one() {
+        let outcome = ConfigLoadOutcome::from_text("opacity = 85\n").unwrap();
+        assert_eq!(outcome.config.version, CONFIG_VERSION);
+        assert_eq!(outcome.config.opacity, 85);
+        assert_eq!(outcome.warning, None);
+        assert!(outcome.persistence_allowed && !outcome.should_create_default);
     }
 
     #[test]

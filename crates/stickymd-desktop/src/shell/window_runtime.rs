@@ -2,6 +2,7 @@
 //!
 //! plan_ref: docs/plan/09_windows_shell.md#windows-shell-purpose
 
+use stickymd_app::config::ThemeMode;
 use stickymd_app::flow::notice::Notice;
 use winit::error::ExternalError;
 use winit::window::{ResizeDirection, Theme};
@@ -17,6 +18,15 @@ use stickymd_app::instruction::{WindowPlatformIntent, WindowPreferenceIntent, Wi
 use stickymd_app::ports::{FailureKind, TrayView, Visibility};
 #[cfg(test)]
 use stickymd_app::session::AppSession;
+
+/// The theme a window is given for a preference: none of its own when it follows the system.
+pub(super) const fn window_theme(theme: ThemeMode) -> Option<Theme> {
+    match theme {
+        ThemeMode::Light => Some(Theme::Light),
+        ThemeMode::System => None,
+        ThemeMode::Dark => Some(Theme::Dark),
+    }
+}
 
 impl<H: Host> DesktopShell<H> {
     /// Starts the native gesture; `None` without a window to ask.
@@ -61,17 +71,28 @@ impl<H: Host> DesktopShell<H> {
         self.with_session(|app, _, out| app.dispatch_window_preference(intent, out));
     }
 
+    /// Takes the system's theme, which shows only while the preference follows it.
+    pub(super) fn apply_system_theme(&mut self, theme: Theme) {
+        self.system_theme = theme;
+        if self.app.config().current().theme == ThemeMode::System {
+            self.request_preview_relayout();
+            self.request_redraw();
+        }
+    }
+
     /// Shows a preference the configuration took.
     pub(super) fn show_window_preference(&mut self, effect: WindowPreferenceEffect) {
         match effect {
             WindowPreferenceEffect::NoOp | WindowPreferenceEffect::ApplySplitScrollSync(_) => {}
             WindowPreferenceEffect::ApplyTheme(theme) => {
                 if let Some(window) = &self.window {
-                    window.set_theme(match theme {
-                        stickymd_app::config::ThemeMode::Light => Some(Theme::Light),
-                        stickymd_app::config::ThemeMode::Dark => Some(Theme::Dark),
-                        stickymd_app::config::ThemeMode::System => None,
-                    });
+                    window.set_theme(window_theme(theme));
+                    // macOS reports no system change while the window has a theme of its own.
+                    if theme == ThemeMode::System
+                        && let Some(system) = window.theme()
+                    {
+                        self.system_theme = system;
+                    }
                 }
                 self.source_paint_key = None;
                 self.request_preview_relayout();

@@ -30,7 +30,7 @@ pub(crate) use evidence::failed_f01_evidence;
 pub(crate) use evidence::written_here;
 use evidence::{AppHash, save};
 use outcome::{Failure, joined, settle, untested_after_error};
-const CONFIG: &str = "version = 1\nview_mode = \"source\"\nopacity = 100\nalways_on_top = false\ncontent_zoom_percent = 100\n[window]\nwidth_dip = 520\nheight_dip = 480\ndock_edge = \"none\"\n";
+const CONFIG: &str = "version = 1\ntheme = \"light\"\nview_mode = \"source\"\nopacity = 100\nalways_on_top = false\ncontent_zoom_percent = 100\n[window]\nwidth_dip = 520\nheight_dip = 480\ndock_edge = \"none\"\n";
 pub(super) fn execute(options: &Options) -> Result<(), String> {
     // This must precede app canonicalization, TCC checks, output creation and native GUI APIs.
     let vm = Command::new("/usr/sbin/sysctl")

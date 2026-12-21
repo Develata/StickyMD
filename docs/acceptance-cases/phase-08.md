@@ -39,7 +39,7 @@ verification; a marker alone is not acceptance evidence.
 | P08-A05 | AC-022 focus, IME, popup, conflict and recovery guards | Automated | `phase8_` reducer tests prove guards suppress auto-hide while Esc/manual collapse keeps priority | AUTOMATED PASS |
 | P08-A06 | AC-023 lifecycle and tray model | Automated | `phase8_` tests prove Close hides, Show restores, the menu has exactly three commands, note-save failure cancels Quit, and GC/config failure follows the documented warning policy | AUTOMATED PASS |
 | P08-A07 | AC-024 opacity reducer and adapter | Automated | `phase8_`/Phase 10 tests cover 40..100 clamp, integer-only commit, live preview, one durable commit and alpha conversion | AUTOMATED PASS |
-| P08-A08 | AC-025 theme reducer and adapter | Automated | `phase8_` tests cover Light/System/Dark, default Light, runtime System changes and configuration round-trip | AUTOMATED PASS |
+| P08-A08 | AC-025 theme reducer and adapter | Automated | `phase8_` tests cover Light/System/Dark, default System, runtime System changes and configuration round-trip | AUTOMATED PASS |
 | P08-A09 | Always-on-top and controls projection | Automated | `phase8_` tests cover typed topmost effects and control fade/hit-test behavior without document mutation | AUTOMATED PASS |
 | P08-A10 | AC-026 same-directory wake | Automated | `phase8_` coordinator tests plus copied-Release `-Runtime` prove hidden primary wake, secondary exit and no secondary durable write | AUTOMATED PASS |
 | P08-A11 | AC-027 different-directory isolation | Automated | copied-Release `WindowShell` checks distinct processes/HWNDs, independent seeds, bidirectional note/config edits with peer bytes/mtime unchanged, and target tray exit with the survivor editable; the isolation operation passed local targeted preflight `36-two-copies-preflight` (2026-10-22), while a complete updated `WindowShell` receipt is still pending; visual tray-icon distinction remains manual | AUTOMATED PASS |
@@ -89,7 +89,7 @@ environment-sensitive behavior is never relabelled automated merely because a sy
 | P08-D012 | Always-on-top button works | Manual | real z-order/button receipt required by M12 | NOT TESTED |
 | P08-D013 | Always-on-top stays synchronized with tray | Manual | real tray/button synchronization receipt required by M05 | NOT TESTED |
 | P08-D014 | theme control has exactly Light/System/Dark | Automated | A08 enum/reducer tests PASS | AUTOMATED PASS |
-| P08-D015 | first-run theme is Light | Automated | A08 default-config test PASS | AUTOMATED PASS |
+| P08-D015 | first-run theme is System (USER 2026-12-22; Light before) | Automated | A08 default-config test PASS | AUTOMATED PASS |
 | P08-D016 | System mode responds to runtime theme changes | Manual | synthetic event is A08; real Windows change remains M07 | NOT TESTED |
 | P08-D017 | theme changes do not change Document generation | Automated | A08/A14 authority tests PASS | AUTOMATED PASS |
 | P08-D018 | theme changes do not reparse Markdown | Automated | A08/A14 effect-count tests PASS | AUTOMATED PASS |

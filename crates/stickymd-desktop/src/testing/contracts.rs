@@ -114,7 +114,7 @@ pub fn missing_and_partial_config_use_defaults(host: ConfigStorageUnderTest) {
     fs::write(&path, "version = 1\nopacity = 85\n").unwrap();
     let partial = (host.load)(&path);
     assert_eq!(partial.config.opacity, 85);
-    assert_eq!(partial.config.theme, ThemeMode::Light);
+    assert_eq!(partial.config.theme, ThemeMode::System);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -156,19 +156,23 @@ pub fn corrupt_config_name_collision_preserves_both_evidence_files(host: ConfigS
 }
 
 pub fn newer_version_is_preserved_and_not_overwritten(host: ConfigStorageUnderTest) {
-    let root = (host.temp_path)("newer");
-    fs::create_dir(&root).unwrap();
-    let path = root.join("config.toml");
-    fs::write(&path, "version = 2\n").unwrap();
-    let outcome = (host.load)(&path);
-    assert_eq!(
-        outcome.warning,
-        Some(ConfigWarning::UnsupportedNewerVersion(2))
-    );
-    assert!(!outcome.should_create_default);
-    assert!(!outcome.persistence_allowed);
-    assert!(path.exists());
-    fs::remove_dir_all(root).unwrap();
+    // Version 1 cannot read the second file's theme; the version still decides.
+    for source in ["version = 2\n", "version = 2\ntheme = \"sepia\"\n"] {
+        let root = (host.temp_path)("newer");
+        fs::create_dir(&root).unwrap();
+        let path = root.join("config.toml");
+        fs::write(&path, source).unwrap();
+        let outcome = (host.load)(&path);
+        assert_eq!(
+            outcome.warning,
+            Some(ConfigWarning::UnsupportedNewerVersion(2))
+        );
+        assert!(!outcome.should_create_default);
+        assert!(!outcome.persistence_allowed);
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
 }
 
 pub fn invalid_v1_values_and_older_versions_are_preserved_without_blocking_note_startup(
@@ -197,9 +201,9 @@ pub fn invalid_v1_values_and_older_versions_are_preserved_without_blocking_note_
 }
 
 /// The durable bytes of `RuntimeConfig::default()`, fixed before the config model left the Windows
-/// host (Phase 15): a change here changes `config.toml` on disk.
+/// host (Phase 15): a change here changes the first `config.toml` on disk.
 const DEFAULT_CONFIG_BYTES: &str = "version = 1
-theme = \"light\"
+theme = \"system\"
 opacity = 96
 content_zoom_percent = 100
 split_scroll_sync = true

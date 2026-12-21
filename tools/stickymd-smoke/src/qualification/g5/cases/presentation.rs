@@ -75,7 +75,9 @@ pub(in crate::qualification::g5) fn run(
         )?;
     }
 
-    for expected in ["system", "dark", "light"] {
+    // The first run follows the system.
+    wait_for_config(program, "theme = \"system\"")?;
+    for expected in ["dark", "light", "system"] {
         crate::window_control::click_toolbar(window, crate::window_control::ToolbarControl::Theme)?;
         wait_for_config(program, &format!("theme = \"{expected}\""))?;
         screenshots.capture(
@@ -90,7 +92,7 @@ pub(in crate::qualification::g5) fn run(
     for required in [
         "content_zoom_percent = 100",
         "opacity = 100",
-        "theme = \"light\"",
+        "theme = \"system\"",
     ] {
         if !config.contains(required) {
             return Err(format!("presentation config is missing `{required}`"));
@@ -107,8 +109,6 @@ pub(in crate::qualification::g5) fn run(
     held.release()?;
     wait_for_config(program, "opacity = 70")?;
     crate::window_control::press_escape(window)?;
-    crate::window_control::click_toolbar(window, crate::window_control::ToolbarControl::Theme)?;
-    wait_for_config(program, "theme = \"system\"")?;
     crate::window_control::click_toolbar(window, crate::window_control::ToolbarControl::Theme)?;
     wait_for_config(program, "theme = \"dark\"")?;
     tray::exit(screenshots.repository, child.id())?;

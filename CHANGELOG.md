@@ -2,6 +2,15 @@
 
 All notable changes are recorded here.
 
+## Unreleased
+
+- A new note follows the system's light or dark theme; before, it started in Light. A theme already saved in `config.toml`
+  is kept.
+- Windows: switching from a saved Light or Dark theme to System follows the system at once; before, it did so only after a
+  restart.
+- A `config.toml` written by a newer version stays in place even when it holds values this version cannot read; before, such
+  a file was renamed to `config.invalid-<timestamp>.toml` and replaced by the defaults.
+
 ## 0.3.0 - 2026-12-20
 
 - Release 0.3.0. From this version a release ships Windows x64 and macOS arm64 together (Phase 18); each platform's

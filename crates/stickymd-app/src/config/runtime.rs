@@ -56,8 +56,8 @@ impl Default for ContentZoomPercent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeMode {
-    #[default]
     Light,
+    #[default]
     System,
     Dark,
 }
@@ -124,7 +124,7 @@ impl Default for RuntimeConfig {
     fn default() -> Self {
         Self {
             version: CONFIG_VERSION,
-            theme: ThemeMode::Light,
+            theme: ThemeMode::default(),
             opacity: 96,
             content_zoom_percent: ContentZoomPercent::default(),
             split_scroll_sync: true,
@@ -168,6 +168,7 @@ mod tests {
     #[test]
     fn config_defaults_keep_phase10_and_phase14_preferences_stable() {
         let default = RuntimeConfig::default();
+        assert_eq!(default.theme, ThemeMode::System);
         assert_eq!(default.content_zoom_percent.value(), 100);
         assert!(default.split_scroll_sync);
     }

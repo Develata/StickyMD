@@ -76,7 +76,7 @@ fn fixture_has_exact_size_twenty_formulas_and_stable_mixed_text() {
         let mode = scenario.mode;
         assert_eq!(
             config(mode),
-            format!("version = 1\nview_mode = \"{mode}\"\n")
+            format!("version = 1\ntheme = \"light\"\nview_mode = \"{mode}\"\n")
         );
     }
 }
@@ -368,7 +368,7 @@ fn json_preserves_failure_details_and_reports_hidden_like_the_rest() {
     );
     assert_eq!(
         hidden.field("config").unwrap().string().unwrap(),
-        "version = 1\nview_mode = \"source\"\n"
+        "version = 1\ntheme = \"light\"\nview_mode = \"source\"\n"
     );
     assert_eq!(
         hidden.field("hidden_through_menu_bar").unwrap(),
