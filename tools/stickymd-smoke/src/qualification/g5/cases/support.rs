@@ -12,6 +12,7 @@ use super::super::super::exact_desktop::{
     ArtifactEvidence, ChildGuard, invoke_uia, wait_for_config,
 };
 use super::super::super::receipt;
+use super::Screenshots;
 
 const PROJECTION_TIMEOUT: Duration = Duration::from_secs(12);
 
@@ -23,81 +24,92 @@ pub(super) fn start_ready(
     Ok((child, window))
 }
 
-pub(super) fn capture(
-    repository: &Path,
-    process_id: u32,
-    case_id: &str,
-    label: &str,
-    artifacts: &mut Vec<ArtifactEvidence>,
-) -> Result<(), String> {
-    artifacts.push(capture_artifact(repository, process_id, case_id, label)?);
-    Ok(())
-}
+impl Screenshots<'_> {
+    pub(super) fn capture(
+        &self,
+        process_id: u32,
+        case_id: &str,
+        label: &str,
+        artifacts: &mut Vec<ArtifactEvidence>,
+    ) -> Result<(), String> {
+        artifacts.push(self.capture_artifact(process_id, case_id, label)?);
+        Ok(())
+    }
 
-/// Captures the same window until its pixels converge, replacing a blind
-/// post-action sleep with an observable bounded acknowledgement.
-pub(super) fn capture_when_stable(
-    repository: &Path,
-    process_id: u32,
-    case_id: &str,
-    label: &str,
-    must_differ_from: Option<&str>,
-    artifacts: &mut Vec<ArtifactEvidence>,
-) -> Result<(), String> {
-    const REQUIRED_EQUAL_SAMPLES: usize = 3;
-    let deadline = Instant::now() + PROJECTION_TIMEOUT;
-    let mut previous = None::<String>;
-    let mut equal_samples = 0usize;
-    while Instant::now() < deadline {
-        let artifact = capture_artifact(repository, process_id, case_id, label)?;
-        let differs = must_differ_from.is_none_or(|hash| hash != artifact.sha256);
-        if differs && previous.as_deref() == Some(artifact.sha256.as_str()) {
-            equal_samples += 1;
-            if equal_samples >= REQUIRED_EQUAL_SAMPLES {
-                artifacts.push(artifact);
-                return Ok(());
+    /// Wait for pixels to converge after input without a fixed post-action delay.
+    pub(super) fn capture_when_stable(
+        &self,
+        process_id: u32,
+        case_id: &str,
+        label: &str,
+        must_differ_from: Option<&str>,
+        artifacts: &mut Vec<ArtifactEvidence>,
+    ) -> Result<(), String> {
+        const REQUIRED_EQUAL_SAMPLES: usize = 3;
+        let deadline = Instant::now() + PROJECTION_TIMEOUT;
+        let mut previous = None::<String>;
+        let mut equal_samples = 0usize;
+        while Instant::now() < deadline {
+            let artifact = self.capture_artifact(process_id, case_id, label)?;
+            let differs = must_differ_from.is_none_or(|hash| hash != artifact.sha256);
+            if differs && previous.as_deref() == Some(artifact.sha256.as_str()) {
+                equal_samples += 1;
+                if equal_samples >= REQUIRED_EQUAL_SAMPLES {
+                    artifacts.push(artifact);
+                    return Ok(());
+                }
+            } else {
+                equal_samples = 0;
             }
-        } else {
-            equal_samples = 0;
+            previous = Some(artifact.sha256);
+            thread::sleep(Duration::from_millis(50));
         }
-        previous = Some(artifact.sha256);
-        thread::sleep(Duration::from_millis(50));
+        Err(format!(
+            "window pixels did not stabilize for {case_id}/{label} before {:?}",
+            PROJECTION_TIMEOUT
+        ))
     }
-    Err(format!(
-        "window pixels did not stabilize for {case_id}/{label} before {:?}",
-        PROJECTION_TIMEOUT
-    ))
-}
 
-fn capture_artifact(
-    repository: &Path,
-    process_id: u32,
-    case_id: &str,
-    label: &str,
-) -> Result<ArtifactEvidence, String> {
-    let relative = PathBuf::from("dist/evidence/g5-artifacts")
-        .join(format!("run-{}-{process_id}", artifact_run_id()?))
-        .join(case_id.to_ascii_lowercase())
-        .join(format!("{label}.png"));
-    let output = repository.join(&relative);
-    if let Some(parent) = output.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| format!("cannot create screenshot directory: {error}"))?;
+    pub(in crate::qualification::g5) fn artifact_path(
+        &self,
+        process_id: u32,
+        case_id: &str,
+        label: &str,
+    ) -> Result<PathBuf, String> {
+        Ok(self
+            .root
+            .join(format!("run-{}-{process_id}", artifact_run_id()?))
+            .join(case_id.to_ascii_lowercase())
+            .join(format!("{label}.png")))
     }
-    invoke_uia(repository, "capture-window", process_id, Some(&output))?;
-    let metadata = fs::metadata(&output)
-        .map_err(|error| format!("cannot inspect screenshot {}: {error}", output.display()))?;
-    if metadata.len() < 128 {
-        return Err(format!(
-            "screenshot {} is unexpectedly small ({} bytes)",
-            output.display(),
-            metadata.len()
-        ));
+
+    fn capture_artifact(
+        &self,
+        process_id: u32,
+        case_id: &str,
+        label: &str,
+    ) -> Result<ArtifactEvidence, String> {
+        let path = self.artifact_path(process_id, case_id, label)?;
+        let output = self.repository.join(&path);
+        if let Some(parent) = output.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("cannot create screenshot directory: {error}"))?;
+        }
+        invoke_uia(self.repository, "capture-window", process_id, Some(&output))?;
+        let metadata = fs::metadata(&output)
+            .map_err(|error| format!("cannot inspect screenshot {}: {error}", output.display()))?;
+        if metadata.len() < 128 {
+            return Err(format!(
+                "screenshot {} is unexpectedly small ({} bytes)",
+                output.display(),
+                metadata.len()
+            ));
+        }
+        Ok(ArtifactEvidence {
+            path: path.to_string_lossy().replace('\\', "/"),
+            sha256: receipt::sha256(&output)?,
+        })
     }
-    Ok(ArtifactEvidence {
-        path: relative.to_string_lossy().replace('\\', "/"),
-        sha256: receipt::sha256(&output)?,
-    })
 }
 
 fn artifact_run_id() -> Result<u128, String> {

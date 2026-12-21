@@ -5,9 +5,12 @@
 use std::path::Path;
 
 use super::super::super::exact_desktop::{CaseEvidence, seed_note, wait_note};
-use super::support;
+use super::{Screenshots, support};
 
-pub(super) fn run(repository: &Path, program: &Path) -> Result<CaseEvidence, String> {
+pub(in crate::qualification::g5) fn run(
+    screenshots: &Screenshots<'_>,
+    program: &Path,
+) -> Result<CaseEvidence, String> {
     seed_note(program, "G5 shell focus baseline\n")?;
     let (mut child, window) = support::start_ready(program)?;
     let facts = crate::window_control::style_facts(window)?;
@@ -17,13 +20,7 @@ pub(super) fn run(repository: &Path, program: &Path) -> Result<CaseEvidence, Str
         ));
     }
     let mut artifacts = Vec::new();
-    support::capture(
-        repository,
-        child.id(),
-        "G5-01",
-        "tool-window",
-        &mut artifacts,
-    )?;
+    screenshots.capture(child.id(), "G5-01", "tool-window", &mut artifacts)?;
 
     crate::window_control::focus_source_editor(window)?;
     crate::window_control::focus_shell_desktop(window)?;

@@ -4,6 +4,10 @@
 use super::*;
 use stickymd_package::temporary::TemporaryDirectory;
 
+/// Not on Windows: there `tools/smoke/all.ps1 -Ci` runs the governance task, which holds this same
+/// check, beside these tests (plan 11 #platform-artifact-reuse). The macOS self-check runs no
+/// governance task and relies on this test.
+#[cfg(not(windows))]
 #[test]
 fn the_real_repository_keeps_the_product_boundary() {
     let root = crate::governance::find_repository_root(&std::env::current_dir().unwrap()).unwrap();

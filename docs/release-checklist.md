@@ -124,6 +124,27 @@ USER 接受启动 p95 超过 550 ms、G4 首次失败后单独复测通过，以
 显示器为非阻塞 Tier C `NOT TESTED`。完整用户可见说明见
 [`release-notes/0.1.0.md`](release-notes/0.1.0.md)。
 
+## 0. 冻结前彩排
+
+自上一个 Release 以来改过产品代码、打包或随包说明时执行（USER 批准 2026-12-21，
+[提案](report/2026-12-21-acceptance-speedup-proposal.md)）。0.3.0 的两个候选都因彩排能提前发现的问题作废。
+彩排用准备冻结的提交在本机构建的包，**不是证据**：不登记进任何账本或收据，不写入
+`dist/exact-candidate*/` 与正式 evidence 路径，也不替代候选上的任何一项验收。
+
+- [ ] macOS：在 `mac-test` 虚拟机运行完整 `mac-gui`，每次用 `--out` 给一个全新的彩排目录（默认目录是正式 evidence 路径，不能用）；
+      没有 `FAIL`，逐项看过 `NOT_TESTED` 的原因。产物不用 `mac-ledger record` 登记。
+- [ ] macOS：下载路径 P18-D03（只移动 `StickyMD.app` 本身后打开）按随包说明走一遍。ZIP 经 Safari 从本机 HTTP 服务下载，
+      以取得隔离属性；系统要求密码时由 USER 输入。
+- [ ] Windows：在独占桌面逐个跑过 G3、G4、G5 的本地预检。`-G3`、`-G4`、`-G5` 入口只接受已晋升的候选，彩排不用它们；改为在干净的检出里
+      把 `STICKYMD_PREFLIGHT_EXE` 设为本机构建 EXE 的绝对路径，对 `qualification/g3.rs`、`g4/preflight.rs`、`g5/preflight.rs` 中的
+      每个 `*_local_preflight` 各运行一次 `cargo test -p stickymd-smoke --locked <名字> -- --ignored --nocapture --test-threads=1`。
+- [ ] Windows：一次完整的 Resources 诊断，`--evidence-file` 指向 `target/` 下的新路径。检出须没有 Source Freeze 和候选收据。
+      存在任一收据即走候选校验，只有有效的已晋升候选才能继续，否则失败且不回退到本机构建。
+      使用默认本机目标与 `target/` 布局，确认 `CARGO_TARGET_DIR` 等环境变量和 Cargo 配置未重定向。先运行
+      `cargo build -p stickymd-win --release --locked --message-format=json`，确认成功且报告的 EXE 是本检出的
+      `target/release/stickymd-win.exe`。记录其 SHA-256，保持 EXE 不变，并与诊断 JSON 的 `executable_sha256` 核对一致。
+- [ ] 发现的问题先修复并重跑受影响的彩排项，再进入 Source Freeze。没有做的彩排项写明原因；彩排缺项不阻断冻结。
+
 ## 1. Source Freeze
 
 - [ ] 版本、目标平台、unsigned/signed policy 与发布范围已经由 USER 明确批准。
@@ -167,6 +188,9 @@ USER 接受启动 p95 超过 550 ms、G4 首次失败后单独复测通过，以
       receipt，绑定其摘要的 USER 记录仍然成立；缺复核记录或记录不属于 R 与这份 receipt 时，包完整性与 P16-P01 为 `NOT TESTED`。
       被替换的旧 staging 中若有晋升不会写的内容（例如在暂存 `.app` 旁写下的 `StickyMD/note/`），它会被保留并打印其位置，不删除。
 - [ ] `release macos-candidate --release-source <R>` PASS（staged 字节、bundle 清单与可执行文件与 receipt 一致，构建来源可沿用）。
+- [ ] 虚拟机运行：每次运行前重启 `mac-test`。`mac-resources` 等宿主机 1 分钟负载低于 1.0；`mac-gui` 与三次 `mac-logout`
+      低于 3.0 即可（USER 批准 2026-12-21）。负载日志与证据放在一起。出现疑似由负载引起的计时失败时照常保留并如实处理，
+      不因为负载高就当作没发生；此后的运行改回 1.0。
 - [ ] macOS 就绪按 `11` #macos-release-gate 逐行成立（M5 的核对工具完成前，这一项不能勾选）。
 
 ## 3. Artifact-bound Qualification

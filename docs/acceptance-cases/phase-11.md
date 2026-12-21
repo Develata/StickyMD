@@ -130,12 +130,17 @@
 
 Headless Release recipe maintenance is checked with the same input before and after:
 list the ignored tests selected by every recipe, compare names, and verify the Cargo
-feature graph for any changed package selector. Phase 6/7 must retain all product
-unit/integration targets; their excluded smoke targets contain no matching cases.
-`runner/headless/tests` checks full/shard/module coverage, serial measurement and
-the empty smoke performance scope. Missing tests, changed feature contexts or a
-measurement running in parallel are failure signals. These checks do not replace
-the startup cohort or any manual row above.
+feature graph for any changed package selector. Since 2026-12-21 (USER approval) all
+recipes of one run share one package selection and build unit-test targets only: no
+integration target and no smoke target holds a Release measurement.
+`runner/headless/tests` checks full/shard/module coverage, serial measurement, the
+single selection and that filters and harness arguments survive it;
+`runner/test_filters` fails when an ignored test matching a recipe appears in an
+integration target or in a product package the recipe does not name. Full CI and scoped CI
+that selects smoke run the check. Ordinary product source changes usually leave smoke out
+of scope. Both release self-checks run it on the build source. Missing tests,
+a second selection within a run or a measurement running in parallel are failure
+signals. These checks do not replace the startup cohort or any manual row above.
 
 ## Optional Startup Detail Compatibility
 

@@ -219,7 +219,7 @@ pub(crate) fn execute(root: &Path, options: &Options) -> Result<(), String> {
     {
         return Ok(());
     }
-    let tasks = candidate_input::execution_plan(root, options)?;
+    let tasks = performance::share_test_build(candidate_input::execution_plan(root, options)?);
     let label = match (options.selection, options.ci_shard) {
         (Selection::All, Some(shard)) => format!("all-ci-{}", shard.as_str()),
         (Selection::Phase(phase), _) => format!("phase-{}", phase.number()),
