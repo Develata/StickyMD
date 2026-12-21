@@ -16,7 +16,7 @@
 
 ### Expected
 自动创建 `note/note.md`、`note/config.toml`、`note/images/`、`note/.trash/`；
-窗口以默认源码模式、Light、96% 透明度出现并可输入；不写任何程序目录外位置。
+窗口以默认源码模式、System 主题（明暗与系统当前的应用主题一致）、96% 透明度出现并可输入；不写任何程序目录外位置。
 
 ### Failure Signals
 写入失败却静默继续；fallback 到 AppData/Registry；目录不可写时未提示即创建 UI。
@@ -419,7 +419,7 @@ Ctrl+Shift+S 导出到目标目录。
 切换 Light/System/Dark；System 模式下改变 Windows 主题。
 
 ### Expected
-默认 Light；切换立即生效；System 跟随系统且运行时立即响应；选择写入配置。
+默认 System；切换立即生效；System 跟随系统且运行时立即响应；选择写入配置。
 
 ### Failure Signals
 System 不跟随；重启后主题丢失。

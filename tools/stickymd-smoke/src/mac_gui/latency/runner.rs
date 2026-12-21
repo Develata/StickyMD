@@ -23,7 +23,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::DIAGNOSTIC_ENV as ENV;
-const CONFIG: &str = "version = 1\nview_mode = \"source\"\n";
+const CONFIG: &str = "version = 1\ntheme = \"light\"\nview_mode = \"source\"\n";
 const DOWN_ARROW: u16 = 125;
 /// After the last key, before the flush: lets the last frames present.
 const SETTLE_MS: u64 = 1500;
