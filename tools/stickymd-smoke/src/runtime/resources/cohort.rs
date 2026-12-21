@@ -1,20 +1,31 @@
 //! Capture each complete sample before checking an irreversible any/max gate.
 //! plan_ref: docs/plan/11_testing_and_release.md#resource-module-qualification
 
-use super::{super::*, Output};
+use super::{super::*, Observer, Output};
+use crate::resource_plan::early_stop::{self, EARLY_RUNS};
 
 pub(super) struct Cohort {
     label: String,
     warmup_seconds: u64,
+    /// The private working set limit, for a case that has one.
+    limit: Option<u64>,
+    measures_cpu: bool,
     memory: Vec<process_metrics::MemorySample>,
     cpu: Vec<f64>,
 }
 
 impl Cohort {
-    pub(super) fn new(label: &str, warmup_seconds: u64) -> Self {
+    pub(super) fn new(
+        label: &str,
+        warmup_seconds: u64,
+        limit: Option<u64>,
+        measures_cpu: bool,
+    ) -> Self {
         Self {
             label: label.into(),
             warmup_seconds,
+            limit,
+            measures_cpu,
             memory: Vec::new(),
             cpu: Vec::new(),
         }
@@ -24,7 +35,6 @@ impl Cohort {
         &mut self,
         output: &mut Output,
         sample: process_metrics::MemorySample,
-        limit: Option<u64>,
     ) -> Result<(), String> {
         self.memory.push(sample);
         output.samples.push(EvidenceSample {
@@ -45,7 +55,7 @@ impl Cohort {
             })
             .collect(),
         });
-        if let Some(limit) = limit {
+        if let Some(limit) = self.limit {
             check_max(
                 output,
                 &format!("{}.private_working_set_max", self.label),
@@ -87,7 +97,24 @@ impl Cohort {
         )
     }
 
-    pub(super) fn finish(&self, output: &mut Output) -> Result<(), String> {
+    /// Whether every reading of run `run` (from 0) that has a hard limit was quiet; an unfinished
+    /// run is not.
+    fn quiet(&self, run: usize) -> bool {
+        let memory = self.memory.get(run).is_some_and(|sample| {
+            self.limit.is_none_or(|limit| {
+                early_stop::quiet(sample.private_working_set_bytes as f64, limit as f64)
+            })
+        });
+        let cpu = !self.measures_cpu
+            || self
+                .cpu
+                .get(run)
+                .is_some_and(|value| early_stop::quiet(*value, IDLE_CPU_PERCENT_LIMIT));
+        memory && cpu
+    }
+
+    /// `required` is the unit's [`runs_required`].
+    pub(super) fn finish(&self, output: &mut Output, required: usize) -> Result<(), String> {
         output
             .measurements
             .extend(crate::resource_plan::cohort_coverage(
@@ -97,23 +124,48 @@ impl Cohort {
                 self.warmup_seconds,
             ));
         // Partial failures carry raw observations/counts, not full-cohort statistics.
-        if self.memory.len() == RESOURCE_REPETITIONS {
+        if self.memory.len() == required {
             output
                 .measurements
                 .extend(memory_measurements(&self.label, &self.memory));
         }
-        if self.cpu.len() == RESOURCE_REPETITIONS {
+        if self.cpu.len() == required {
             output
                 .measurements
                 .extend(cpu_measurements(&self.label, &self.cpu));
         }
-        if self.memory.len() == RESOURCE_REPETITIONS
-            && (self.cpu.is_empty() || self.cpu.len() == RESOURCE_REPETITIONS)
-        {
+        if self.memory.len() == required && (!self.measures_cpu || self.cpu.len() == required) {
             print_resource_summary(&self.label, &self.memory, &self.cpu)?;
         }
         Ok(())
     }
+}
+
+/// The runs the cases of one stop unit must have, from the runs made so far (plan 11
+/// #resource-early-stop).
+pub(super) fn runs_required(unit: &[&Cohort]) -> usize {
+    let first: Vec<bool> = (0..EARLY_RUNS)
+        .map(|run| unit.iter().all(|cohort| cohort.quiet(run)))
+        .collect();
+    early_stop::runs_required(&first, RESOURCE_REPETITIONS)
+}
+
+/// Whether the unit's run `repetition` (from 0) is due. Going on past the second run adds the
+/// other three runs' fixed waits to the remaining budget.
+pub(super) fn due(
+    unit: &[&Cohort],
+    repetition: usize,
+    run_wait_seconds: u64,
+    observer: &mut dyn Observer,
+) -> bool {
+    if repetition < EARLY_RUNS {
+        return true;
+    }
+    let due = repetition < runs_required(unit);
+    if due && repetition == EARLY_RUNS {
+        observer.extended((RESOURCE_REPETITIONS - EARLY_RUNS) as u64 * run_wait_seconds);
+    }
+    due
 }
 
 pub(super) fn check_max(
@@ -155,18 +207,40 @@ mod tests {
         }
     }
 
+    #[derive(Default)]
+    struct Budget(u64);
+    impl Observer for Budget {
+        fn stage(&mut self, _: &str, _: usize, _: &str, _: u64) -> Result<(), String> {
+            Ok(())
+        }
+        fn waited(&mut self, _: u64) {}
+        fn extended(&mut self, seconds: u64) {
+            self.0 += seconds;
+        }
+        fn checkpoint(&mut self, _: crate::evidence::EvidenceResult) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
     fn collect_cpu(values: &[f64]) -> Output {
         let mut output = Output::default();
-        let mut cohort = Cohort::new("source", RESOURCE_WARMUP.as_secs());
+        let mut cohort = Cohort::new("source", RESOURCE_WARMUP.as_secs(), None, true);
+        let mut budget = Budget::default();
         let result = (|| {
-            for &value in values {
-                cohort.memory(&mut output, memory(1024), None)?;
+            for (repetition, &value) in values.iter().enumerate() {
+                if !due(&[&cohort], repetition, 90, &mut budget) {
+                    break;
+                }
+                cohort.memory(&mut output, memory(1024))?;
                 cohort.cpu(&mut output, value)?;
             }
             Ok::<_, String>(())
         })();
-        cohort.finish(&mut output).unwrap();
+        cohort
+            .finish(&mut output, runs_required(&[&cohort]))
+            .unwrap();
         output.failure = result.err();
+        assert_eq!(budget.0, if output.samples.len() > 2 { 270 } else { 0 });
         output
     }
 
@@ -184,7 +258,7 @@ mod tests {
         for (values, expected) in [
             ([0.11, 0.0, 0.0, 0.0, 0.0], 1),
             ([0.05, 0.11, 0.0, 0.0, 0.0], 2),
-            ([0.05, 0.05, 0.05, 0.05, 0.11], 5),
+            ([0.05, 0.08, 0.05, 0.05, 0.11], 5),
         ] {
             let output = collect_cpu(&values);
             assert!(output.failure.as_ref().unwrap().contains("0.11"));
@@ -216,6 +290,42 @@ mod tests {
     }
 
     #[test]
+    fn two_quiet_runs_end_the_case_with_a_maximum_and_no_median_or_p95() {
+        let output = collect_cpu(&[0.07, 0.01, 0.11, 0.0, 0.0]);
+        assert!(output.failure.is_none());
+        assert_eq!(output.samples.len(), 2);
+        assert_eq!(value(&output, "source.cpu_samples"), 2.0);
+        assert_eq!(value(&output, "source.idle_cpu_max"), 0.07);
+        assert!(
+            !output
+                .measurements
+                .iter()
+                .any(|m| { m.name.ends_with("_median") || m.name.ends_with("_p95") })
+        );
+    }
+
+    #[test]
+    fn a_unit_ends_early_only_when_all_its_cases_are_quiet() {
+        let mut output = Output::default();
+        let mut visible = Cohort::new("visible-source", 30, None, true);
+        let mut hidden = Cohort::new("hidden-to-tray", 30, Some(100), true);
+        for bytes in [70, 71] {
+            visible.memory(&mut output, memory(1024)).unwrap();
+            visible.cpu(&mut output, 0.0).unwrap();
+            hidden.memory(&mut output, memory(bytes)).unwrap();
+            hidden.cpu(&mut output, 0.0).unwrap();
+        }
+        assert_eq!(runs_required(&[&visible]), 2);
+        assert_eq!(runs_required(&[&visible, &hidden]), 5);
+        // A run whose CPU is still missing is not a quiet one.
+        let mut partial = Cohort::new("split", 30, None, true);
+        for _ in 0..2 {
+            partial.memory(&mut output, memory(1)).unwrap();
+        }
+        assert_eq!(runs_required(&[&partial]), 5);
+    }
+
+    #[test]
     fn memory_max_gates_keep_the_failing_observation_and_accept_equality() {
         for (label, limit) in [
             ("source", 40 * 1024 * 1024),
@@ -225,16 +335,12 @@ mod tests {
             ("split-zoom-50", 64 * 1024 * 1024),
         ] {
             let mut output = Output::default();
-            let mut cohort = Cohort::new(label, 30);
+            let mut cohort = Cohort::new(label, 30, Some(limit), false);
+            cohort.memory(&mut output, memory(limit)).unwrap();
+            assert!(cohort.memory(&mut output, memory(limit + 1)).is_err());
             cohort
-                .memory(&mut output, memory(limit), Some(limit))
+                .finish(&mut output, runs_required(&[&cohort]))
                 .unwrap();
-            assert!(
-                cohort
-                    .memory(&mut output, memory(limit + 1), Some(limit))
-                    .is_err()
-            );
-            cohort.finish(&mut output).unwrap();
             assert_eq!(output.samples.len(), 2);
             assert_eq!(output.samples[1].measurements[0].value, (limit + 1) as f64);
             assert_eq!(value(&output, &format!("{label}.memory_samples")), 2.0);

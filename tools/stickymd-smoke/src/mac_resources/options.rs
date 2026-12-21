@@ -7,7 +7,8 @@ pub(super) const HELP: &str =
     "usage: stickymd-smoke mac-resources --app <StickyMD.app> [--out <dir>] [--repetitions N] [--wrong-view]
   --app          Release bundle to copy into a fresh program directory per run
   --out          Evidence directory (default: dist/evidence/mac-resources)
-  --repetitions  Runs per scenario, at least 5 (default: 5)
+  --repetitions  Exactly this many runs per scenario, at least 5. Default: 2 when both are
+                 valid and within 70% of every hard limit, otherwise 5
   --wrong-view   Calibration bad sample: writes Source's configuration for the Preview and
                  Split scenarios and checks views only (no measurement); every such run must
                  be WRONG_VIEW, Source's and Hidden's VIEW_CHECKED, or it exits non-zero. Its
@@ -22,14 +23,14 @@ needs the permission; checked before any run), waits until the window is off
 screen, warms up 30 s from then and measures the same way; the window must
 still be off screen at both samples.
 P16-R01: every run valid and within 72/96/128/48 MiB. P16-R02: each scenario's
-median idle CPU over its valid runs at most 0.1% (plan 10's hard failure line;
-USER 2026-11-24). Wake-ups are observations, with no gate.
+median idle CPU over its valid runs (the mean of two) at most 0.1% (plan 10's hard
+failure line; USER 2026-11-24). Wake-ups are observations, with no gate.
 Every run sets STICKYMD_DIAGNOSTIC_VIEW (the product's opt-in view diagnostic)
 and reads its report after readiness, before hiding or warming up; a run that
 reports no view, or another view than its scenario's, is invalid.
 Exit 0 means both rows PASS; it is not release readiness.
 Off macOS, measurement exits non-zero with NOT_TESTED.
-Writes mac-resources.json (schema 7) atomically, with the bundle's manifest and
+Writes mac-resources.json (schema 8) atomically, with the bundle's manifest and
 executable SHA-256, its input fingerprint, this driver's SHA-256, sw_vers and
 kern.hv_vmm_present; `finished` is true only after the last run. A finished
 run in the VM can be recorded with `mac-ledger record --evidence <file>
@@ -40,6 +41,9 @@ pub(crate) struct Options {
     pub(super) app: PathBuf,
     pub(super) out: PathBuf,
     pub(super) repetitions: usize,
+    /// Two quiet runs end a scenario (plan 11 #resource-early-stop): the default, off with an
+    /// explicit `--repetitions` and for the calibration.
+    pub(super) early_stop: bool,
     /// The calibration bad sample (`--wrong-view`).
     pub(super) wrong_view: bool,
     pub(super) help: bool,
@@ -50,6 +54,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Options, String> {
         app: PathBuf::new(),
         out: PathBuf::from("dist/evidence/mac-resources"),
         repetitions: crate::resource_plan::REPETITIONS,
+        early_stop: true,
         wrong_view: false,
         help: args == ["--help"] || args == ["-h"],
     };
@@ -99,5 +104,6 @@ pub(crate) fn parse(args: &[String]) -> Result<Options, String> {
     if options.app.as_os_str().is_empty() {
         return Err(format!("--app is required\n{HELP}"));
     }
+    options.early_stop = !seen.contains("--repetitions") && !options.wrong_view;
     Ok(options)
 }

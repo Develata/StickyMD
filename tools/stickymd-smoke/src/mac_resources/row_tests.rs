@@ -297,9 +297,8 @@ fn the_reader_refuses_runs_that_are_not_the_repetitions_in_order() {
     refused(&repeated.json(), "repetitions 1..=5 in order");
     let mut extra = evidence();
     extra.scenarios[0].push(measured("source", 6, 1024, super::tests::IDLE_TICKS));
-    // A finished campaign ran each scenario exactly its repetitions (review S3); a checkpoint
-    // cannot list more runs than repetitions either.
-    refused(&extra.json(), "ran other than 5 times");
+    // Neither a finished campaign (review S3) nor a checkpoint lists more runs than repetitions.
+    refused(&extra.json(), "6 runs for 5 repetitions");
     extra.finished = false;
     refused(&extra.json(), "6 runs for 5 repetitions");
 }
@@ -373,7 +372,9 @@ fn the_reader_refuses_runs_the_driver_cannot_produce() {
         ("hiding", |e| e.scenarios[3][0].hidden_seconds = None),
         ("hiding", |e| super::tests::hide(&mut e.scenarios[0][2])),
         ("warm-up", |e| e.scenarios[3][1].hidden_seconds = Some(5.0)),
-        ("ran other than 5 times", |e| e.scenarios.truncate(3)),
+        ("has 0 runs where its first two make 5 due", |e| {
+            e.scenarios.truncate(3)
+        }),
         ("another note", |e| e.fixture_hash = "b".repeat(64)),
     ];
     for (words, change) in samples {

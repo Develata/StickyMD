@@ -61,18 +61,23 @@ pub(super) fn execute(options: &Options) -> Result<(), String> {
         finished: false,
         fixture_hash: crate::integrity::sha256_bytes(fixture.as_bytes())?,
         repetitions: options.repetitions,
+        early_stop: options.early_stop,
         timebase: native::timebase()?,
         scenarios: Vec::new(),
     };
     let output = out.join("mac-resources.json");
     // Review B7: an earlier campaign's evidence is never replaced; the first write is exclusive.
     crate::atomic_evidence::write_new(&output, evidence.json().as_bytes())?;
-    for scenario in model::SCENARIOS {
+    for (index, scenario) in model::SCENARIOS.into_iter().enumerate() {
         let name = scenario.name;
         evidence.scenarios.push(Vec::new());
         for repetition in 1..=options.repetitions {
+            if repetition > evidence.runs_due(index) {
+                println!("{name}: both runs at most 70% of every hard limit; no more are due");
+                break;
+            }
             println!(
-                "{name} run {repetition}/{}: starting isolated measurement",
+                "{name} run {repetition} of at most {}: starting isolated measurement",
                 options.repetitions
             );
             let run = one_run(&app, &fixture, scenario, repetition, &evidence, &screen);

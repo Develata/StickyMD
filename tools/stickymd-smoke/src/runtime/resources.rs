@@ -206,10 +206,9 @@ fn matrix(
         let (mut observed, origin) = measured?;
         if let Some(origin) = origin {
             alias_cohort(&mut observed, origin, case.label);
-            output.shared.push(format!(
-                "{} <- {origin} (same five-sample cohort)",
-                case.label
-            ));
+            output
+                .shared
+                .push(format!("{} <- {origin} (same observations)", case.label));
         }
         let historical = observed.samples.iter().any(|sample| {
             sample
@@ -226,13 +225,14 @@ fn matrix(
                 origin.unwrap_or("none")
             }
         );
+        let runs = observed.samples.len();
         output.measurements.extend(observed.measurements);
         output.samples.extend(observed.samples);
         output.gates.extend(observed.gates);
         output.shared.extend(observed.shared);
         observer.stage(
             case.label,
-            RESOURCE_REPETITIONS,
+            runs,
             if historical {
                 "diagnostic-reused"
             } else if origin.is_some() {
@@ -280,9 +280,17 @@ fn measure_case(
 ) -> Result<(), String> {
     let mode = case.label;
     let logical_processors = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let mut cohort = cohort::Cohort::new(mode, WARMUP_SECONDS);
+    let mut cohort = cohort::Cohort::new(
+        mode,
+        WARMUP_SECONDS,
+        case.private_working_set_limit(),
+        case.measure_cpu,
+    );
     let outcome = (|| {
         for repetition in 0..RESOURCE_REPETITIONS {
+            if !cohort::due(&[&cohort], repetition, case.run_wait_seconds(), observer) {
+                break;
+            }
             observer.stage(mode, repetition + 1, "starting", 0)?;
             let directory = root.join(format!("{mode}-{repetition}"));
             let executable = copy_executable(source, &directory)?;
@@ -324,7 +332,7 @@ fn measure_case(
                 sample.peak_working_set_bytes,
                 sample.peak_private_bytes,
             );
-            cohort.memory(output, sample, case.private_working_set_limit())?;
+            cohort.memory(output, sample)?;
             if case.measure_cpu {
                 observer.stage(mode, repetition + 1, "cpu", CPU_INTERVAL.as_secs())?;
                 let cpu = measure_idle_cpu(&mut child, mode, logical_processors, window)?;
@@ -335,7 +343,7 @@ fn measure_case(
         }
         Ok(())
     })();
-    let summary = cohort.finish(output);
+    let summary = cohort.finish(output, cohort::runs_required(&[&cohort]));
     outcome.and(summary)
 }
 
@@ -441,10 +449,7 @@ mod tests {
             }
             let document = crate::resource_plan::tests::document(group, &result);
             crate::resource_plan::validate_receipt(&document, group).unwrap();
-            assert_eq!(
-                result.samples.len(),
-                group.cohorts().len() * RESOURCE_REPETITIONS
-            );
+            assert_eq!(result.samples.len(), valid.samples.len());
             if group == ResourceModule::Math {
                 assert_eq!(
                     result
@@ -452,7 +457,7 @@ mod tests {
                         .iter()
                         .filter(|s| s.shared_from.is_some())
                         .count(),
-                    15
+                    3 * crate::resource_plan::early_stop::EARLY_RUNS
                 );
                 assert!(document.contains("\"shared_from\":\"source\""));
             }

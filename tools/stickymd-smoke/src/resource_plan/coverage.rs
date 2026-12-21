@@ -1,7 +1,7 @@
 //! Structural coverage checks shared by recording and readiness.
 //! plan_ref: docs/plan/11_testing_and_release.md#resource-module-qualification
 
-use super::{CPU_SECONDS, REPETITIONS};
+use super::CPU_SECONDS;
 use crate::{
     cli::ResourceModule,
     evidence::EvidenceMeasurement,
@@ -38,20 +38,32 @@ pub(crate) fn cohort_coverage(
     .collect()
 }
 
-/// Expected protocol markers; the executor records counts from the actual sample vectors.
-pub(crate) fn coverage_measurements(group: ResourceModule) -> Vec<EvidenceMeasurement> {
+/// The markers of a group whose cases ran the counts given: the executor records them from the
+/// actual sample vectors, and the validation counts the samples.
+pub(super) fn coverage_measurements(
+    group: ResourceModule,
+    runs: impl Fn(&str) -> usize,
+) -> Vec<EvidenceMeasurement> {
     group
         .cohorts()
         .iter()
         .flat_map(|(name, cpu, warmup)| {
-            cohort_coverage(
-                name,
-                REPETITIONS,
-                if *cpu { REPETITIONS } else { 0 },
-                *warmup,
-            )
+            let runs = runs(name);
+            cohort_coverage(name, runs, if *cpu { runs } else { 0 }, *warmup)
         })
         .collect()
+}
+
+/// The runs per case were always five in protocol 1; protocol 2 ends quiet cases after two.
+pub(crate) const RESOURCE_PROTOCOL: u64 = 2;
+
+/// How many observations each case has; `observations` checks that the count is the due one.
+fn sample_counts(result: &Value) -> Result<BTreeMap<&str, usize>, String> {
+    let mut counts = BTreeMap::new();
+    for sample in result.field("samples")?.array()? {
+        *counts.entry(sample.field("cohort")?.string()?).or_insert(0) += 1;
+    }
+    Ok(counts)
 }
 
 pub(crate) fn validate_receipt(document: &str, group: ResourceModule) -> Result<(), String> {
@@ -61,7 +73,7 @@ pub(crate) fn validate_receipt(document: &str, group: ResourceModule) -> Result<
 /// The same checks over an already strictly parsed receipt.
 pub(crate) fn validate_receipt_value(root: &Value, group: ResourceModule) -> Result<(), String> {
     if root.field("schema_version")?.unsigned()? != 3
-        || root.field("resource_protocol")?.unsigned()? != 1
+        || root.field("resource_protocol")?.unsigned()? != RESOURCE_PROTOCOL
         || root.field("resource_group")?.string()? != group.name()
         || root.field("suite")?.string()? != "phase-14"
         || root.field("worktree_dirty")? != &Value::Bool(false)
@@ -94,7 +106,9 @@ pub(crate) fn validate_group_result(result: &Value, group: ResourceModule) -> Re
     }
     crate::evidence::require_no_owners(result)?;
     let values = super::observations::measurements(result.field("measurements")?)?;
-    for expected in coverage_measurements(group) {
+    let counts = sample_counts(result)?;
+    let runs = |name: &str| counts.get(name).copied().unwrap_or(0);
+    for expected in coverage_measurements(group, runs) {
         if values.get(expected.name.as_str()) != Some(&(expected.value, expected.unit.as_str())) {
             return Err(format!(
                 "{} missing or invalid required cohort measurement {}",
@@ -103,24 +117,9 @@ pub(crate) fn validate_group_result(result: &Value, group: ResourceModule) -> Re
             ));
         }
     }
-    for (name, cpu, _) in group.cohorts() {
-        for statistic in [
-            "private_working_set_median",
-            "private_working_set_max",
-            "private_bytes_median",
-            "private_bytes_max",
-        ] {
-            require(&values, &format!("{name}.{statistic}"), "bytes")?;
-        }
-        if cpu {
-            for statistic in ["idle_cpu_median", "idle_cpu_p95", "idle_cpu_max"] {
-                require(&values, &format!("{name}.{statistic}"), "percent")?;
-            }
-        }
-    }
     if group == ResourceModule::Window {
-        super::window_comparison::validate_facts(&values)?;
-        for run in 1..=REPETITIONS {
+        super::window_comparison::validate_facts(&values, &runs)?;
+        for run in 1..=runs("hidden-to-tray") {
             let name = format!("hidden-to-tray.run_{run}.fixture_bytes");
             if values.get(name.as_str()) != Some(&(20_480.0, "bytes")) {
                 return Err(format!("missing or invalid restored window fixture {name}"));

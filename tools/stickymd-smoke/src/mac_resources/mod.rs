@@ -2,6 +2,8 @@
 //! in the VM are recorded in the mac-gui ledger for P16-R01 and P16-R02 (`rows`).
 //! plan_ref: docs/plan/11_testing_and_release.md#phase-16-macos-host
 
+#[cfg(test)]
+mod early_stop_tests;
 #[cfg(any(target_os = "macos", test))]
 mod model;
 #[cfg(target_os = "macos")]

@@ -1,45 +1,23 @@
-//! Matched compact-window and native-style resource observations.
+//! The compact window's resource observations, against the base cases' memory limits.
+//! The default-size and normal-style arms are no longer measured per release (USER 2026-12-21):
+//! the first repeats the base cases, the second is not a product style.
 //! plan_ref: docs/plan/10_performance_reliability.md#initial-engineering-targets
 
 use super::{ResourceCase, case};
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct WindowCase {
-    pub(crate) fixture: ResourceCase,
-    pub(crate) width_dip: u32,
-    pub(crate) height_dip: u32,
-    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
-    pub(crate) normal_style: bool,
-}
+/// The smallest client size the window allows.
+pub(crate) const WIDTH_DIP: u32 = 220;
+pub(crate) const HEIGHT_DIP: u32 = 120;
 
-const fn window(
-    label: &'static str,
-    view: &'static str,
-    compact: bool,
-    normal: bool,
-) -> WindowCase {
-    WindowCase {
-        fixture: case(label, view, 20, 0, true),
-        width_dip: if compact { 220 } else { 520 },
-        height_dip: if compact { 120 } else { 680 },
-        normal_style: normal,
-    }
-}
-
-pub(crate) const CASES: &[WindowCase] = &[
-    window("source-default-tool", "source", false, false),
-    window("source-compact-tool", "source", true, false),
-    window("source-default-normal", "source", false, true),
-    window("preview-default-tool", "preview", false, false),
-    window("preview-compact-tool", "preview", true, false),
-    window("preview-default-normal", "preview", false, true),
-    window("split-default-tool", "split", false, false),
-    window("split-compact-tool", "split", true, false),
-    window("split-default-normal", "split", false, true),
+/// The base cases' note, view, zoom and CPU protocol in the smallest window.
+pub(crate) const CASES: &[ResourceCase] = &[
+    case("source-compact-tool", "source", 20, 0, true),
+    case("preview-compact-tool", "preview", 20, 0, true),
+    case("split-compact-tool", "split", 20, 0, true),
 ];
 
 pub(crate) fn validate_geometry(
-    case: WindowCase,
+    case: ResourceCase,
     width: f64,
     height: f64,
     dpi: f64,
@@ -48,13 +26,10 @@ pub(crate) fn validate_geometry(
         || !(96.0..=960.0).contains(&dpi)
         || !width.is_finite()
         || !height.is_finite()
-        || (width - f64::from(case.width_dip)).abs() > 96.0 / dpi
-        || (height - f64::from(case.height_dip)).abs() > 96.0 / dpi
+        || (width - f64::from(WIDTH_DIP)).abs() > 96.0 / dpi
+        || (height - f64::from(HEIGHT_DIP)).abs() > 96.0 / dpi
     {
-        return Err(format!(
-            "{} has unexpected client size or DPI",
-            case.fixture.label
-        ));
+        return Err(format!("{} has unexpected client size or DPI", case.label));
     }
     Ok(())
 }
@@ -66,13 +41,16 @@ pub(crate) fn validate_matching_dpi(expected: f64, observed: f64) -> Result<(), 
     Ok(())
 }
 
-pub(super) fn validate_facts(values: &super::observations::Measurements<'_>) -> Result<(), String> {
+pub(super) fn validate_facts(
+    values: &super::observations::Measurements<'_>,
+    runs: &impl Fn(&str) -> usize,
+) -> Result<(), String> {
     let mut cohort_dpi = None;
     for &case in CASES {
-        for run in 1..=super::REPETITIONS {
+        for run in 1..=runs(case.label) {
             for stage in ["before", "after"] {
                 let read = |field: &str, unit: &str| {
-                    let name = format!("{}.run_{run}.{stage}.{field}", case.fixture.label);
+                    let name = format!("{}.run_{run}.{stage}.{field}", case.label);
                     values
                         .get(name.as_str())
                         .filter(|(value, actual)| value.is_finite() && *actual == unit)
@@ -101,19 +79,16 @@ pub(super) fn validate_facts(values: &super::observations::Measurements<'_>) -> 
 mod tests {
     use super::*;
     #[test]
-    fn comparisons_match_document_view_zoom_and_cpu_protocol() {
-        for cases in CASES.chunks_exact(3) {
-            assert!(cases[0].fixture.equivalent(cases[1].fixture));
-            assert!(cases[0].fixture.equivalent(cases[2].fixture));
-            assert!(cases.iter().all(|c| c.fixture.measure_cpu));
-            assert_eq!((cases[1].width_dip, cases[1].height_dip), (220, 120));
-            assert!(!cases[0].normal_style && !cases[1].normal_style && cases[2].normal_style);
+    fn the_compact_cases_are_the_base_cases_in_the_smallest_window() {
+        let base = crate::cli::ResourceModule::SourcePreview.cases();
+        assert_eq!(CASES.len(), base.len());
+        for (compact, base) in CASES.iter().zip(base) {
+            assert!(compact.equivalent(*base));
         }
-        assert_eq!(CASES.len(), 9);
     }
     #[test]
     fn observed_geometry_must_match_at_actual_dpi() {
-        let compact = CASES[1];
+        let compact = CASES[0];
         assert!(validate_geometry(compact, 220.0, 120.0, 144.0).is_ok());
         for (width, height, dpi) in [
             (520.0, 680.0, 144.0),
@@ -146,7 +121,7 @@ mod tests {
             let metric = result
                 .measurements
                 .iter_mut()
-                .find(|m| m.name == format!("source-compact-tool.run_5.{suffix}"))
+                .find(|m| m.name == format!("source-compact-tool.run_2.{suffix}"))
                 .unwrap();
             metric.value = -1.0;
             assert!(

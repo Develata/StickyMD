@@ -29,6 +29,8 @@ pub(crate) trait Observer {
     }
     fn stage(&mut self, cohort: &str, run: usize, stage: &str, seconds: u64) -> Result<(), String>;
     fn waited(&mut self, seconds: u64);
+    /// A case goes on past its second run: its other runs join the remaining budget.
+    fn extended(&mut self, _seconds: u64) {}
     fn checkpoint(&mut self, result: EvidenceResult) -> Result<(), String>;
 }
 
@@ -41,7 +43,7 @@ pub(crate) struct Console {
 impl Observer for Console {
     fn stage(&mut self, cohort: &str, run: usize, stage: &str, seconds: u64) -> Result<(), String> {
         eprintln!(
-            "RESOURCE_PROGRESS cohort={cohort} run={run}/{} stage={stage} phase_fixed_seconds={seconds} remaining_fixed_wait_seconds={}",
+            "RESOURCE_PROGRESS cohort={cohort} run={run} max_runs={} stage={stage} phase_fixed_seconds={seconds} remaining_fixed_wait_seconds={}",
             super::REPETITIONS,
             self.remaining
         );
@@ -49,6 +51,9 @@ impl Observer for Console {
     }
     fn waited(&mut self, seconds: u64) {
         self.remaining = self.remaining.saturating_sub(seconds);
+    }
+    fn extended(&mut self, seconds: u64) {
+        self.remaining += seconds;
     }
     fn checkpoint(&mut self, _result: EvidenceResult) -> Result<(), String> {
         Ok(())

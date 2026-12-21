@@ -209,9 +209,9 @@ pub(super) fn summarize(values: impl Iterator<Item = f64>) -> Option<Summary> {
     })
 }
 
-pub(super) fn passed(runs: &[Run], expected: usize, limit: u64) -> bool {
-    expected >= crate::resource_plan::REPETITIONS
-        && runs.len() == expected
+/// Whether the scenario ran the `due` times, every run valid and within `limit`.
+pub(super) fn passed(runs: &[Run], due: usize, limit: u64) -> bool {
+    runs.len() == due
         && runs.iter().all(|run| {
             run.status == "VALID"
                 && run.cleanup_error.is_none()

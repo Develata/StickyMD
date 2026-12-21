@@ -73,7 +73,7 @@ impl<'a> Reporter<'a> {
 impl Observer for Reporter<'_> {
     fn stage(&mut self, cohort: &str, run: usize, stage: &str, seconds: u64) -> Result<(), String> {
         eprintln!(
-            "RESOURCE_PROGRESS group={} cohort={cohort} run={run}/{} stage={stage} phase_fixed_seconds={seconds} remaining_fixed_wait_seconds={}",
+            "RESOURCE_PROGRESS group={} cohort={cohort} run={run} max_runs={} stage={stage} phase_fixed_seconds={seconds} remaining_fixed_wait_seconds={}",
             self.group.name(),
             crate::resource_plan::REPETITIONS,
             self.remaining
@@ -100,6 +100,10 @@ impl Observer for Reporter<'_> {
 
     fn waited(&mut self, seconds: u64) {
         self.remaining = self.remaining.saturating_sub(seconds);
+    }
+
+    fn extended(&mut self, seconds: u64) {
+        self.remaining += seconds;
     }
 
     fn checkpoint(&mut self, mut result: EvidenceResult) -> Result<(), String> {

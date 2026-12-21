@@ -42,11 +42,12 @@ impl Session {
             .collect();
         let filter = std::env::var("STICKYMD_SMOKE_RESOURCE_CASE").ok();
         let minimum = crate::resource_plan::minimum_wait_seconds(&groups, true, filter.as_deref());
+        let maximum = crate::resource_plan::maximum_wait_seconds(&groups, true, filter.as_deref());
         let repeated =
             crate::resource_plan::minimum_wait_seconds(&groups, false, filter.as_deref());
         if !groups.is_empty() {
             eprintln!(
-                "RESOURCE_PLAN groups={} minimum_fixed_wait_seconds={minimum} shared_cohort_savings_seconds={} (excludes startup, fixture preparation, transitions and stress)",
+                "RESOURCE_PLAN groups={} minimum_fixed_wait_seconds={minimum} maximum_fixed_wait_seconds={maximum} minimum_shared_cohort_savings_seconds={} (excludes startup, fixture preparation, transitions and stress)",
                 groups
                     .iter()
                     .map(|group| group.name())

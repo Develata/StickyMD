@@ -3,6 +3,9 @@
 
 mod coverage;
 pub(crate) mod diagnostic;
+pub(crate) mod early_stop;
+#[cfg(test)]
+mod early_stop_tests;
 mod observations;
 pub(crate) mod progress;
 #[cfg(test)]
@@ -15,10 +18,11 @@ use crate::cli::ResourceModule;
 pub(crate) use coverage::cohort_coverage;
 #[cfg(test)]
 use coverage::coverage_measurements;
-pub(crate) use coverage::{validate_receipt, validate_receipt_value};
+pub(crate) use coverage::{RESOURCE_PROTOCOL, validate_receipt, validate_receipt_value};
 #[cfg(test)]
 use observations::required_gates;
 
+/// The runs of a case that does not end early (`early_stop`).
 pub(crate) const REPETITIONS: usize = 5;
 pub(crate) const WARMUP_SECONDS: u64 = 30;
 pub(crate) const CPU_SECONDS: u64 = 60;
@@ -90,15 +94,19 @@ impl ResourceCase {
             ..self
         } == other
     }
+    /// The fixed waits of a case that ends after two runs.
     pub(crate) fn minimum_wait_seconds(self) -> u64 {
-        REPETITIONS as u64
-            * (WARMUP_SECONDS
-                + if self.measure_cpu { CPU_SECONDS } else { 0 }
-                + if self.transition == Transition::PreviewToSource {
-                    5
-                } else {
-                    0
-                })
+        early_stop::EARLY_RUNS as u64 * self.run_wait_seconds()
+    }
+    /// The fixed waits of one run.
+    pub(crate) fn run_wait_seconds(self) -> u64 {
+        WARMUP_SECONDS
+            + if self.measure_cpu { CPU_SECONDS } else { 0 }
+            + if self.transition == Transition::PreviewToSource {
+                5
+            } else {
+                0
+            }
     }
 
     /// The plan's three 20 KiB baseline gates also apply to their exact aliases.
@@ -201,13 +209,13 @@ impl ResourceModule {
     }
     pub(crate) fn cohorts(self) -> Vec<(&'static str, bool, u64)> {
         match self {
-            Self::Window => ["visible-source", "docked-collapsed", "hidden-to-tray"]
+            Self::Window => early_stop::WINDOW_STATES
                 .into_iter()
                 .map(|name| (name, true, WARMUP_SECONDS))
                 .chain(
                     window_comparison::CASES
                         .iter()
-                        .map(|case| (case.fixture.label, true, WARMUP_SECONDS)),
+                        .map(|case| (case.label, true, WARMUP_SECONDS)),
                 )
                 .collect(),
             Self::Zoom => zoom::CASES
@@ -262,11 +270,26 @@ impl<T: Clone> ScenarioCache<T> {
     }
 }
 
+/// The fixed waits when every case ends after two runs. A case that goes on to five adds its
+/// other three runs when it does.
 pub(crate) fn minimum_wait_seconds(
     groups: &[ResourceModule],
     deduplicate: bool,
     filter: Option<&str>,
 ) -> u64 {
+    early_stop::EARLY_RUNS as u64 * run_wait_seconds(groups, deduplicate, filter)
+}
+
+/// The fixed waits when every case runs five times.
+pub(crate) fn maximum_wait_seconds(
+    groups: &[ResourceModule],
+    deduplicate: bool,
+    filter: Option<&str>,
+) -> u64 {
+    REPETITIONS as u64 * run_wait_seconds(groups, deduplicate, filter)
+}
+
+fn run_wait_seconds(groups: &[ResourceModule], deduplicate: bool, filter: Option<&str>) -> u64 {
     let mut seen: Vec<ResourceCase> = Vec::new();
     let mut seconds = 0;
     for group in groups {
@@ -274,9 +297,7 @@ pub(crate) fn minimum_wait_seconds(
             seconds += group
                 .cohorts()
                 .iter()
-                .map(|(_, cpu, warmup)| {
-                    REPETITIONS as u64 * (warmup + if *cpu { CPU_SECONDS } else { 0 })
-                })
+                .map(|(_, cpu, warmup)| warmup + if *cpu { CPU_SECONDS } else { 0 })
                 .sum::<u64>();
         }
         for &case in group.cases() {
@@ -284,7 +305,7 @@ pub(crate) fn minimum_wait_seconds(
                 continue;
             }
             if !deduplicate || !seen.iter().any(|other| other.equivalent(case)) {
-                seconds += case.minimum_wait_seconds();
+                seconds += case.run_wait_seconds();
                 seen.push(case);
             }
         }

@@ -34,10 +34,10 @@ pub(crate) const CASES: &[ZoomCase] = &[
 mod tests {
     use super::*;
     use crate::cli::ResourceModule;
-    use crate::resource_plan::{REPETITIONS, minimum_wait_seconds};
+    use crate::resource_plan::{maximum_wait_seconds, minimum_wait_seconds};
 
     #[test]
-    fn all_views_have_independent_five_sample_cohorts_at_each_zoom() {
+    fn all_views_have_independent_cohorts_at_each_zoom() {
         for view in ["source", "preview", "split"] {
             let percentages: Vec<_> = CASES
                 .iter()
@@ -46,13 +46,16 @@ mod tests {
                 .collect();
             assert_eq!(percentages, [50, 100, 300]);
         }
-        assert_eq!(REPETITIONS, 5);
         let cohorts = ResourceModule::Zoom.cohorts();
         let names: std::collections::BTreeSet<_> = cohorts.iter().map(|c| c.0).collect();
         assert_eq!(names.len(), 9);
         assert!(cohorts.iter().all(|(_, cpu, warmup)| *cpu && *warmup == 30));
         assert_eq!(
             minimum_wait_seconds(&[ResourceModule::Zoom], true, None),
+            1620
+        );
+        assert_eq!(
+            maximum_wait_seconds(&[ResourceModule::Zoom], true, None),
             4050
         );
     }

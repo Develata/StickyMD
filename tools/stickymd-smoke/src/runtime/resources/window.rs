@@ -1,7 +1,10 @@
 //! Complete window resource cohort and indivisible stress procedure.
 //! plan_ref: docs/plan/11_testing_and_release.md#resource-module-qualification
 use super::super::*;
-use super::{Output, cohort::Cohort};
+use super::{
+    Output,
+    cohort::{Cohort, due, runs_required},
+};
 use crate::resource_plan::progress::Observer;
 
 pub(super) fn run_window_resource_measurement(
@@ -19,17 +22,26 @@ pub(super) fn run_window_resource_measurement(
     }
     let logical_processors = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     runtime_report!(
-        "Phase 8 window resource contract: warmup={}s repetitions={} cpu_interval={}s logical_processors={logical_processors}",
+        "Phase 8 window resource contract: warmup={}s max_repetitions={} cpu_interval={}s logical_processors={logical_processors}",
         RESOURCE_WARMUP.as_secs(),
         RESOURCE_REPETITIONS,
         CPU_INTERVAL.as_secs(),
     );
-    let mut visible_cohort = Cohort::new("visible-source", RESOURCE_WARMUP.as_secs());
-    let mut collapsed_cohort = Cohort::new("docked-collapsed", RESOURCE_WARMUP.as_secs());
-    let mut hidden_cohort = Cohort::new("hidden-to-tray", RESOURCE_WARMUP.as_secs());
+    let [visible, collapsed, hidden] = crate::resource_plan::early_stop::WINDOW_STATES;
+    let warmup = RESOURCE_WARMUP.as_secs();
+    let mut visible_cohort = Cohort::new(visible, warmup, None, true);
+    let mut collapsed_cohort = Cohort::new(collapsed, warmup, None, true);
+    let mut hidden_cohort =
+        Cohort::new(hidden, warmup, Some(HIDDEN_PRIVATE_WORKING_SET_LIMIT), true);
     let mut startup_samples = Vec::with_capacity(RESOURCE_REPETITIONS);
     let outcome: Result<(), String> = (|| {
         for repetition in 0..RESOURCE_REPETITIONS {
+            // The three states share a process, so they end together or not at all.
+            let unit = [&visible_cohort, &collapsed_cohort, &hidden_cohort];
+            let run_wait = unit.len() as u64 * (warmup + CPU_INTERVAL.as_secs());
+            if !due(&unit, repetition, run_wait, observer) {
+                break;
+            }
             observer.stage("visible-source", repetition + 1, "starting", 0)?;
             let directory = root.join(format!("window-resource-{repetition}"));
             let executable = copy_executable(&source, &directory)?;
@@ -73,7 +85,7 @@ pub(super) fn run_window_resource_measurement(
                     visible.peak_working_set_bytes,
                     visible.peak_private_bytes,
                 );
-                visible_cohort.memory(output, visible, None)?;
+                visible_cohort.memory(output, visible)?;
                 observer.stage(
                     "visible-source",
                     repetition + 1,
@@ -110,7 +122,7 @@ pub(super) fn run_window_resource_measurement(
                     collapsed.peak_working_set_bytes,
                     collapsed.peak_private_bytes,
                 );
-                collapsed_cohort.memory(output, collapsed, None)?;
+                collapsed_cohort.memory(output, collapsed)?;
                 observer.stage(
                     "docked-collapsed",
                     repetition + 1,
@@ -125,7 +137,7 @@ pub(super) fn run_window_resource_measurement(
                     observer.stage("window-stress", repetition + 1, "stress", 0)?;
                     run_window_leak_cycles(&directory, &executable, &mut child, window)?;
                     // Persistence/image stress replaces the document. Restore the same
-                    // baseline before hidden warmup so all five samples measure it.
+                    // baseline before hidden warmup so every sample measures it.
                     crate::atomic_evidence::write(&note, &baseline_note)?;
                     wait_for_source_projection(window, &baseline_note)?;
                     wait_for_window_title(
@@ -159,7 +171,7 @@ pub(super) fn run_window_resource_measurement(
                     hidden.peak_working_set_bytes,
                     hidden.peak_private_bytes,
                 );
-                hidden_cohort.memory(output, hidden, Some(HIDDEN_PRIVATE_WORKING_SET_LIMIT))?;
+                hidden_cohort.memory(output, hidden)?;
                 observer.stage(
                     "hidden-to-tray",
                     repetition + 1,
@@ -203,10 +215,11 @@ pub(super) fn run_window_resource_measurement(
         ));
         Ok(())
     })();
+    let required = runs_required(&[&visible_cohort, &collapsed_cohort, &hidden_cohort]);
     let summaries = [
-        visible_cohort.finish(output),
-        collapsed_cohort.finish(output),
-        hidden_cohort.finish(output),
+        visible_cohort.finish(output, required),
+        collapsed_cohort.finish(output, required),
+        hidden_cohort.finish(output, required),
     ];
     outcome?;
     for summary in summaries {

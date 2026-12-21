@@ -85,7 +85,7 @@ fn complete_diagnostic_case_roundtrips_with_historical_origin_and_separate_durat
                 .unwrap()
                 .contains("DIAGNOSTIC_REUSED")
         );
-        assert_eq!(reused.samples.len(), 5);
+        assert_eq!(reused.samples.len(), 2);
         for (new, old) in reused.samples.iter().zip(&result.samples) {
             assert_eq!(new.measurements, old.measurements);
             assert!(
@@ -185,7 +185,7 @@ fn diagnostic_cache_rejects_corruption_expiry_future_and_any_changed_identity_co
     }
     let outer = json::parse(&document).unwrap();
     let invalid = outer.field("body").unwrap().string().unwrap().replace(
-        "memory_samples\\\",\\\"unit\\\":\\\"count\\\",\\\"value\\\":5.000000",
+        "memory_samples\\\",\\\"unit\\\":\\\"count\\\",\\\"value\\\":2.000000",
         "memory_samples\\\",\\\"unit\\\":\\\"count\\\",\\\"value\\\":4.000000",
     );
     assert_ne!(invalid, outer.field("body").unwrap().string().unwrap());
@@ -446,7 +446,7 @@ fn diagnostic_cache_aliases_are_protected_and_cannot_escape_target() {
     assert!(protected.is_err());
     let outside = root.0.join("dist");
     fs::create_dir(&outside).unwrap();
-    let version = cache.join("v2");
+    let version = cache.join("v3");
     junction(&version, &outside);
     let store = Store {
         identity: identity(),
