@@ -138,8 +138,11 @@ USER 接受启动 p95 超过 550 ms、G4 首次失败后单独复测通过，以
 - [ ] Windows：在独占桌面逐个跑过 G3、G4、G5 的本地预检。`-G3`、`-G4`、`-G5` 入口只接受已晋升的候选，彩排不用它们；改为在干净的检出里
       把 `STICKYMD_PREFLIGHT_EXE` 设为本机构建 EXE 的绝对路径，对 `qualification/g3.rs`、`g4/preflight.rs`、`g5/preflight.rs` 中的
       每个 `*_local_preflight` 各运行一次 `cargo test -p stickymd-smoke --locked <名字> -- --ignored --nocapture --test-threads=1`。
-- [ ] Windows：一次完整的 Resources 诊断，`--evidence-file` 指向 `target/` 下的新路径。所用检出不得有 Source Freeze 或候选收据，
-      否则工具测的是那个候选，不是本机构建。
+- [ ] Windows：一次完整的 Resources 诊断，`--evidence-file` 指向 `target/` 下的新路径。检出须没有 Source Freeze 和候选收据。
+      存在任一收据即走候选校验，只有有效的已晋升候选才能继续，否则失败且不回退到本机构建。
+      使用默认本机目标与 `target/` 布局，确认 `CARGO_TARGET_DIR` 等环境变量和 Cargo 配置未重定向。先运行
+      `cargo build -p stickymd-win --release --locked --message-format=json`，确认成功且报告的 EXE 是本检出的
+      `target/release/stickymd-win.exe`。记录其 SHA-256，保持 EXE 不变，并与诊断 JSON 的 `executable_sha256` 核对一致。
 - [ ] 发现的问题先修复并重跑受影响的彩排项，再进入 Source Freeze。没有做的彩排项写明原因；彩排缺项不阻断冻结。
 
 ## 1. Source Freeze

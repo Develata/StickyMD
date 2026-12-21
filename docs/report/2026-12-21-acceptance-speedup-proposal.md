@@ -127,12 +127,6 @@ Phase 11 验收文档与工具 README 中“feature 上下文保持不变、Phas
 
 要核对的风险：统一 feature 组合会改变被测代码的编译配置。改动前后各跑两次，比较每项性能任务的结果。
 
-**核对结果（2026-12-21，Codex 审查提出）：** 用 `cargo tree -e normal,build,dev --target x86_64-pc-windows-msvc` 比较各配方原来的包组合与合并后的组合。
-Phase 3、4、6、7 的依赖与 feature 完全相同。Phase 5（原来只选 render）与 Phase 14 搜索（原来只选 app）各有 5 个包多出 feature：
-两者都有 `bitflags`、`libc`、`once_cell`、`windows-sys`，另外前者有 `serde_core`，后者有 `stickymd-app` 的 `testing`。
-`testing` 在 app 自己的单元测试里本来就等于打开（`cfg(any(test, feature = "testing"))`）；其余是附加的接口与标准库支持。合并后的组合就是 Windows 宿主的组合，更接近产品。
-改动前的 Windows 性能分片（run `50762348656`）实际运行 27 项性能测试。PR 的 CI 跑完后，按名称与各项数值同它比较，并确认后续配方没有再编译；在那之前，这一项未验收。
-
 **合并后重跑相同代码：** 最近 4 次合并中，`main` 的代码与 PR 已测过的逐字节相同。建议仍保留这次运行，因为 PR 要用它写下的缓存，而且没有人需要等它。发布时可以省的是等待：候选构建与 `main` 的 CI 同时进行，两者都通过后才晋升。这要改发布清单第 2 节的顺序。
 
 ## D. 虚拟机的负载等待
@@ -215,6 +209,32 @@ USER 转来 Gemini 对同一问题的分析。逐条对照代码与 CI 日志后
 
 ## Resolution（2026-12-21）
 
-**用最终规则重放（2026-12-21，设计审查提出）：** 上表的 CPU 用的是按实际窗口折算的百分比；合同比较的是原始计数与固定的 60 ms 预算，并且无效的运行也算进前两次。
-按合同的规则重放本机现有的 33 份证据、124 组（多出的 3 组中至少有 1 组含无效运行，上表只取五次全有效的）：119 组停在两次，5 组测满五次；停在两次的 119 组里，
+### A：用最终规则重放（设计审查提出）
+
+A 节回测表的 CPU 用的是按实际窗口折算的百分比；合同比较的是原始计数与固定的 60 ms 预算，并且无效的运行也算进前两次。
+按合同的规则重放本机现有的 33 份证据、124 组（多出的 3 组中至少有 1 组含无效运行，回测表只取五次全有效的）：119 组停在两次，5 组测满五次；停在两次的 119 组里，
 2 组的后三次有读数超过 70%，没有一次超过硬上限。结论不变。
+
+### C：各配方的 feature 图
+
+用 Cargo 1.97.1 在 `9e7e2ac` 上比较 Windows MSVC 目标的 feature 图。各行使用同一命令并追加表中的参数。
+
+```sh
+cargo tree --frozen --target x86_64-pc-windows-msvc -e normal,build,dev --prefix none -f '{p}|{f}'
+```
+
+| 原配方 | `-p` 参数 | 包数 | 与共享图相比，feature 有变化的已有包 |
+| --- | --- | ---: | --- |
+| Phase 3 源码流水线 | `-p stickymd-desktop -p stickymd-win` | 193 | 无 |
+| Phase 3 源码滚动条、Phase 5、Phase 11-B、Phase 14 预览选区 | `-p stickymd-render` | 147 | `bitflags`、`libc`、`once_cell`、`windows-sys`、`serde_core` |
+| Phase 4 | `-p stickymd-win` | 193 | 无 |
+| Phase 6、7（也是共享组合） | `-p stickymd-core -p stickymd-render -p stickymd-app -p stickymd-desktop -p stickymd-win` | 193 | 无 |
+| Phase 8 | `-p stickymd-app -p stickymd-desktop -p stickymd-win` | 193 | 无 |
+| Phase 10 | `-p stickymd-render -p stickymd-app -p stickymd-desktop -p stickymd-win` | 193 | 无 |
+| Phase 14 源码搜索 | `-p stickymd-app` | 155 | `bitflags`、`libc`、`once_cell`、`windows-sys`、`stickymd-app` |
+
+按包名与版本区分包，比较每个包在图中出现的 feature 集合。共享组的 feature 图与 Windows 宿主的测试组合相同，均含测试依赖启用的 `testing`。
+`cargo tree` 只近似表示实际编译图。[Cargo 文档](https://doc.rust-lang.org/cargo/commands/cargo-tree.html#feature-unification)
+
+**未验证。** 旧 Windows 性能分片日志确认实际运行了 27 项性能测试。待 PR 的 CI 日志可用后，逐配方比较实际运行的 Release 测试全名和测量值，
+并确认后续配方是否重用了同一次编译。[旧 Windows 性能分片](https://github.com/Develata/StickyMD/actions/runs/50762348656/job/156645216843)

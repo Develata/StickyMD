@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use super::super::super::exact_desktop::{CaseEvidence, seed_note, wait_note};
-use super::support;
+use super::{Screenshots, support};
 
 const FIXTURE: &str = concat!(
     "# Compact exact probe\n\n",
@@ -15,7 +15,10 @@ const FIXTURE: &str = concat!(
     "Compact tail sentinel.\n",
 );
 
-pub(super) fn run(repository: &Path, program: &Path) -> Result<CaseEvidence, String> {
+pub(in crate::qualification::g5) fn run(
+    screenshots: &Screenshots<'_>,
+    program: &Path,
+) -> Result<CaseEvidence, String> {
     seed_note(program, FIXTURE)?;
     let (mut child, window) = support::start_ready(program)?;
     crate::window_control::resize_to_dip(window, 220, 120)?;
@@ -27,19 +30,12 @@ pub(super) fn run(repository: &Path, program: &Path) -> Result<CaseEvidence, Str
     wait_note(program, |text| text == expected)?;
 
     let mut artifacts = Vec::new();
-    support::capture(
-        repository,
-        child.id(),
-        "G5-02",
-        "source-220x120",
-        &mut artifacts,
-    )?;
+    screenshots.capture(child.id(), "G5-02", "source-220x120", &mut artifacts)?;
 
     support::switch_preview(window, program)?;
     support::assert_preview_projection(window, &["Compact exact probe", "Compact tail sentinel"])?;
     crate::window_control::scroll_preview_down(window, 8)?;
-    support::capture(
-        repository,
+    screenshots.capture(
         child.id(),
         "G5-02",
         "preview-compact-bottom",
@@ -51,13 +47,7 @@ pub(super) fn run(repository: &Path, program: &Path) -> Result<CaseEvidence, Str
     support::assert_preview_projection(window, &["Compact exact probe", "COMPACT_SOURCE_INPUT"])?;
     crate::window_control::scroll_preview_down(window, 8)?;
     assert_dimensions(window, 220, 120)?;
-    support::capture(
-        repository,
-        child.id(),
-        "G5-02",
-        "split-compact",
-        &mut artifacts,
-    )?;
+    screenshots.capture(child.id(), "G5-02", "split-compact", &mut artifacts)?;
     support::switch_source(child.id(), program)?;
     support::assert_source_projection(window, &expected)?;
     crate::window_control::resize_to_dip(window, 520, 680)?;

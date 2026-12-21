@@ -3,11 +3,11 @@
 //! plan_ref: docs/plan/11_testing_and_release.md#phase-verification-harness
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::super::{exact_checks, exact_desktop, receipt};
+use super::super::{exact_checks, exact_desktop, path_identity, receipt};
 use crate::qualification_environment::{self, QualificationEnvironmentStatus};
 
 /// No candidate resolver, exact receipt, or success ledger is called here. The
@@ -15,7 +15,7 @@ use crate::qualification_environment::{self, QualificationEnvironmentStatus};
 /// with USER authorization and STICKYMD_PREFLIGHT_EXE naming the local executable.
 pub(in crate::qualification) fn run(
     case: &exact_checks::DeclaredCase,
-    operation: exact_desktop::CaseOperation,
+    operation: impl FnOnce(&Path, &Path) -> Result<exact_desktop::CaseEvidence, String>,
 ) {
     crate::window_control::enable_per_monitor_v2_dpi_awareness().unwrap();
     let repository =
@@ -73,12 +73,13 @@ pub(in crate::qualification) fn run(
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "stickymd-c2d-preflight-{}-{nonce}",
-        std::process::id()
-    ));
-    let program = root.join(case.id.to_ascii_lowercase());
-    fs::create_dir_all(&program).unwrap();
+    let root = std::path::absolute(std::env::temp_dir())
+        .unwrap()
+        .join(format!(
+            "stickymd-c2d-preflight-{}-{nonce}",
+            std::process::id()
+        ));
+    let program = create_fixture(&repository, &root, case.id).unwrap();
     let copied = program.join("StickyMD.exe");
     fs::copy(&source, &copied).unwrap();
     let digest = receipt::sha256(&source).unwrap();
@@ -119,6 +120,21 @@ pub(in crate::qualification) fn run(
             artifact.path, artifact.sha256
         );
     }
+}
+
+pub(in crate::qualification) fn create_fixture(
+    repository: &Path,
+    root: &Path,
+    case_id: &str,
+) -> Result<PathBuf, String> {
+    if path_identity::reaches(repository, root, "dist/evidence") {
+        return Err("preflight requires a temporary directory outside dist/evidence".into());
+    }
+    fs::create_dir(root).map_err(|error| format!("cannot create preflight fixture: {error}"))?;
+    let program = root.join(case_id.to_ascii_lowercase());
+    fs::create_dir(&program)
+        .map_err(|error| format!("cannot create preflight program: {error}"))?;
+    Ok(program)
 }
 
 #[test]

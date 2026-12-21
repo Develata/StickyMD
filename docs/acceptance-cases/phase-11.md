@@ -136,9 +136,9 @@ integration target and no smoke target holds a Release measurement.
 `runner/headless/tests` checks full/shard/module coverage, serial measurement, the
 single selection and that filters and harness arguments survive it;
 `runner/test_filters` fails when an ignored test matching a recipe appears in an
-integration target or in a product package the recipe does not name. It is a test of the
-smoke tool, so CI runs it when that tool is in scope and at the latest in the release
-self-checks, not for a change to a product package alone. Missing tests,
+integration target or in a product package the recipe does not name. Full CI and scoped CI
+that selects smoke run the check. Ordinary product source changes usually leave smoke out
+of scope. Both release self-checks run it on the build source. Missing tests,
 a second selection within a run or a measurement running in parallel are failure
 signals. These checks do not replace the startup cohort or any manual row above.
 

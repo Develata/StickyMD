@@ -8,7 +8,7 @@ use std::path::Path;
 use super::super::super::exact_desktop::{
     CaseEvidence, TIMEOUT, seed_note, tray, wait_for_config, wait_until,
 };
-use super::support;
+use super::{Screenshots, support};
 
 const FIXTURE: &str = concat!(
     "# Presentation exact probe\n\n",
@@ -16,14 +16,17 @@ const FIXTURE: &str = concat!(
     "- zoom source\n- zoom preview\n- zoom split\n",
 );
 
-pub(super) fn run(repository: &Path, program: &Path) -> Result<CaseEvidence, String> {
+pub(in crate::qualification::g5) fn run(
+    screenshots: &Screenshots<'_>,
+    program: &Path,
+) -> Result<CaseEvidence, String> {
     seed_note(program, FIXTURE)?;
     let (mut child, window) = support::start_ready(program)?;
     let mut artifacts = Vec::new();
 
     support::assert_source_projection(window, FIXTURE)?;
     exercise_zoom(
-        repository,
+        screenshots,
         program,
         child.id(),
         window,
@@ -33,7 +36,7 @@ pub(super) fn run(repository: &Path, program: &Path) -> Result<CaseEvidence, Str
     support::switch_preview(window, program)?;
     support::assert_preview_projection(window, &["Presentation exact probe", "x^2+y^2=1"])?;
     exercise_zoom(
-        repository,
+        screenshots,
         program,
         child.id(),
         window,
@@ -44,7 +47,7 @@ pub(super) fn run(repository: &Path, program: &Path) -> Result<CaseEvidence, Str
     support::assert_source_projection(window, FIXTURE)?;
     support::assert_preview_projection(window, &["Presentation exact probe"])?;
     exercise_zoom(
-        repository,
+        screenshots,
         program,
         child.id(),
         window,
@@ -64,8 +67,7 @@ pub(super) fn run(repository: &Path, program: &Path) -> Result<CaseEvidence, Str
         wait_for_config(program, &format!("opacity = {opacity}"))?;
         crate::window_control::press_escape(window)?;
         support::assert_source_projection(window, FIXTURE)?;
-        support::capture(
-            repository,
+        screenshots.capture(
             child.id(),
             "G5-03",
             &format!("opacity-{opacity}"),
@@ -76,8 +78,7 @@ pub(super) fn run(repository: &Path, program: &Path) -> Result<CaseEvidence, Str
     for expected in ["system", "dark", "light"] {
         crate::window_control::click_toolbar(window, crate::window_control::ToolbarControl::Theme)?;
         wait_for_config(program, &format!("theme = \"{expected}\""))?;
-        support::capture(
-            repository,
+        screenshots.capture(
             child.id(),
             "G5-03",
             &format!("theme-{expected}"),
@@ -110,7 +111,7 @@ pub(super) fn run(repository: &Path, program: &Path) -> Result<CaseEvidence, Str
     wait_for_config(program, "theme = \"system\"")?;
     crate::window_control::click_toolbar(window, crate::window_control::ToolbarControl::Theme)?;
     wait_for_config(program, "theme = \"dark\"")?;
-    tray::exit(repository, child.id())?;
+    tray::exit(screenshots.repository, child.id())?;
     child.wait_for_exit(TIMEOUT)?;
     let (mut restarted, restored) = support::start_ready(program)?;
     for required in [
@@ -130,8 +131,7 @@ pub(super) fn run(repository: &Path, program: &Path) -> Result<CaseEvidence, Str
     if fs::read_to_string(program.join("note/note.md")).map_err(|e| e.to_string())? != FIXTURE {
         return Err("presentation preferences changed canonical Markdown".to_owned());
     }
-    support::capture(
-        repository,
+    screenshots.capture(
         restarted.id(),
         "G5-03",
         "preferences-restored",
@@ -145,7 +145,7 @@ pub(super) fn run(repository: &Path, program: &Path) -> Result<CaseEvidence, Str
 }
 
 fn exercise_zoom(
-    repository: &Path,
+    screenshots: &Screenshots<'_>,
     program: &Path,
     process_id: u32,
     window: crate::window_control::WindowHandle,
@@ -159,13 +159,7 @@ fn exercise_zoom(
     wait_for_config(program, "content_zoom_percent = 105")?;
     crate::window_control::qualification_input::control_wheel(window, -1)?;
     wait_for_config(program, "content_zoom_percent = 100")?;
-    support::capture(
-        repository,
-        process_id,
-        "G5-03",
-        &format!("{mode}-zoom-100"),
-        artifacts,
-    )?;
+    screenshots.capture(process_id, "G5-03", &format!("{mode}-zoom-100"), artifacts)?;
     for _ in 0..5 {
         crate::window_control::press_zoom_out(window)?;
     }
@@ -177,13 +171,7 @@ fn exercise_zoom(
     wait_for_config(program, "content_zoom_percent = 60")?;
     crate::window_control::press_zoom_out(window)?;
     wait_for_config(program, "content_zoom_percent = 50")?;
-    support::capture(
-        repository,
-        process_id,
-        "G5-03",
-        &format!("{mode}-zoom-50"),
-        artifacts,
-    )?;
+    screenshots.capture(process_id, "G5-03", &format!("{mode}-zoom-50"), artifacts)?;
     for _ in 0..25 {
         crate::window_control::press_zoom_in(window)?;
     }
@@ -195,13 +183,7 @@ fn exercise_zoom(
     wait_for_config(program, "content_zoom_percent = 290")?;
     crate::window_control::press_zoom_in(window)?;
     wait_for_config(program, "content_zoom_percent = 300")?;
-    support::capture(
-        repository,
-        process_id,
-        "G5-03",
-        &format!("{mode}-zoom-300"),
-        artifacts,
-    )?;
+    screenshots.capture(process_id, "G5-03", &format!("{mode}-zoom-300"), artifacts)?;
     crate::window_control::press_zoom_reset(window)?;
     wait_for_config(program, "content_zoom_percent = 100")?;
     if crate::window_control::window_rect(window)? != geometry {

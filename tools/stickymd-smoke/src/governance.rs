@@ -8,6 +8,7 @@ mod mac_resources;
 mod manifest_harness;
 mod package_boundary;
 mod product_boundary;
+pub(crate) mod rust_source;
 
 use std::collections::BTreeSet;
 use std::fs;
