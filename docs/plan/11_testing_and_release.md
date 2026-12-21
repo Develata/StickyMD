@@ -352,15 +352,15 @@ C 与 D 在同一候选 SHA 收口：`ApplicationHandler` 依赖 `AppSession`，
   刻意改动 `$HOME`，或把账本目录链接到别的名字，不在防护之内。
   **读器版本**（第三次复审）：新的读器能读旧行；但第一条 `kind:"resources"` 记录写入之后，本 PR 之前的读器会因不认识这一种类而拒绝整本账本，
   所以先在所有用这本账本的地方升级到本 PR 之后的 `stickymd-smoke`，再登记 `mac-resources` 的运行。
-- **资源运行进账本**（USER 2026-11-24，同上）：`mac-resources` 的证据升为 schema 7（schema 5 起带 `"tool":"mac-resources"`；schema 6 起每次运行三次采样，见 R02；schema 7 起每次运行记下产品报告的视图，见下），带 `"tool":"mac-resources"`，另记 bundle 清单 SHA-256、
+- **资源运行进账本**（USER 2026-11-24，同上）：`mac-resources` 的证据为 schema 8（schema 5 起带 `"tool":"mac-resources"`；schema 6 起每次运行三次采样，见 R02；schema 7 起每次运行记下产品报告的视图，见下；schema 8 起按 #resource-early-stop 定次数并记下 `early_stop`），带 `"tool":"mac-resources"`，另记 bundle 清单 SHA-256、
   产品输入指纹（bundle 有时）、驱动的 SHA-256、`sw_vers` 原文、`kern.hv_vmm_present`、活动显示器的个数与 `finished`（最后一次运行之后才写 `true`；
   检查点与因清理失败而中止的运行写 `false`）。`record` 接受它：与 `mac-gui` 证据一样只登记在虚拟机中跑完的运行，身份取同样的四项（系统同样由
   `sw_vers` 得出，所以一个镜像 digest 仍只对应一个系统），bundle 清单与可执行文件两项摘要都记下；场景、内存门、预热与测量时长须等于当前工具的设定，
-  测量的笔记须是工具的固定笔记（摘要、20480 字节、20 个公式），schema 6 及更早的证据不能登记，拒绝原因写明那一 schema 缺什么。环境须自洽：`sw_vers` 的版本与构建号等于内核报告的，
+  测量的笔记须是工具的固定笔记（摘要、20480 字节、20 个公式），schema 7 及更早的证据不能登记，拒绝原因写明那一 schema 缺什么。环境须自洽：`sw_vers` 的版本与构建号等于内核报告的，
   版本只含数字与点，缩放等于显示器的像素除以点数；工具在每次采样时核对主显示器的模式（模式标识、刷新率与大小）、主显示器的 ID 和活动显示器的集合（读取时留有余量，可能被截断的列表不用）都未变，
   变了这次运行无效（第三次复审）。就绪与 30 s 期限由同一次观察决定：30 s 之后才看到的窗口是超时，不是一次有效运行。`record` 从各次运行的原始事实重新得出
   P16-R01 与 P16-R02 两行，与证据写下的结论及原因不符即拒绝；场景与整份证据的状态字段不作依据。已标 `finished` 的证据须有全部四个场景、每个场景
-  恰有 `repetitions`（至少 5）次运行，运行状态须是工具会写的值之一，含有清理错误即拒绝（工具在第一次清理失败时就停下）。每个场景的运行须依次是
+  运行数须为 #resource-early-stop 所定的次数，运行状态须是工具会写的值之一，含有清理错误即拒绝（工具在第一次清理失败时就停下）。每个场景的运行须依次是
   第 1 至第 n 次。有效运行指状态为 `VALID`、没有清理错误、报告了其场景的视图（见下）、恰有三次原始采样（第一次、59.9 s 之后的中间一次、60 s 之后的最后一次；中间一次的时刻与计数都在另两次之间），
   且由第一次与最后一次采样和 Mach 时基重新算出的读数与证据写下的读数完全相同的运行；
   它还须按驱动的顺序发生：有进程、没有退出记录、30 s 内就绪，Hidden 在就绪之后经菜单隐藏，第一次采样在就绪（Hidden 为隐藏）之后至少 30 s 的预热之后；
@@ -373,7 +373,7 @@ C 与 D 在同一候选 SHA 收口：`ApplicationHandler` 依赖 `AppSession`，
   `--wrong-view` 是校准用的坏样本：给每个场景写 Source 的配置、只核对视图不测量；Preview 与 Split 的每次运行都必须是 `WRONG_VIEW`，Source 与 Hidden
   的每次运行都必须是 `VIEW_CHECKED`，每次都报告 Source，否则工具以非零退出。它的证据带 `"calibration":"wrong-view"`，而且从不标 `finished`
   （同 R03 的校准，修复轮 B1），`record` 拒绝登记。`record` 比较证据写下的每行结论时同时比较原因，所以同为 NOT_TESTED 而原因不同的结论也会被拒。
-  - R01：每个场景恰有 `repetitions`（至少 5）次运行且全部有效、每次的 `phys_footprint` 都不超过 `10` #macos-gates 的临时硬门为 PASS；
+  - R01：每个场景的运行数为 #resource-early-stop 所定的次数且全部有效、每次的 `phys_footprint` 都不超过 `10` #macos-gates 的临时硬门为 PASS；
     任一有效运行超过硬门为 FAIL；其余为 NOT_TESTED。
   - R02（USER 2026-11-24 批准）：每个场景取有效运行 60 s 空闲 CPU 的中位数，对照 `10` 目标表的硬失败条件“> 0.1%”。四个场景都完整（同 R01）
     且中位数都不超过 0.1% 为 PASS；完整的场景其中位数被证明超过 0.1% 为 FAIL（见下）；其余为 NOT_TESTED。取中位数沿用这一行以往的判定（按周期开关光标
@@ -382,7 +382,7 @@ C 与 D 在同一候选 SHA 收口：`ApplicationHandler` 依赖 `AppSession`，
     任一 60 s 窗口至多 0.052%）。所以每次运行在第一次采样之后 59.9 s 再采一次（USER 2026-11-24 选定“A：第三次采样”，[审查修复报告](../report/2026-11-24-m5-producers-review-fixes.md)
     “需要 Develata 决定：R02 的 60 s 窗口”）：第一次到最后一次之间的 CPU 时间不少于前 60 s 窗口的（上界），第一次到中间一次的不多于它的（下界，中间
     一次落在 60 s 之内时；窗口恰为 60 s 时两者相同）。成立看上界对 60 ms（60 s 的 0.1%）预算的中位数，FAIL 看下界的中位数超过 60 ms，且场景完整
-    （五次以上全部有效）；都以原始计数与 Mach 时基精确比较（第三次复审）。FAIL 的原因写出下界的中位数（修复轮 7）。两者之间（下界不超过、上界超过）这一场景无法判定，为 NOT_TESTED，须重测；
+    （所定次数全部有效）；都以原始计数与 Mach 时基精确比较（第三次复审）。FAIL 的原因写出下界的中位数（修复轮 7）。两者之间（下界不超过、上界超过）这一场景无法判定，为 NOT_TESTED，须重测；
     剩下的不确定只来自中间一次与最后一次之间的约 0.1–0.5 s。
   - V03 不由 `mac-resources` 判定：它要求同一批次中基线与新包交替运行 `mac-latency`，呈现器计数只在 `mac-latency` 的证据中，而
     `mac-latency` 是诊断，不进账本，也没有发布用的判定规则。
@@ -450,7 +450,7 @@ C 与 D 在同一候选 SHA 收口：`ApplicationHandler` 依赖 `AppSession`，
 | 真实下载路径：浏览器下载、用访达把 app 本身拖进“应用程序”或别的文件夹、访达首开、保存、退出后重开（逐行见 `phase-18` 的 P18-D01–D05；来源是安装版报告第 8 节，其中“移动外层文件夹”一步已被 `RISK-macos-portable-folder-move` 证伪） | 在第一个公开包的候选上做一次；签名方式或 macOS 大版本改变时重做（USER 未单独表态，按建议记为此方案）。系统拦下时才点“仍要打开”，并记录拦截与否 | 做那次的 ZIP | 不可（需要做的那一版） |
 | Phase 16 中依赖 app 运行的行 | 各自的工具（`mac-gui`、`mac-resources`、`mac-latency`），或获批的阶梯办法；否则 USER 收据 | 本次发布的 bundle | 逐行 USER waiver |
 | Phase 16 中不依赖发布字节的行（如 S01 存储测试） | 源码测试 | 源码身份 R | 按现行规则 |
-| R 上的源码测试：在发布提交 R 上，以 `cargo test --locked` 显式选择四个共享 crate、`stickymd-posix`、`stickymd-mac`、`stickymd-package` 与 `stickymd-smoke`，不加测试名过滤，默认测试集（不含 `#[ignore]` 的测试）全部通过。`release-macos` 在构建来源 S 上跑的同组测试只是构建前自检（#platform-artifact-reuse），不能代替；标为 `#[ignore]` 的诊断与性能测试不在此行，需要它们的行（如上方同键互斥）各自要求 | macOS 主机上 R 的 checkout，开始与结束时 HEAD 都等于 R、工作树都干净 | 源码身份 R：收据（格式由 M5 定，见 #macos-readiness-check）记下 R、主机、完整命令、每个测试二进制执行与忽略的数目，以及开始和结束时的源码身份；身份不符、缺包或命令带过滤即无效 | 不可 |
+| R 上的源码测试：在发布提交 R 上，以 `cargo test --locked` 显式选择四个共享 crate、`stickymd-posix`、`stickymd-mac`、`stickymd-package` 与 `stickymd-smoke`，不加测试名过滤，默认测试集（不含 `#[ignore]` 的测试）全部通过。`release-macos` 在构建来源 S 上跑的同组测试只是自检（#platform-artifact-reuse），不能代替；标为 `#[ignore]` 的诊断与性能测试不在此行，需要它们的行（如上方同键互斥）各自要求 | macOS 主机上 R 的 checkout，开始与结束时 HEAD 都等于 R、工作树都干净 | 源码身份 R：收据（格式由 M5 定，见 #macos-readiness-check）记下 R、主机、完整命令、每个测试二进制执行与忽略的数目，以及开始和结束时的源码身份；身份不符、缺包或命令带过滤即无效 | 不可 |
 
 - **按行判定，不看退出码。** `mac-gui` 有 `NOT TESTED` 行时仍成功退出，发布门逐行检查。
 - **waiver 与收据分开。** 不可 waiver 的行必须 PASS。可 waiver 的行要么 PASS，要么保持 `NOT TESTED` 并有一份绑定本候选的 USER waiver 收据。
@@ -1128,18 +1128,23 @@ macOS 集合与 Windows 完全分开：独立的 workflow、run、checksum 文�
     清单，其中的 `tools/stickymd-smoke/Cargo.toml` 是计入的输入。
   - **只改验证工具时：** 即 `tools/stickymd-smoke/` 中上文三个例外以外的文件。两个平台都可以沿用，不重新构建；按下文“沿用后”，受影响的门用
     R 的工具在同一份字节上重跑。
-  - **产出字节的 job 只运行计入指纹的代码（USER 决定 2026-11-21，方案 A）：** 每个发布 workflow 在依赖策略 job（`dependency-policy`，
-    `cargo deny`）之后分为三个 job，各在自己的 runner 上运行：
-    1. `self-check`（`needs: dependency-policy`）：版本读取、fmt、Clippy 与源码测试（Windows 为 `tools/smoke/all.ps1 -Ci`，macOS 为共享 crate、宿主与两个工具 crate 的测试），会运行
+  - **产出字节的 job 只运行计入指纹的代码（USER 决定 2026-11-21，方案 A）：** 每个发布 workflow 由依赖策略 job（`dependency-policy`，
+    `cargo deny`）与下面三个 job 组成，各在自己的 runner 上运行；前三个同时开始（USER 批准 2026-12-21，“三项都加”）：
+    1. `self-check`（没有 `needs`）：版本读取、fmt、Clippy 与源码测试（Windows 为 `tools/smoke/all.ps1 -Ci`，macOS 为共享 crate、宿主与两个工具 crate 的测试），会运行
        `stickymd-smoke`；
-    2. `build-package`（`needs: self-check`）：只运行计入本平台指纹的代码：祖先关系核对（Git）、产品构建、打包前的门（Windows 的 PE import 门、
+    2. `build-package`（没有 `needs`）：只运行计入本平台指纹的代码：祖先关系核对（Git）、产品构建、打包前的门（Windows 的 PE import 门、
        macOS 的包检查，都在打包 crate 中）、打包、SBOM、构建记录，然后上传 artifact；
-    3. `verify-artifact`（`needs: build-package`）：下载刚上传的 artifact，用 `stickymd-smoke` 在这份字节上校验（Windows 为包校验；macOS 为完整的
+    3. `verify-artifact`（`needs: [dependency-policy, self-check, build-package]`，三者都成功才开始）：下载刚上传的 artifact，用 `stickymd-smoke` 在这份字节上校验（Windows 为包校验；macOS 为完整的
        三件套：恰好 ZIP、checksum 文件与 SBOM，三者彼此一致），并在摘要中写下构建来源的平台指纹。
 
-    macOS 的 artifact 以构建它的 attempt 命名（#macos-release-artifact），所以 macOS 的重试从 `build-package` 起重跑（或整个 workflow 重跑）；只重跑
-    `verify-artifact` 找不到本 attempt 的 artifact，以失败结束。Windows 的 artifact 名不带 attempt，只重跑 `verify-artifact` 会取回同一 run 中已上传的
-    artifact；Windows 按 attempt 收紧另行决定（见上文“触发与步骤”）。
+    **为什么可以同时开始：** 顺序不承担安全作用。`build-package` 会在 `cargo deny` 与自检得出结论之前编译并上传 artifact，但它的 runner 是一次性的，
+    权限只有 `contents: read`，没有 secret；同一提交在 `main` 的 CI 中本来就与依赖策略同时编译。任一 job 失败，run 的结论就不是成功，
+    那份 artifact 不能晋升。能否晋升只看 run 的结论与 artifact 的身份，不看它上传时别的 job 到了哪一步。
+
+    **重试：** 任一 job 失败后重跑整个 workflow（全部 job），两个平台都是，发布清单照此执行。macOS 的 artifact 以构建它的 attempt 命名
+    （#macos-release-artifact），只重跑失败的 job 时 `verify-artifact` 找不到本 attempt 的 artifact，以失败结束。Windows 的 artifact 名不带 attempt，
+    只重跑失败的 job 会取回同一 run 中较早 attempt 上传的 artifact 并可能成功；工具目前不拒绝这种混合 attempt 的 run（它的源码与各 job 的提交相同），
+    按 attempt 收紧另行决定（见下文“触发与步骤”）。
 
     run 的结论要求全部 job 都成功，晋升与 TAG、DRAFT、PUBLISH 照旧只认成功的 run 与它上传的 artifact。被排除的代码因此不与产出字节的步骤共用
     文件系统或环境；governance 按上文“边界的证明”中的 workflow 一条核对 job 结构与固定副本。
@@ -1306,7 +1311,7 @@ Resources 是 source-preview、math、images、window、zoom 五类兼容成功�
 - 五类账本分别绑定其产品/共享/harness/样本/合同输入及 origin identity。每类完成全部
   必需场景后才能原子更新；缺项、重复项、失败、INCOMPLETE 或被中断的 cohort 不合格。
   一个模块失败不覆盖其他完整成功；中断的窗口压力循环整段重跑。
-  每组成功归档须自包含五次原始观测与适用的既有硬门；共享 cohort 保留这些数据并通过
+  每组成功归档须自包含每个场景实际各次的原始观测（五次，或按 #resource-early-stop 两次）与适用的既有硬门；共享 cohort 保留这些数据并通过
   `shared_from` 标明原始场景，不算作新的独立采样。完整性检查核对实际 run、单位、
   统计与原始观测的一致性及硬门结果，不能只相信计数标记或 PASSED 字样。
 - 记录前重新核对 source/candidate、clean tree 与本次测量开始时的模块指纹。输入变化
@@ -1330,8 +1335,8 @@ Resources 是 source-preview、math、images、window、zoom 五类兼容成功�
 - `--resource-resume` 是显式的 Phase 14 Resources 诊断选项，必须指定 `target/` 下 ignored
   的独立 JSON evidence 路径，防止检查点改变输入指纹；正式 canonical 输出及其文件系统
   别名拒绝此选项。缓存只位于 ignored
-  `target/resource-diagnostics/v2/`，公共 evidence writer 不得覆盖该内部目录。
-  缓存完整通过五次采样的基础/数学/图片场景，或完整 Window/Zoom 组。整组缓存必须通过
+  `target/resource-diagnostics/v3/`，公共 evidence writer 不得覆盖该内部目录。
+  缓存完整通过采样（次数按 #resource-early-stop）的基础/数学/图片场景，或完整 Window/Zoom 组。整组缓存必须通过
   原始观测、统计、硬门、fixture 和压力完成校验，并成功清理本轮临时程序；不从中段恢复。
   缓存绑定全部 tracked/untracked 非 ignored 输入、source、实际 EXE/harness bytes、
   主机/启动/登录 session、单显示器尺寸/DPI/work area、有效桌面状态及执行设置身份。
@@ -1360,7 +1365,7 @@ Resources 是 source-preview、math、images、window、zoom 五类兼容成功�
   子集供后续测量后使用，须回到逐场景执行；计划、旧批次或失败提示均不能替代鲜活检查。
   `--resource-failure-first` 必须配合诊断续跑，仅将本次已选范围内的上次失败单元及其资源组
   提前；所有构建/候选/环境前置任务保持原位。被选中的失败单元绕过历史缓存重新完整测量，
-  不缩短五次采样或压力段。Window/Zoom 只作为整组排序，不能用组内过滤拆分压力协议。
+  不改变采样次数的规则或压力段。Window/Zoom 只作为整组排序，不能用组内过滤拆分压力协议。
   每次诊断续跑可在内部缓存目录原子记录失败单元提示；提示仅含注册单元、时间和版本，
   校验和或 24 小时有效期不符、缺失、超出本次范围时明确回退固定顺序，不扩大选择范围。
   提示可跨 source/harness 改动用于排序，但不授权任何成功复用；成功数据仍须完整身份验证。
@@ -1374,7 +1379,32 @@ Resources 是 source-preview、math、images、window、zoom 五类兼容成功�
 - Resources 的任一样本超限或最大值硬门，在一个完整样本已确定失败时立即停止后续
   采样及任务。CPU 必须完成原有 60 秒平均窗口后再判断；窗口内分桶不能提前判失败。
   失败收据保留实际样本、已完成次数、门槛及错误，不写 last-success。成功仍须完成
-  全部五次采样、原预热/采样时长及完整压力循环。此规则不应用于 startup p95 门。
+  #resource-early-stop 所定次数的采样、原预热/采样时长及完整压力循环。此规则不应用于 startup p95 门。
+
+<a id="resource-early-stop"></a>
+### 资源场景提前结束（USER 批准 2026-12-21）
+
+Windows 的 Resources 与 macOS 的 `mac-resources` 对每个资源场景先测两次；两次都远离硬上限就停，否则测满五次。
+依据、回测与代价见[提案](../report/2026-12-21-acceptance-speedup-proposal.md)的 A 节。
+
+- **判定单位：** 一般为一个场景。Windows 的 `visible-source`、`docked-collapsed`、`hidden-to-tray` 在同一进程中依次测得，作为一个单位：
+  三者都满足条件才一起停，否则三者都测满五次。
+- **条件：** 单位内每个场景的前两次运行，每个逐次测量且有硬上限的指标都不超过该上限的 70%（等于可以）。
+  - 逐次指标：Windows 为有门场景的 private working set 与测 CPU 场景的空闲 CPU；macOS 为 `phys_footprint` 与空闲 CPU。
+  - macOS 的 CPU 取第一次到最后一次采样之间的全部 CPU 时间（上界），以原始计数与 60 ms 预算的 70% 精确比较，两次都须满足；R02 本身仍按中位数判定。
+    两次运行还都须有效；有一次无效时继续测满。
+  - 只有观测、没有逐次硬门的场景（例如 `preview-no-math`）两次即停。
+  - 每组只做一次的门不参与条件，也不因为停在两次而省略：缩放循环的内存增长、窗口压力循环，都在第一次运行中完成。
+- **不变的部分：** 硬上限、预热与采样时长、统计口径、启动样本数。任一完整样本超过硬上限照旧立即失败（Windows）；macOS 照旧按 R01、R02 判定。
+- **次数只能是两种结果：** 场景的运行数必须恰等于由它自己的前两次原始样本按上述条件得出的次数。校验方从原始样本重新推导，不读取任何“为什么停”的标记：
+  该测五次却只有两次，或该停在两次却有五次，都拒绝。共享观测（`shared_from`）沿用来源场景的样本，按同一条件校验。
+- **统计：** 五次时报告中位数、p95（CPU）与最大值，两次时只报告最大值与原始样本，不得出现中位数与 p95。macOS 的 R02 在两次时取两者的平均为中位数，两次都不超过上限的 70%，所以必然成立。
+- **一个实现：** 判定次数的规则在 `resource_plan` 中只有一份，Windows 执行器、收据校验、诊断缓存与 `mac-resources` 共用。
+- **版本：** 资源收据的协议为 2，诊断缓存目录为 `v3`，`mac-resources` 的证据为 schema 8；更早的版本不登记、不复用。账本中已有的记录照旧可读，不改写。
+- **`mac-resources --repetitions N`：** 显式给出时（至少 5）每个场景恰测 N 次，不提前结束，证据写 `"early_stop":false`；`--wrong-view` 校准同样不提前结束。
+  未给出时 `repetitions` 为 5，证据写 `"early_stop":true`。这个字段只说明用哪条规则，次数仍按上文重新推导。
+- **固定等待预算：** 计划同时给出最少（全部停在两次）与最多（全部测满五次）的秒数；执行中的剩余预算从最少算起，某单位需要测满时加上后三次。
+- **局限：** 两次比五次更难遇到偶发超限。某版出现测满五次后在第三至第五次才超限的场景时，记录下来，并在下一次冻结前由 USER 复议 70% 这条线。
 
 ### Phase 14 qualification environment、独立证据通道与 partial evidence
 
@@ -1548,8 +1578,8 @@ private release lab。
 
 1. `release.yml`（Windows）与 `release-macos.yml`（macOS，#macos-release-artifact）只接受显式 `workflow_dispatch`，分别从
    Source Freeze 或可沿用的构建来源提交构建、测试、deny、检查 manifest、（Windows）native-runtime import 或（macOS）签名与架构、
-   生成 portable ZIP/checksums/license/SBOM 并上传 workflow artifact，按 #platform-artifact-reuse 在 `dependency-policy` 之后分为 `self-check`、`build-package`、
-   `verify-artifact` 三个 job；它们不创建 tag、draft 或 publish。两个平台各自 dispatch，
+   生成 portable ZIP/checksums/license/SBOM 并上传 workflow artifact，按 #platform-artifact-reuse 分为同时开始的 `dependency-policy`、`self-check`、`build-package`
+   与随后的 `verify-artifact`；它们不创建 tag、draft 或 publish。两个平台各自 dispatch，
    一侧失败只重跑那一侧。
 2. 两个平台分别本地下载并 Promote 各自的 artifact，完成全部 artifact-bound qualification：Windows readiness 必须为 `READY`，
    macOS 就绪按 #macos-release-gate 成立。

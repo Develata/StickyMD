@@ -88,7 +88,7 @@ Phase 15（`11` Phase 15 节）每批迁移前固定基线 SHA、fixture 与测�
 
 macOS 的呈现成本不由 Windows 基线代表。探针基线（scale 2）：默认窗口 1040×1360 每帧堆分配 5.66 MB、`present` p50 2.4 ms；Split 1800×1360 为 9.79 MB、3.9 ms；光标闪烁整窗提交 CPU 1.94%，`CALayer` 开关 0.037%。虚拟机里按周期开关图层时 Split 空闲 CPU 为 0.103%，超过硬门，因此闪烁改由系统合成器的动画播放，app 不再按闪烁周期唤醒（USER 批准 2026-11-10，见 `09` macOS 节）。
 
-内存口径为 `phys_footprint`，Release，scale 2，启动后等待 30 s，≥5 次取中位与最大。Windows 内存门不适用（Retina 帧面积是 100% DPI 的 4 倍）。
+内存口径为 `phys_footprint`，Release，scale 2，启动后等待 30 s，取中位与最大；次数为五次，或按 `11` #resource-early-stop 以两次结束。Windows 内存门不适用（Retina 帧面积是 100% DPI 的 4 倍）。
 
 | 场景 | 临时硬门（估算，首次实测后由 USER 定最终值） |
 | --- | --- |
@@ -148,7 +148,8 @@ macOS 的呈现成本不由 Windows 基线代表。探针基线（scale 2）：�
 测试环境必须记录：Windows 11 build、CPU、RAM、DPI、显示器数量、release commit、
 Rust 工具链、是否首次启动、是否开启 Defender、文档 fixture。
 内存指标使用 Private Working Set 与 Commit Size；启动后等待 30 s；
-所有动画结束；无调试器；Release build；重复 ≥ 5 次，报告 median 与最大值。
+所有动画结束；无调试器；Release build；重复 5 次，报告 median 与最大值。资源场景（内存与空闲 CPU）的前两次都远离硬上限时可以
+两次结束（USER 批准 2026-12-21，`11` #resource-early-stop）；启动、输入延迟与预览构建的样本数不受影响。
 
 启动门使用 copied standalone Release EXE 与真实 `EDITOR_READY`（canonical note 已载入、
 Source projection 已整形、首个可用 frame 已呈现且 IME 已启用）。最终资格化至少各取
@@ -177,8 +178,9 @@ rapid-restart stress diagnostic，用于观察短周期进程退出、字体/文
 | 1 MiB preview 构建 | ≤ 1 s（后台） | > 2 s（后台） | 预览基准 |
 | Portable ZIP | ≤ 20 MiB | > 30 MiB | 发布检查 |
 
-Phase 10 还必须测量 50/100/300% zoom 的 Source/Preview/Split、数学/图片缓存、220×120
-窗口与 Tool Window 资源差异；缩放不得造成 Markdown 重解析、无界 raster/cache 或
+Phase 10 还必须测量 50/100/300% zoom 的 Source/Preview/Split、数学/图片缓存与 220×120
+窗口的资源。Tool Window 与普通样式的资源差异是 Phase 10 的一次性对照，不再每版测量（USER 批准 2026-12-21）：普通样式不是产品形态，
+默认尺寸的工具窗口与基础场景相同。缩放不得造成 Markdown 重解析、无界 raster/cache 或
 按滚轮事件逐次配置写盘。
 
 分栏模式同时保留源码与预览布局，允许有限内存例外，但不得持续增长。

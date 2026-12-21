@@ -368,7 +368,7 @@ P14-A42..A46 投影 plan 11 的资源子模块资格化：`resource_plan` 统一
 `qualification/resource_modules` 和 module ledger 持有五组 last-success。完整入口完成一组
 就登记，后续失败保留已完成组；readiness 要求五组兼容成功。旧 aggregate 不迁移，定向
 诊断不能写正式收据。共享窗口/进程输入使所有消费者失效，window/zoom 专属 harness
-按组失效。19 名称/15 测量和 25 分钟固定等待差是静态与无界面回归结论；
+按组失效。19 名称/15 测量和固定等待差（最多 25 分钟）是静态与无界面回归结论；
 真实桌面资源与提速仍为 P14-A46 NOT TESTED，见
 [优化报告](report/2026-09-29-resource-verification-optimization.md)。
 
@@ -515,7 +515,8 @@ ToolWindow 资源差异仍未完成，本地工具测试不闭合 P14-A46、G5 �
 P14-A64..A66 继续投影同一 Plan 10/11 合同：`runtime/native_diagnostics` 的显式诊断
 复用正式执行器，保留 ready 后累计进程 CPU/查询延迟而不改变 wall gate；`resource_plan/zoom`
 补齐九组 60 秒 CPU；`resource_plan/window_comparison`、`runtime/resources/comparison` 与
-`window_control/resource_comparison` 共同覆盖三视图默认/最小尺寸/普通样式的稳态对照。
+`window_control/resource_comparison` 共同覆盖三视图最小尺寸的稳态资源（默认尺寸与普通样式的对照自 2026-12-21 起不再每版测量）。
+资源场景的次数（两次或五次，plan 11 `resource-early-stop`）由 `resource_plan/early_stop` 单点判定，执行器、收据校验、诊断缓存与 `mac_resources` 共用。
 平台层只采集与操作自有测试窗口，Rust 单点校验实际尺寸、DPI、样式和完整观测。专属规则变化仅使
 Window 组失效；共享规则保守失效消费者。单元/归档校验和 ignored 原生诊断均不冒充当前
 exact-candidate P14-A46 或人工通过；上段未关闭的是原生资格化，不再是工具尚无入口。
