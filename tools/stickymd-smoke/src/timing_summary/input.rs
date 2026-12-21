@@ -53,6 +53,14 @@ pub(super) fn summarize(value: &Value) -> Result<Summary, String> {
         for field in ["planned_fixed_wait_seconds", "avoided_fixed_wait_seconds"] {
             budget(&mut summary, value, "diagnostic plan", field)?;
         }
+        if optional(value, "maximum_planned_fixed_wait_seconds").is_some() {
+            budget(
+                &mut summary,
+                value,
+                "diagnostic plan",
+                "maximum_planned_fixed_wait_seconds",
+            )?;
+        }
         return Ok(summary);
     }
     if version == 1 && value.field("status")?.string()? == "INCOMPLETE" {

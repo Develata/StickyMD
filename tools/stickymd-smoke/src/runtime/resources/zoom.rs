@@ -3,7 +3,7 @@
 use super::super::*;
 use super::{
     Output,
-    cohort::{Cohort, check_max, due, runs_required},
+    cohort::{Cohort, check_max, due, extend_after_second_run, runs_required},
 };
 use crate::resource_plan::progress::Observer;
 
@@ -39,7 +39,7 @@ pub(super) fn run_zoom_resource_measurement(
         );
         let outcome = (|| {
             for repetition in 0..RESOURCE_REPETITIONS {
-                if !due(&[&cohort], repetition, fixture.run_wait_seconds(), observer) {
+                if !due(&[&cohort], repetition) {
                     break;
                 }
                 observer.stage(label, repetition + 1, "starting", 0)?;
@@ -98,6 +98,12 @@ pub(super) fn run_zoom_resource_measurement(
                 })();
                 stop_child(&mut child);
                 let sample = result?;
+                extend_after_second_run(
+                    &[&cohort],
+                    repetition + 1,
+                    fixture.run_wait_seconds(),
+                    observer,
+                );
                 runtime_report!(
                     "Phase 10 zoom resource sample cohort={label} zoom={zoom} run={} private_working_set_bytes={} private_bytes={} peak_working_set_bytes={} peak_private_bytes={}",
                     repetition + 1,

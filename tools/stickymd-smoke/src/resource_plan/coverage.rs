@@ -133,7 +133,54 @@ pub(crate) fn validate_group_result(result: &Value, group: ResourceModule) -> Re
     if group == ResourceModule::Zoom {
         require(&values, "zoom_cycles.private_growth", "bytes")?;
     }
-    super::observations::validate(result, group, &values)
+    super::observations::validate(result, group, &values)?;
+    if group == ResourceModule::Window {
+        validate_window_startup(&values, runs(super::early_stop::WINDOW_STATES[0]))?;
+    }
+    Ok(())
+}
+
+fn validate_window_startup(
+    values: &super::observations::Measurements<'_>,
+    runs: usize,
+) -> Result<(), String> {
+    let mut samples = Vec::with_capacity(runs);
+    for run in 1..=runs {
+        let name = format!("window.run_{run}.startup_to_paper");
+        match values.get(name.as_str()) {
+            Some(&(value, "ms")) if value >= 0.0 => samples.push(value),
+            _ => {
+                return Err(format!(
+                    "missing or invalid window startup observation {name}"
+                ));
+            }
+        }
+    }
+    if values
+        .keys()
+        .filter(|name| name.starts_with("window.run_") && name.ends_with(".startup_to_paper"))
+        .count()
+        != runs
+    {
+        return Err("unexpected window startup observation outside the completed runs".into());
+    }
+    samples.sort_by(f64::total_cmp);
+    for (name, expected) in [
+        (
+            "window.startup_to_paper.max",
+            Some((samples[runs - 1], "ms")),
+        ),
+        (
+            "window.startup_to_paper.median",
+            (runs == super::REPETITIONS).then(|| (samples[runs / 2], "ms")),
+        ),
+        ("window.startup_to_paper.p95", None),
+    ] {
+        if values.get(name).copied() != expected {
+            return Err(format!("{name} differs from its {runs} raw observations"));
+        }
+    }
+    Ok(())
 }
 
 fn require(values: &BTreeMap<&str, (f64, &str)>, name: &str, unit: &str) -> Result<(), String> {

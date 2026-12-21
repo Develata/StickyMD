@@ -356,10 +356,10 @@ C 与 D 在同一候选 SHA 收口：`ApplicationHandler` 依赖 `AppSession`，
   产品输入指纹（bundle 有时）、驱动的 SHA-256、`sw_vers` 原文、`kern.hv_vmm_present`、活动显示器的个数与 `finished`（最后一次运行之后才写 `true`；
   检查点与因清理失败而中止的运行写 `false`）。`record` 接受它：与 `mac-gui` 证据一样只登记在虚拟机中跑完的运行，身份取同样的四项（系统同样由
   `sw_vers` 得出，所以一个镜像 digest 仍只对应一个系统），bundle 清单与可执行文件两项摘要都记下；场景、内存门、预热与测量时长须等于当前工具的设定，
-  测量的笔记须是工具的固定笔记（摘要、20480 字节、20 个公式），schema 7 及更早的证据不能登记，拒绝原因写明那一 schema 缺什么。环境须自洽：`sw_vers` 的版本与构建号等于内核报告的，
+  测量的笔记须是工具的固定笔记（摘要、20480 字节、20 个公式），schema 7 及更早的证据不能登记，拒绝原因写明那一 schema 缺什么。环境须自洽：`sw_vers` 的 `ProductVersion` 与 `BuildVersion` 各恰有一条，且等于内核报告的值，
   版本只含数字与点，缩放等于显示器的像素除以点数；工具在每次采样时核对主显示器的模式（模式标识、刷新率与大小）、主显示器的 ID 和活动显示器的集合（读取时留有余量，可能被截断的列表不用）都未变，
   变了这次运行无效（第三次复审）。就绪与 30 s 期限由同一次观察决定：30 s 之后才看到的窗口是超时，不是一次有效运行。`record` 从各次运行的原始事实重新得出
-  P16-R01 与 P16-R02 两行，与证据写下的结论及原因不符即拒绝；场景与整份证据的状态字段不作依据。已标 `finished` 的证据须有全部四个场景、每个场景
+  P16-R01 与 P16-R02 两行，与证据写下的结论及原因不符即拒绝；场景摘要与状态字段不作依据。驱动生成检查点时以写出的四个场景判定，尚未开始的场景视为空。已标 `finished` 的证据须有全部四个场景、每个场景
   运行数须为 #resource-early-stop 所定的次数，运行状态须是工具会写的值之一，含有清理错误即拒绝（工具在第一次清理失败时就停下）。每个场景的运行须依次是
   第 1 至第 n 次。有效运行指状态为 `VALID`、没有清理错误、报告了其场景的视图（见下）、恰有三次原始采样（第一次、59.9 s 之后的中间一次、60 s 之后的最后一次；中间一次的时刻与计数都在另两次之间），
   且由第一次与最后一次采样和 Mach 时基重新算出的读数与证据写下的读数完全相同的运行；
@@ -1135,20 +1135,18 @@ macOS 集合与 Windows 完全分开：独立的 workflow、run、checksum 文�
     2. `build-package`（没有 `needs`）：只运行计入本平台指纹的代码：祖先关系核对（Git）、产品构建、打包前的门（Windows 的 PE import 门、
        macOS 的包检查，都在打包 crate 中）、打包、SBOM、构建记录，然后上传 artifact；
     3. `verify-artifact`（`needs: [dependency-policy, self-check, build-package]`，三者都成功才开始）：下载刚上传的 artifact，用 `stickymd-smoke` 在这份字节上校验（Windows 为包校验；macOS 为完整的
-       三件套：恰好 ZIP、checksum 文件与 SBOM，三者彼此一致），并在摘要中写下构建来源的平台指纹。
+       三件套：恰好 ZIP、checksum 文件与 SBOM，三者彼此一致），并在摘要中写下构建来源的平台指纹。`verify-artifact` 的步骤不得设置 `if` 或 `continue-on-error`。
 
     **为什么可以同时开始：** 顺序不承担安全作用。`build-package` 会在 `cargo deny` 与自检得出结论之前编译并上传 artifact，但每个 job 用自己的一次性 runner，
     自动提供的 `GITHUB_TOKEN` 只有 `contents: read`，不能写 Release，也没有传入别的 secret。上传后的 artifact 在 run 结束之前就能下载，run 失败后也还在：
     这样的包**没有候选资格**。任一 job 失败，这个 attempt 的结论就不是成功；晋升只认成功的 attempt 与它校验过的 artifact。
 
-    **重试：** 任一 job 失败后重跑整个 workflow（全部 job），两个平台都是。这是发布清单的操作要求，工具不强制。只重跑失败的 job 时，macOS 的 artifact 以构建它的
-    attempt 命名（#macos-release-artifact），构建没有重跑则 `verify-artifact` 找不到本 attempt 的 artifact，以失败结束；构建本身失败而重跑的，可以成功。Windows 的
-    artifact 名不带 attempt，会取回同一 run 中较早 attempt 上传的 artifact 并可能成功。这两种混合 attempt 的 run 中，各 job 的提交相同，`verify-artifact` 依赖其余
-    三个 job，总在最后一个 attempt 重跑并校验了那份 artifact。
+    **重试：** 任一 job 失败后重跑该平台的整个 workflow（全部 job）。只重跑失败的 job 时，若构建没有重跑，macOS 的
+    `verify-artifact` 找不到以本 attempt 命名的包，Windows 即使验证了较早的包也无法登记。构建本身失败而被重跑时，仍可能产出并验证本 attempt 的包。
 
-    **Windows 的 attempt 须是最新的：** artifact 按 run 查询，不带 attempt。若 attempt 1 成功后又重跑，attempt 2 上传了新包却在别的 job 失败，而旧包已删，
-    就会把 attempt 1 的成功结论配上 attempt 2 的包。所以登记 run 时，先确认该 attempt 成功、run 中恰有一份未过期的 artifact，再确认该 attempt 仍是这个 run 的最新
-    attempt，否则拒绝。
+    **Windows 的 attempt 须是最新的：** artifact 名不带 attempt。登记时先确认指定 attempt 成功，以 GitHub 的 `run_started_at` 为起点，
+    遍历该 run 的所有 artifact 分页，须恰有一个未过期的同名包，其 `created_at` 不早于起点。较早的同名包不计入；缺失或无效的时间使登记失败。
+    查完 artifact 后再确认该 attempt 仍是该 run 的最新 attempt。
 
     run 的结论要求全部 job 都成功，晋升与 TAG、DRAFT、PUBLISH 照旧只认成功的 run 与它上传的 artifact。被排除的代码因此不与产出字节的步骤共用
     文件系统或环境；governance 按上文“边界的证明”中的 workflow 一条核对 job 结构与固定副本。
@@ -1405,8 +1403,9 @@ Windows 的 Resources 与 macOS 的 `mac-resources` 对每个资源场景先测�
   按同一条件校验。Windows 因超过硬上限而立即失败的收据不是完整结果，照旧保留实际样本与次数。
 - **比较用收据写下的值：** Windows 的读数与上限都先按收据的格式取六位小数，再作整数比较，执行器与校验方因此总得出同一次数。舍入至多 0.0000005 个百分点
   （CPU），只影响测两次还是五次；硬上限仍由执行器按未舍入的读数判定。macOS 比较原始计数，没有舍入。
-- **统计：** 逐场景而定：测满五次（或显式的 N 次）时报告中位数、p95（CPU）与最大值，两次时场景摘要只有最大值与原始样本，没有中位数与 p95。窗口循环附带的启动用时是观测，
-  随同一单位的次数，照同一规则报告；cold/warm 启动硬门是另一组测量，样本数不变。macOS 的 R02 在两次时取两者的平均为中位数，判定原因照写这个数；两次都不超过上限的 70%，所以必然成立。
+- **统计：** 测满五次（macOS 可显式指定 N 次）时报告中位数与最大值，Windows 空闲 CPU 还报告 p95。提前停在两次时保留原始样本，场景摘要只报告最大值。
+  Windows 收据和整组缓存都须包含窗口循环每轮的非负启动用时（ms），轮数与三个联合状态一致，并与原始值核对最大值及五轮时的中位数。
+  cold/warm 启动硬门是另一组测量，样本数不变。macOS 导入器从原始采样重算判定，不读取场景摘要；R02 在两次时取两者的平均为中位数，判定原因照写这个数。
 - **一个实现：** 判定次数的规则在 `resource_plan` 中只有一份，Windows 执行器、收据校验、诊断缓存与 `mac-resources` 共用。
 - **版本：** 资源收据的协议为 2，诊断缓存目录为 `v3`，`mac-resources` 的证据为 schema 8；更早的版本不登记、不复用
   （诊断缓存以目录为界，目录内记录自己的 schema 不变）。账本中已有的记录照旧可读，不改写；它们没有记下证据的 schema，能否算数由驱动摘要等身份决定，新工具的摘要必然不同。
@@ -1418,7 +1417,7 @@ Windows 的 Resources 与 macOS 的 `mac-resources` 对每个资源场景先测�
   | 显式 `--repetitions N`（N ≥ 5） | `false` | N | 恰为 N |
   | `--wrong-view` 校准（可同时给 N） | `false` | 5 或 N | 恰为该数；不测量、不标 `finished`、不能登记 |
 
-- **固定等待预算：** 计划同时给出最少（全部停在两次）与最多（有门的单位都测满五次，没有逐次硬门的场景仍为两次）的秒数；执行中的剩余预算从最少算起，某单位需要测满时加上后三次。
+- **固定等待预算：** 计划同时给出最少（全部停在两次）与最多（有门的单位都测满五次，没有逐次硬门的场景仍为两次）的秒数；诊断计划逐项及合计给出两端，缓存命中和同命令共享项为零。执行中的剩余预算从最少算起，某单位第二轮完成后如需测满，立即加上后三轮。
 - **局限：** 两次比五次更难遇到偶发超限。某版出现测满五次后在第三至第五次才超限的场景时，记录下来，并在下一次冻结前由 USER 复议 70% 这条线。
 
 ### Phase 14 qualification environment、独立证据通道与 partial evidence
@@ -1603,7 +1602,7 @@ private release lab。
    macOS 候选的 workflow run id、attempt 与 artifact id，以及 Release Attachment Set（`01`）：六个文件的名称与预期 SHA-256。
    TAG 用它们核对两个候选与 R；DRAFT 的授权固定这六件；PUBLISH 引用 DRAFT 批准的同一组。
 4. 每个 operation 都确认两个 artifact id 分别属于指定的 run（macOS 的 artifact 名带 attempt，再核对该 attempt 的结论；Windows
-   核对 run 的结论（即最新 attempt 的）与 artifact 名，登记时已要求所记 attempt 为最新），按 id 下载，逐文件比对 Release Attachment Set，
+   核对 run 的结论（即最新 attempt 的）与 artifact 名，登记时已核对包的创建时间与所记 attempt 的开始时间，且该 attempt 须为最新），按 id 下载，逐文件比对 Release Attachment Set，
    并核对每个平台的构建来源等于发布提交或按 #platform-artifact-reuse 可沿用。TAG operation 只为发布提交创建 tag；DRAFT operation 为每个平台以其 checksum 文件列出的文件生成
    provenance attestation、为每个 ZIP 附 SBOM attestation，然后创建或更新 draft，并在上传后核对草稿上的附件恰为该集合；
    PUBLISH operation 重新下载草稿的全部附件，比对完整的文件名集合与哈希（缺件、多件、残留的旧附件都拒绝），再只把既有 draft 公开。

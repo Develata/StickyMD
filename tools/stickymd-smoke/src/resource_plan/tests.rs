@@ -257,6 +257,7 @@ fn resource_result(group: ResourceModule, at_the_limit: bool) -> crate::evidence
                 unit: "bytes".into(),
             });
         }
+        measurements.extend(window_startup_measurements(runs("visible-source")));
         measurements.push(EvidenceMeasurement {
             name: "window.stress_completed".into(),
             value: 1.0,
@@ -278,6 +279,118 @@ fn resource_result(group: ResourceModule, at_the_limit: bool) -> crate::evidence
         gates,
         samples,
         owners: Vec::new(),
+    }
+}
+
+pub(super) fn window_startup_measurements(
+    runs: usize,
+) -> Vec<crate::evidence::EvidenceMeasurement> {
+    use crate::evidence::EvidenceMeasurement;
+    let mut measurements: Vec<_> = (1..=runs)
+        .map(|run| EvidenceMeasurement {
+            name: format!("window.run_{run}.startup_to_paper"),
+            unit: "ms".into(),
+            value: 10.0 * run as f64,
+        })
+        .collect();
+    measurements.push(EvidenceMeasurement {
+        name: "window.startup_to_paper.max".into(),
+        unit: "ms".into(),
+        value: 10.0 * runs as f64,
+    });
+    if runs == REPETITIONS {
+        measurements.push(EvidenceMeasurement {
+            name: "window.startup_to_paper.median".into(),
+            unit: "ms".into(),
+            value: 30.0,
+        });
+    }
+    measurements
+}
+
+#[test]
+fn window_startup_samples_and_summaries_are_required_for_receipts_and_cache() {
+    use crate::evidence::{EvidenceMeasurement, EvidenceResult};
+    let group = ResourceModule::Window;
+    let check = |result: &EvidenceResult, expected_error: Option<&str>| {
+        let document = document(group, result);
+        let value = crate::release::json::parse(&document).unwrap();
+        for outcome in [
+            validate_receipt(&document, group),
+            diagnostic::Unit::Group(group)
+                .validate(&value.field("results").unwrap().array().unwrap()[0]),
+        ] {
+            if let Some(expected_error) = expected_error {
+                let error = outcome.unwrap_err();
+                assert!(error.contains(expected_error), "{error}");
+            } else {
+                outcome.unwrap();
+            }
+        }
+    };
+    for full in [false, true] {
+        let valid = resource_result(group, full);
+        check(&valid, None);
+        let mut missing = valid.clone();
+        missing
+            .measurements
+            .retain(|metric| !metric.name.contains("startup_to_paper"));
+        check(&missing, Some("window startup observation"));
+
+        for (name, unit, value, error) in [
+            (
+                "window.run_1.startup_to_paper",
+                "ms",
+                -1.0,
+                "window startup observation",
+            ),
+            (
+                "window.run_1.startup_to_paper",
+                "seconds",
+                10.0,
+                "window startup observation",
+            ),
+            (
+                "window.run_6.startup_to_paper",
+                "ms",
+                10.0,
+                "unexpected window startup",
+            ),
+            (
+                "window.startup_to_paper.max",
+                "ms",
+                999.0,
+                "startup_to_paper.max",
+            ),
+            (
+                "window.startup_to_paper.median",
+                "ms",
+                999.0,
+                "startup_to_paper.median",
+            ),
+            (
+                "window.startup_to_paper.p95",
+                "ms",
+                999.0,
+                "startup_to_paper.p95",
+            ),
+        ] {
+            let mut invalid = valid.clone();
+            invalid.measurements.retain(|metric| metric.name != name);
+            invalid.measurements.push(EvidenceMeasurement {
+                name: name.into(),
+                unit: unit.into(),
+                value,
+            });
+            check(&invalid, Some(error));
+        }
+        if full {
+            let mut missing_median = valid.clone();
+            missing_median
+                .measurements
+                .retain(|metric| metric.name != "window.startup_to_paper.median");
+            check(&missing_median, Some("startup_to_paper.median"));
+        }
     }
 }
 

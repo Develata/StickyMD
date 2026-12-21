@@ -560,11 +560,14 @@ fn reading(
         })
 }
 
-/// The value of `key: <value>` in `sw_vers` text.
+/// Read a unique field so mixed system records cannot be mistaken for one observation.
 fn sw_vers<'a>(text: &'a str, key: &str) -> Option<&'a str> {
-    text.lines()
-        .find_map(|line| line.strip_prefix(key)?.strip_prefix(':'))
-        .map(str::trim)
+    let mut values = text.lines().filter_map(|line| {
+        let (field, value) = line.split_once(':')?;
+        (field.trim() == key).then_some(value.trim())
+    });
+    let value = values.next()?;
+    (values.next().is_none() && !value.is_empty()).then_some(value)
 }
 
 /// The conditions, from one environment record whose parts agree (review B3): the system's

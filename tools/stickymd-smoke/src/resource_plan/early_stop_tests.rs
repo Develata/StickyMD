@@ -177,9 +177,12 @@ fn the_window_states_stop_together() {
         let mut result = with_runs(&valid, one, first);
         result = with_runs(&result, two, others);
         result = with_runs(&result, three, others);
+        result.measurements.retain(|metric| {
+            !metric.name.ends_with(".fixture_bytes") && !metric.name.contains("startup_to_paper")
+        });
         result
             .measurements
-            .retain(|metric| !metric.name.ends_with(".fixture_bytes"));
+            .extend(super::tests::window_startup_measurements(first.len()));
         for run in 1..=others.len() {
             result.measurements.push(EvidenceMeasurement {
                 name: format!("hidden-to-tray.run_{run}.fixture_bytes"),

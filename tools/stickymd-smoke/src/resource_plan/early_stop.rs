@@ -22,15 +22,16 @@ pub(crate) fn quiet(value: f64, limit: f64) -> bool {
         format!("{value:.6}").replace('.', "").parse().ok()
     };
     match (millionths(value), millionths(limit)) {
-        (Some(value), Some(limit)) => value * 100 <= limit * u128::from(QUIET_PERCENT),
+        (Some(value), Some(limit)) => quiet_exact(value, limit),
         _ => false,
     }
 }
 
 /// The same for exact integers (`mac-resources` compares raw Mach ticks).
-#[cfg(any(target_os = "macos", test))]
 pub(crate) fn quiet_exact(value: u128, limit: u128) -> bool {
-    value * 100 <= limit * u128::from(QUIET_PERCENT)
+    let percent = u128::from(QUIET_PERCENT);
+    // Split before multiplying so even a malformed, huge reading cannot overflow.
+    value <= (limit / 100) * percent + (limit % 100) * percent / 100
 }
 
 /// The runs a case must have, given for each run made so far whether every reading that has a
@@ -88,6 +89,10 @@ mod tests {
         assert!(!quiet(-1.0, 0.1));
         assert!(!quiet(f64::NAN, 0.1) && !quiet(f64::INFINITY, 0.1));
         assert!(quiet_exact(42, 60) && !quiet_exact(43, 60));
+        assert!(!quiet(1e31, 40.0 * mib));
+        let limit = u128::MAX;
+        let line = 238_197_656_844_656_924_424_362_225_202_237_748_018;
+        assert!(quiet_exact(line, limit) && !quiet_exact(line + 1, limit));
     }
 
     #[test]

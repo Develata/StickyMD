@@ -109,14 +109,17 @@ impl Evidence {
 
     /// The scenarios as the rows judge them.
     fn judged(&self) -> Vec<rows::Scenario> {
-        self.scenarios
+        model::SCENARIOS
             .iter()
-            .zip(model::SCENARIOS)
-            .map(|(runs, scenario)| rows::Scenario {
+            .enumerate()
+            .map(|(index, scenario)| rows::Scenario {
                 name: scenario.name,
                 limit: scenario.limit,
-                runs: runs
-                    .iter()
+                runs: self
+                    .scenarios
+                    .get(index)
+                    .into_iter()
+                    .flatten()
                     .map(|run| {
                         let metrics = run.metrics.as_ref()?;
                         // Valid: measured, cleaned up, and showing its scenario's view (F7).

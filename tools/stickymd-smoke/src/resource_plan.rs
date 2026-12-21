@@ -96,7 +96,18 @@ impl ResourceCase {
     }
     /// The fixed waits of a case that ends after two runs.
     pub(crate) fn minimum_wait_seconds(self) -> u64 {
-        early_stop::EARLY_RUNS as u64 * self.run_wait_seconds()
+        self.wait_seconds(early_stop::EARLY_RUNS)
+    }
+    pub(crate) fn maximum_wait_seconds(self) -> u64 {
+        self.wait_seconds(REPETITIONS)
+    }
+    fn wait_seconds(self, gated_runs: usize) -> u64 {
+        let runs = if self.measure_cpu || self.private_working_set_limit().is_some() {
+            gated_runs
+        } else {
+            early_stop::EARLY_RUNS
+        };
+        runs as u64 * self.run_wait_seconds()
     }
     /// The fixed waits of one run.
     pub(crate) fn run_wait_seconds(self) -> u64 {
@@ -313,13 +324,7 @@ fn wait_seconds(
                 continue;
             }
             if !deduplicate || !seen.iter().any(|other| other.equivalent(case)) {
-                let gated = case.measure_cpu || case.private_working_set_limit().is_some();
-                let runs = if gated {
-                    gated_runs
-                } else {
-                    early_stop::EARLY_RUNS
-                };
-                seconds += runs as u64 * case.run_wait_seconds();
+                seconds += case.wait_seconds(gated_runs);
                 seen.push(case);
             }
         }

@@ -380,3 +380,31 @@ fn cli_accepts_multiple_inputs_and_rejects_missing_or_repeated_flags() {
         assert!(parse(&invalid.into_iter().map(str::to_owned).collect::<Vec<_>>()).is_err());
     }
 }
+#[test]
+fn timing_logs_read_current_wait_ranges_and_legacy_single_budgets() {
+    let summary = summarize(concat!(
+        "RESOURCE_PLAN groups=source-preview,math,images,window,zoom minimum_fixed_wait_seconds=4690 maximum_fixed_wait_seconds=11185 minimum_shared_cohort_savings_seconds=600 (excludes startup, fixture preparation, transitions and stress)\n",
+        "RESOURCE_RESUME_PLAN unit=group-zoom action=RUN fixed_wait_seconds=1620 maximum_fixed_wait_seconds=4050 reason=\"fixture\"\n",
+        "RESOURCE_RESUME_PLAN status=NOT_RUN planned_fixed_wait_seconds=1620 maximum_planned_fixed_wait_seconds=4050 avoided_fixed_wait_seconds=0 (advisory; execution revalidates; excludes probes, identity, startup and stress)\n",
+    )).unwrap();
+    for (metric, value) in [
+        ("minimum_fixed_wait_seconds", 4690.0),
+        ("maximum_fixed_wait_seconds", 11185.0),
+        ("minimum_shared_cohort_savings_seconds", 600.0),
+        ("maximum_planned_fixed_wait_seconds", 4050.0),
+    ] {
+        assert!(
+            summary
+                .observations
+                .iter()
+                .any(|row| row.metric == metric && row.seconds == Some(value)),
+            "{metric}"
+        );
+    }
+    let old = summarize(include_str!("fixtures/resource-resumed.log")).unwrap();
+    assert!(
+        old.observations
+            .iter()
+            .any(|row| row.metric == "shared_cohort_savings_seconds")
+    );
+}

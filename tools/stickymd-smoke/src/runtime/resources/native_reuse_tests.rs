@@ -9,7 +9,7 @@ use crate::{
 };
 
 #[test]
-#[ignore = "takes the Windows desktop for five minutes; requires STICKYMD_SMOKE_PROBE_REPOSITORY; diagnostic only"]
+#[ignore = "takes the Windows desktop for at least two minutes; requires STICKYMD_SMOKE_PROBE_REPOSITORY; diagnostic only"]
 fn native_resource_alias_and_batch_reuse() {
     let repository = std::path::PathBuf::from(
         std::env::var_os("STICKYMD_SMOKE_PROBE_REPOSITORY").expect("explicit probe checkout"),

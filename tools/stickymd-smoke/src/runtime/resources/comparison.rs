@@ -29,12 +29,7 @@ pub(super) fn run(
         for repetition in 0..RESOURCE_REPETITIONS {
             for (index, &case) in CASES.iter().enumerate() {
                 let label = case.label;
-                if !cohort::due(
-                    &[&cohorts[index]],
-                    repetition,
-                    case.run_wait_seconds(),
-                    observer,
-                ) {
+                if !cohort::due(&[&cohorts[index]], repetition) {
                     continue;
                 }
                 observer.stage(label, repetition + 1, "starting", 0)?;
@@ -93,6 +88,12 @@ pub(super) fn run(
                 })();
                 stop_child(&mut child);
                 result?;
+                cohort::extend_after_second_run(
+                    &[&cohorts[index]],
+                    repetition + 1,
+                    case.run_wait_seconds(),
+                    observer,
+                );
                 observer.stage(label, repetition + 1, "sample-finished", 0)?;
                 output.checkpoint(ResourceModule::Window, observer)?;
             }

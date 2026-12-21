@@ -72,6 +72,29 @@ pub(super) fn summarize(text: &str) -> Result<Summary, String> {
             tail
         };
         let fields = fields(data).map_err(|error| format!("line {line_number}: {error}"))?;
+        let metrics = match prefix {
+            "RESOURCE_PLAN"
+                if fields.contains_key("maximum_fixed_wait_seconds")
+                    || fields.contains_key("minimum_shared_cohort_savings_seconds") =>
+            {
+                &[
+                    "minimum_fixed_wait_seconds",
+                    "maximum_fixed_wait_seconds",
+                    "minimum_shared_cohort_savings_seconds",
+                ][..]
+            }
+            "RESOURCE_RESUME_PLAN" if fields.contains_key("maximum_planned_fixed_wait_seconds") => {
+                &[
+                    "planned_fixed_wait_seconds",
+                    "maximum_planned_fixed_wait_seconds",
+                    "avoided_fixed_wait_seconds",
+                ][..]
+            }
+            "RESOURCE_RESUME_PLAN" if fields.contains_key("maximum_fixed_wait_seconds") => {
+                &["fixed_wait_seconds", "maximum_fixed_wait_seconds"][..]
+            }
+            _ => metrics,
+        };
         let label = if label_field.is_empty() {
             format!("identity capture at line {line_number}")
         } else {

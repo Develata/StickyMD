@@ -49,6 +49,34 @@ fn verdicts(evidence: &Evidence) -> [&'static str; 2] {
 const QUIET: (u64, u64) = (1024, IDLE_TICKS);
 
 #[test]
+fn every_written_campaign_prefix_round_trips_with_the_same_row_reasons() {
+    let mut prefix = campaign(&[]);
+    prefix.scenarios.clear();
+    prefix.finished = false;
+    assert_eq!(read(&prefix), Ok(prefix.rows()));
+
+    let loud = (1024, LINE_TICKS + 1);
+    let complete = campaign(&[QUIET, loud, QUIET, QUIET, QUIET]);
+    for (index, runs) in complete.scenarios.into_iter().enumerate() {
+        for run in runs {
+            if prefix.scenarios.len() == index {
+                prefix.scenarios.push(Vec::new());
+            }
+            prefix.scenarios[index].push(run);
+            assert_eq!(
+                read(&prefix),
+                Ok(prefix.rows()),
+                "scenario {index}, run {}",
+                prefix.scenarios[index].len()
+            );
+        }
+    }
+    prefix.finished = true;
+    assert_eq!(read(&prefix), Ok(prefix.rows()));
+    assert_eq!(verdicts(&prefix), ["PASS", "PASS"]);
+}
+
+#[test]
 fn two_quiet_runs_pass_and_one_loud_reading_makes_five_due() {
     let limit = SCENARIOS[1].limit;
     // 96 MiB is not a multiple of ten: the last byte within 70% and the first one past it.

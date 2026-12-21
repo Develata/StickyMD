@@ -64,14 +64,15 @@ wake-ups in XNU; they are never added. The old summed `wakeups_per_second` is re
 macOS uses its built-in `/usr/bin/shasum` for SHA-256. Failed and early-exit runs
 remain in evidence but never supply derived metrics. The scenarios pass only if
 every requested run is valid and their footprint maxima are at most
-72/96/128/48 MiB. CPU and wake-ups are reported without gates under this task's
-authorization. Hidden (48 MiB) opens in Source, then chooses the menu-bar item
+72/96/128/48 MiB and each scenario meets the 0.1% median idle CPU gate.
+Wake-ups are observations. Hidden (48 MiB) opens in Source, then chooses the menu-bar item
 `隐藏` through Accessibility (the `mac-gui` helper; this binary needs the
 permission, checked before any run) and waits until the window is off screen.
 Its 30 s warm-up starts from then, and the window must still be off screen at
-both samples (`NOT_HIDDEN` otherwise). The menu is opened through Accessibility,
+all three samples (`NOT_HIDDEN` otherwise). The menu is opened through Accessibility,
 not a mouse click; that path's own cost is part of the reading.
-Exit 0 covers all four scenarios; full acceptance remains incomplete, and
+Exit 0 means both resource rows pass or the `--wrong-view` calibration succeeds.
+Full acceptance remains incomplete, and
 P16-R01/P16-R02 are not updated by this command. Off macOS, measurement refuses
 with `NOT_TESTED` and a nonzero exit. Help and unit tests do not open windows.
 Release provenance, screen lock/occlusion and actual render completion are not
@@ -213,7 +214,7 @@ no longer measured (USER 2026-12-21). Tool tests do not close P14-A46 or manual 
 
 Equivalent scenarios share a complete cohort within one command: the 19 Source/Preview,
 math and image names require 15 executions. The fixed waiting budget decreases by
-600 seconds when every case ends after two runs and 1,500 when all run five times. The whole
+600 to 1,410 seconds. The whole
 matrix waits 4,690 to 11,185 seconds; the command prints both ends, and its remaining budget
 starts at the minimum and grows by a case's other three runs when it needs five. These are
 calculated budgets, not measured speedups.
@@ -953,7 +954,7 @@ Progress removes only the fixed waits actually avoided. Identity checks and cach
 writes happen between cases, outside measurement windows.
 
 Resume prints a per-unit plan before the desktop probe, with `RUN`, `REUSE_IF_VALID`
-or `SHARE_IN_COMMAND`, specific miss reasons, and expected fixed waits. It is advisory:
+or `SHARE_IN_COMMAND`, specific miss reasons, and minimum and maximum fixed waits. It is advisory:
 execution revalidates identity and records, and live progress credits only actual reuse.
 The internal `latest/` pointer explains changes without authorizing another identity.
 Private host/user/environment values are never printed.
@@ -961,6 +962,7 @@ Private host/user/environment values are never printed.
 To inspect without building or starting StickyMD, add `-ResourcePlan` (Rust:
 `--resource-plan`) to the same resume command. It emits `DIAGNOSTIC_PLAN` / `NOT_RUN`
 JSON on stdout and leaves `-EvidenceFile` untouched; that path still validates scope.
+The JSON includes the same wait range for each unit and for the whole plan.
 A missing program or unknown identity is shown as `RESUME_DISABLED`, never as a pass.
 `RESOURCE_IDENTITY` reports Git, artifact hashing, environment and input hashing times
 outside measurement windows.

@@ -288,7 +288,7 @@ fn measure_case(
     );
     let outcome = (|| {
         for repetition in 0..RESOURCE_REPETITIONS {
-            if !cohort::due(&[&cohort], repetition, case.run_wait_seconds(), observer) {
+            if !cohort::due(&[&cohort], repetition) {
                 break;
             }
             observer.stage(mode, repetition + 1, "starting", 0)?;
@@ -340,6 +340,12 @@ fn measure_case(
                 cohort.cpu(output, cpu)?;
             }
             stop_child(&mut child);
+            cohort::extend_after_second_run(
+                &[&cohort],
+                repetition + 1,
+                case.run_wait_seconds(),
+                observer,
+            );
         }
         Ok(())
     })();

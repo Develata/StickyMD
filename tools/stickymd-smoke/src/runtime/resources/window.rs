@@ -3,7 +3,7 @@
 use super::super::*;
 use super::{
     Output,
-    cohort::{Cohort, due, runs_required},
+    cohort::{Cohort, due, extend_after_second_run, runs_required},
 };
 use crate::resource_plan::progress::Observer;
 
@@ -39,7 +39,7 @@ pub(super) fn run_window_resource_measurement(
             // The three states share a process, so they end together or not at all.
             let unit = [&visible_cohort, &collapsed_cohort, &hidden_cohort];
             let run_wait = unit.len() as u64 * (warmup + CPU_INTERVAL.as_secs());
-            if !due(&unit, repetition, run_wait, observer) {
+            if !due(&unit, repetition) {
                 break;
             }
             observer.stage("visible-source", repetition + 1, "starting", 0)?;
@@ -206,6 +206,12 @@ pub(super) fn run_window_resource_measurement(
             })();
             stop_child(&mut child);
             result?;
+            extend_after_second_run(
+                &[&visible_cohort, &collapsed_cohort, &hidden_cohort],
+                repetition + 1,
+                run_wait,
+                observer,
+            );
             output.checkpoint(crate::cli::ResourceModule::Window, observer)?;
         }
         print_duration_summary("startup-to-paper", &mut startup_samples)?;

@@ -2036,6 +2036,7 @@ fn prepare_resource_layout_with_seed(
         while fixture.len() < 20 * 1024 {
             fixture.push_str(padding_seed);
         }
+        // Truncating at a UTF-8 boundary can leave the fixture just under 20 KiB.
         while fixture.len() > 20 * 1024 {
             fixture.pop();
         }
@@ -2666,11 +2667,20 @@ mod tests {
                 Duration::from_millis(1),
                 Duration::from_millis(3),
                 Duration::from_millis(2),
+                Duration::from_millis(5),
+                Duration::from_millis(4),
             ],
         );
         assert_eq!(duration.len(), 2);
-        assert_eq!(duration[0].value, 2.0);
-        assert_eq!(duration[1].value, 3.0);
+        assert_eq!(duration[0].value, 3.0);
+        assert_eq!(duration[1].value, 5.0);
+        let early = duration_measurements(
+            "window.startup",
+            &[Duration::from_millis(9), Duration::from_millis(7)],
+        );
+        assert_eq!(early.len(), 1);
+        assert_eq!(early[0].name, "window.startup.max");
+        assert_eq!(early[0].value, 9.0);
     }
 
     #[test]

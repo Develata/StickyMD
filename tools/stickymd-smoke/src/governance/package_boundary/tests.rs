@@ -601,6 +601,28 @@ fn the_pins_hold_the_jobs_of_plan_11() {
     }
 }
 
+#[test]
+fn updating_both_pins_and_workflows_cannot_skip_or_ignore_verification() {
+    for (path, pin) in workflow::RELEASE_WORKFLOWS {
+        let step = if path.ends_with("/release-macos.yml") {
+            "      - name: Verify the downloaded set\n"
+        } else {
+            "      - name: Verify package\n"
+        };
+        let (before, verify) = pin.split_once("  verify-artifact:\n").unwrap();
+        assert!(verify.contains(step), "{path}");
+        for field in ["if: github.event_name == 'push'", "continue-on-error: true"] {
+            let edited = verify.replacen(step, &format!("{step}        {field}\n"), 1);
+            let edited = format!("{before}  verify-artifact:\n{edited}");
+            let error = workflow::check(&edited, &edited).unwrap_err();
+            assert!(
+                error.contains("verify-artifact") && error.contains(field),
+                "{path}: {error}"
+            );
+        }
+    }
+}
+
 /// The lists in the code are the lists plan 11 states, both ways: adding, dropping or changing an
 /// entry on one side alone fails.
 #[test]

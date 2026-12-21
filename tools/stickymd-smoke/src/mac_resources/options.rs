@@ -21,14 +21,14 @@ then measure 60 s of idle CPU and wake-ups. Hidden opens in Source, waits for
 the window, chooses the menu-bar item 隐藏 through Accessibility (this binary
 needs the permission; checked before any run), waits until the window is off
 screen, warms up 30 s from then and measures the same way; the window must
-still be off screen at both samples.
+still be off screen at all three samples.
 P16-R01: every run valid and within 72/96/128/48 MiB. P16-R02: each scenario's
 median idle CPU over its valid runs (the mean of two) at most 0.1% (plan 10's hard
 failure line; USER 2026-11-24). Wake-ups are observations, with no gate.
 Every run sets STICKYMD_DIAGNOSTIC_VIEW (the product's opt-in view diagnostic)
 and reads its report after readiness, before hiding or warming up; a run that
 reports no view, or another view than its scenario's, is invalid.
-Exit 0 means both rows PASS; it is not release readiness.
+Exit 0 means both rows PASS or the --wrong-view calibration succeeds.
 Off macOS, measurement exits non-zero with NOT_TESTED.
 Writes mac-resources.json (schema 8) atomically, with the bundle's manifest and
 executable SHA-256, its input fingerprint, this driver's SHA-256, sw_vers and

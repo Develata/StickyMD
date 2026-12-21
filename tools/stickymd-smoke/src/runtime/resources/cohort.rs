@@ -150,22 +150,24 @@ pub(super) fn runs_required(unit: &[&Cohort]) -> usize {
     early_stop::runs_required(&first, RESOURCE_REPETITIONS)
 }
 
-/// Whether the unit's run `repetition` (from 0) is due. Going on past the second run adds the
-/// other three runs' fixed waits to the remaining budget.
-pub(super) fn due(
+/// Whether the unit's run `repetition` (from 0) is due.
+pub(super) fn due(unit: &[&Cohort], repetition: usize) -> bool {
+    repetition < EARLY_RUNS || repetition < runs_required(unit)
+}
+
+/// Charge extra waits when the second run finishes, before another unit may run.
+pub(super) fn extend_after_second_run(
     unit: &[&Cohort],
-    repetition: usize,
+    completed: usize,
     run_wait_seconds: u64,
     observer: &mut dyn Observer,
-) -> bool {
-    if repetition < EARLY_RUNS {
-        return true;
+) {
+    if completed == EARLY_RUNS {
+        let extra_runs = runs_required(unit) - EARLY_RUNS;
+        if extra_runs > 0 {
+            observer.extended(extra_runs as u64 * run_wait_seconds);
+        }
     }
-    let due = repetition < runs_required(unit);
-    if due && repetition == EARLY_RUNS {
-        observer.extended((RESOURCE_REPETITIONS - EARLY_RUNS) as u64 * run_wait_seconds);
-    }
-    due
 }
 
 pub(super) fn check_max(
@@ -228,11 +230,12 @@ mod tests {
         let mut budget = Budget::default();
         let result = (|| {
             for (repetition, &value) in values.iter().enumerate() {
-                if !due(&[&cohort], repetition, 90, &mut budget) {
+                if !due(&[&cohort], repetition) {
                     break;
                 }
                 cohort.memory(&mut output, memory(1024))?;
                 cohort.cpu(&mut output, value)?;
+                extend_after_second_run(&[&cohort], repetition + 1, 90, &mut budget);
             }
             Ok::<_, String>(())
         })();
@@ -240,7 +243,6 @@ mod tests {
             .finish(&mut output, runs_required(&[&cohort]))
             .unwrap();
         output.failure = result.err();
-        assert_eq!(budget.0, if output.samples.len() > 2 { 270 } else { 0 });
         output
     }
 
@@ -251,6 +253,31 @@ mod tests {
             .find(|m| m.name == name)
             .unwrap()
             .value
+    }
+
+    #[test]
+    fn interleaved_units_charge_their_extension_before_the_next_unit_runs() {
+        let mut budget = Budget::default();
+        let mut output = Output::default();
+        let mut units =
+            ["source", "preview", "split"].map(|label| Cohort::new(label, 30, None, true));
+        for repetition in 0..RESOURCE_REPETITIONS {
+            for (index, unit) in units.iter_mut().enumerate() {
+                if !due(&[unit], repetition) {
+                    continue;
+                }
+                unit.memory(&mut output, memory(1024)).unwrap();
+                let cpu = if index == 0 && repetition == 1 {
+                    0.08
+                } else {
+                    0.01
+                };
+                unit.cpu(&mut output, cpu).unwrap();
+                extend_after_second_run(&[unit], repetition + 1, 90, &mut budget);
+                assert_eq!(budget.0, if repetition == 0 { 0 } else { 270 });
+            }
+        }
+        assert_eq!(units.map(|unit| unit.cpu.len()), [5, 2, 2]);
     }
 
     #[test]
