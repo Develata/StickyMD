@@ -142,7 +142,7 @@ fn topology(
     input: &mut dyn BufRead,
     output: &mut dyn Write,
 ) -> Result<Preparation, String> {
-    let before = manual_probe::monitors()?;
+    let before = window::monitors()?;
     let primary = before
         .iter()
         .find(|monitor| monitor.primary)
@@ -167,7 +167,7 @@ fn topology(
         output,
         "Move and use StickyMD on the aligned secondary display; complete this scenario's visual observation without changing the display arrangement.",
     )?;
-    if manual_probe::monitors()? != before {
+    if window::monitors()? != before {
         return Err("display rectangles changed during observation".to_owned());
     }
     let mut prepared = Preparation::default();

@@ -429,6 +429,39 @@ pub(crate) fn document(group: ResourceModule, result: &crate::evidence::Evidence
 }
 
 #[test]
+fn receipt_keeps_the_same_idle_cpu_boundary_as_the_integer_gate() {
+    use std::time::Duration;
+
+    let group = ResourceModule::SourcePreview;
+    for processors in [28, 37] {
+        let budget = Duration::from_millis(60 * processors as u64);
+        for nanos in [0, 100] {
+            let cpu = readings::IdleCpu::new(budget + Duration::from_nanos(nanos), processors);
+            let mut result = limit_resource_result(group);
+            for metric in result
+                .measurements
+                .iter_mut()
+                .chain(
+                    result
+                        .samples
+                        .iter_mut()
+                        .flat_map(|sample| &mut sample.measurements),
+                )
+                .filter(|metric| metric.unit == "percent")
+            {
+                metric.value = cpu.percent();
+            }
+            let verdict = validate_receipt(&document(group, &result), group);
+            if nanos == 0 {
+                verdict.unwrap();
+            } else {
+                assert!(verdict.unwrap_err().contains("idle_cpu_max exceeded"));
+            }
+        }
+    }
+}
+
+#[test]
 fn complete_coverage_rejects_missing_duplicate_wrong_count_and_foreign_group() {
     for group in GROUPS {
         let result = valid_resource_result(group);

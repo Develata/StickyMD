@@ -81,7 +81,7 @@ USER waiver 与仍未执行的极端环境项见
 | P14-A60 | 可选诊断失败优先保持范围、前置任务和完整协议；提示只排序，选中失败单元强制重测，正式入口拒绝，计划只读 | Automated | 提示生命周期/失效/范围、组与场景排序、强制重测和 CLI/薄入口回归 | AUTOMATED PASS |
 | P14-A61 | 1 MiB Unicode 大小写不敏感搜索 Release 基准在 Phase 14、本地 Windows 模块与 CI performance 分片各执行一次；test-only/render-only 不误选 | Automated | `runner/headless/tests::phase14_search_measurement_reaches_local_and_ci_windows_plans` + `source_search::tests::phase14_one_mib_unicode_case_insensitive_search_p95_is_bounded` | AUTOMATED PASS |
 | P14-A62 | 基础 Source/Preview/Split 20 KiB 的 40/52/64 MiB 最大 PWS 硬门进入实时采样、等价别名、单 case 缓存与正式组收据；相等通过，超限或缺门拒绝 | Automated | `resource_plan/tests` 的一致超限原始观测、边界及缺门回归 + `runtime/resources/cohort` 首次失败保留回归 | AUTOMATED PASS |
-| P14-A63 | Zoom 的 Source/Preview/Split × 50/100/300% 九个独立内存 cohort、按 `11` #resource-early-stop 所定次数的样本和 30 秒预热由共享注册表持有；旧三场景/短预热收据不能通过完整性检查；缩放压力首末两对须确认，忽略按键的产品不能通过；采样后确认载入的视图与缩放 | Automated | `resource_plan/zoom::tests`、`resource_plan/readings::tests`、fixture preflight、整组缓存覆盖与预算回归；新增原生测量仍待 P14-A46 | AUTOMATED PASS |
+| P14-A63 | Zoom 的 Source/Preview/Split × 50/100/300% 九个独立内存 cohort、按 `11` #resource-early-stop 所定次数的样本和 30 秒预热由共享注册表持有；旧三场景/短预热收据不能通过完整性检查；缩放压力的 200 个按键逐一确认，任何遗漏都使检查失败；采样后确认载入的视图与缩放 | Automated | `resource_plan/zoom::tests`、`resource_plan/readings::tests`、fixture preflight、整组缓存覆盖与预算回归；新增原生测量仍待 P14-A46 | AUTOMATED PASS |
 | P14-A64 | 启动 ready 观测后的累计进程 CPU 与观测延迟单列；失败保留原始样本；显式诊断检查输出隔离及前后桌面环境，不写成功账本；ready 不替代真实焦点观测 | Automated | `runtime/native_diagnostics` 的 CPU 语义、失败保留、真实 Git 输出隔离和末尾环境拒绝回归；`runtime/startup_focus` 焦点判定单测；真实启动仍需对应原生入口 | AUTOMATED PASS |
 | P14-A65 | 九种 Zoom 组合每份内存样本均有完整 60 秒 CPU 观测及既有空闲 CPU 门；内存-only 旧收据不能补齐覆盖 | Automated | `resource_plan/zoom::tests`、整组校验及预算回归；原生验收由 P14-A46 持有 | AUTOMATED PASS |
 | P14-A66 | 三视图 220×120 小窗口三组共用基础场景的 20 KiB/20 公式 fixture；每次的原始内存/CPU、实际尺寸（整数像素，须恰等于按 DPI 换算的值）/DPI/样式及前后对象计数受校验。默认尺寸与普通样式两类对照不再每版测量（USER 2026-12-21，`10`），已有的结果是历史观测 | Automated | `resource_plan/window_comparison`、`runtime/resources/comparison`、`window_control/resource_comparison` 与组指纹回归；正式与人工验收仍分开 | AUTOMATED PASS |
@@ -119,8 +119,8 @@ Expected：相等可通过，超限保留失败样本且返回错误；缺门的
 Failure Signals：超限返回成功、缓存绕过门槛，或失败覆盖成功账本。
 
 P14-A63 Preconditions：九种视图/缩放组合及固定 20 KiB、20 公式、12 图片 fixture。
-Action：核对注册表、实际生成的 fixture、预算及归档覆盖；移除 Source/Preview 样本，或把预热改为 5 秒。
-Expected：每种组合有所定次数的原始内存观测，预热 30 秒；缺项/短预热拒绝，Window/Zoom 仍按完整组诊断复用。
+Action：核对注册表、实际生成的 fixture、预算及归档覆盖；移除 Source/Preview 样本，或把预热改为 5 秒；在缩放压力中遗漏单键，或遗漏多个键并推迟前序写盘。
+Expected：每种组合有所定次数的原始内存观测，预热 30 秒；缺项/短预热拒绝，Window/Zoom 仍按完整组诊断复用。缩放在第一个未确认的键处失败。
 Failure Signals：toolbar 曾切换过某视图就冒充该视图的独立资源 cohort、旧收据升级为新矩阵通过。
 本项只证明工具规则；尚未测量的 Zoom CPU 与 220×120 资源，
 以及真实输入法/视觉项目，不因单元测试通过而变更状态。

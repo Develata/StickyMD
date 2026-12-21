@@ -100,7 +100,7 @@ pub(super) fn run_zoom_resource_measurement(
                         state::confirm_shell(window, ShellStateExpectation::Visible, label)
                     })?;
                     observer.waited(CPU_INTERVAL.as_secs());
-                    cohort.cpu(output, cpu)?;
+                    cohort.cpu(output, &cpu)?;
                     state::confirm_loaded(&directory, window, fixture.sampled_view(), zoom)?;
                     Ok::<_, String>(memory)
                 })();
@@ -136,17 +136,15 @@ fn verify_zoom_relayout_does_not_leak(
     child: &mut Child,
     window: crate::window_control::WindowHandle,
 ) -> Result<i64, String> {
+    state::wait_for_loaded(program_directory, "split", 100)?;
     let before = process_metrics::memory(child)?;
     zoom_cycles(|step| match step {
         CycleStep::Press(key) => state::press(window, key),
-        CycleStep::Confirm(zoom) => {
-            wait_for_config_field(program_directory, &format!("content_zoom_percent = {zoom}"))
-        }
+        CycleStep::Confirm(zoom) => state::wait_for_loaded(program_directory, "split", zoom),
     })
     .map_err(|error| format!("zoom stress: {error}"))?;
     thread::sleep(Duration::from_secs(2));
     ensure_alive(child, "Phase 10 zoom-cycle instance")?;
-    wait_for_config_field(program_directory, "content_zoom_percent = 100")?;
     let after = process_metrics::memory(child)?;
     runtime_report!(
         "Phase 10 zoom cycles before_private_bytes={} after_private_bytes={}",

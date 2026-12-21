@@ -38,12 +38,9 @@ pub(crate) enum CycleStep {
     Confirm(u16),
 }
 
-/// The growth check's key pairs, from 100%. A product that ignores the keys writes nothing and
-/// already stands at 100%, so the first and the last pair must each show both their zooms.
-///
-/// The product writes its configuration in the background, one write at a time, so an earlier
-/// pair's 110% may reach the file late. The last pair therefore zooms out first: no earlier key
-/// leads to 90%, and keys are handled in order, so 90% in the file proves every key before it.
+/// The growth check's key pairs, from 100%. Each key must change the value last seen on disk
+/// before another key is sent. With only one unconfirmed key, an earlier write cannot stand
+/// in for the current response.
 #[cfg(any(windows, test))]
 pub(crate) fn zoom_cycles(
     mut act: impl FnMut(CycleStep) -> Result<(), String>,
@@ -51,16 +48,10 @@ pub(crate) fn zoom_cycles(
     use super::readings::ZoomKey::{In, Out};
     const PAIRS: usize = 100;
     for pair in 1..=PAIRS {
-        let steps = if pair == PAIRS {
-            [(Out, 90), (In, 100)]
-        } else {
-            [(In, 110), (Out, 100)]
-        };
-        for (key, zoom) in steps {
+        for (key, zoom) in [(In, 110), (Out, 100)] {
             act(CycleStep::Press(key))?;
-            if pair == 1 || pair == PAIRS {
-                act(CycleStep::Confirm(zoom))?;
-            }
+            act(CycleStep::Confirm(zoom))
+                .map_err(|error| format!("zoom pair {pair}/{PAIRS}, {key:?}: {error}"))?;
         }
     }
     Ok(())
@@ -112,10 +103,34 @@ mod tests {
     fn a_product_that_ignores_the_keys_cannot_pass_the_growth_check() {
         assert_eq!(cycles(|_| true), Ok((100, 100)));
         assert!(cycles(|_| false).is_err());
-        // It stops handling keys halfway, or for the last pair or key only, standing at 100%
-        // with every earlier write still on its way to the file.
+        // It stops handling keys halfway, or for the last pair or key only.
         for handled in [100, 198, 199] {
             assert!(cycles(|sent| sent < handled).is_err(), "{handled}");
+        }
+    }
+
+    #[test]
+    fn late_writes_from_pairs_98_and_99_cannot_confirm_pair_100() {
+        // With the old reversed last pair, pair 98's Out wrote 90%, pair 99's In wrote
+        // 100%, and both keys of pair 100 were dropped. Those two late writes passed.
+        let dropped = [194, 197, 198, 199];
+        assert!(
+            cycles(|sent| !dropped.contains(&sent))
+                .unwrap_err()
+                .contains("zoom pair 98/100, In")
+        );
+    }
+
+    #[test]
+    fn every_isolated_dropped_key_fails_its_own_confirmation() {
+        for dropped in 0..200 {
+            let error = cycles(|sent| sent != dropped).unwrap_err();
+            let pair = dropped / 2 + 1;
+            let key = if dropped % 2 == 0 { "In" } else { "Out" };
+            assert!(
+                error.contains(&format!("zoom pair {pair}/100, {key}")),
+                "{error}"
+            );
         }
     }
 

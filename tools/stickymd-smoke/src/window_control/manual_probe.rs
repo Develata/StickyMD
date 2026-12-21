@@ -4,87 +4,6 @@
 
 use super::*;
 
-#[repr(C)]
-struct MonitorInfo {
-    size: u32,
-    monitor: NativeRect,
-    work: NativeRect,
-    flags: u32,
-}
-
-#[link(name = "user32")]
-unsafe extern "system" {
-    fn EnumDisplayMonitors(
-        dc: isize,
-        clip: *const NativeRect,
-        callback: unsafe extern "system" fn(isize, isize, *mut NativeRect, isize) -> i32,
-        data: isize,
-    ) -> i32;
-    fn GetMonitorInfoW(monitor: isize, info: *mut MonitorInfo) -> i32;
-    fn IsIconic(window: isize) -> i32;
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct Monitor {
-    pub(crate) primary: bool,
-    pub(crate) bounds: WindowRect,
-    pub(crate) work: WindowRect,
-}
-
-pub(crate) fn monitors() -> Result<Vec<Monitor>, String> {
-    let mut found: Result<Vec<Monitor>, String> = Ok(Vec::new());
-    // SAFETY: callback is synchronous; its context is exclusively borrowed until return.
-    if unsafe { EnumDisplayMonitors(0, std::ptr::null(), collect, (&raw mut found) as isize) } == 0
-    {
-        return Err(found
-            .err()
-            .unwrap_or_else(|| "cannot enumerate display rectangles".to_owned()));
-    }
-    let mut monitors = found?;
-    monitors.sort_by_key(|monitor| (monitor.bounds.x, monitor.bounds.y));
-    if monitors.is_empty()
-        || monitors.len() > 16
-        || monitors.iter().filter(|m| m.primary).count() != 1
-    {
-        return Err("display topology has no unique primary or exceeds 16 monitors".to_owned());
-    }
-    Ok(monitors)
-}
-
-unsafe extern "system" fn collect(handle: isize, _: isize, _: *mut NativeRect, data: isize) -> i32 {
-    // SAFETY: data is the live Result<Vec<Monitor>, String> supplied to this enumeration.
-    let result = unsafe { &mut *(data as *mut Result<Vec<Monitor>, String>) };
-    let mut info = MonitorInfo {
-        size: std::mem::size_of::<MonitorInfo>() as u32,
-        monitor: NativeRect::default(),
-        work: NativeRect::default(),
-        flags: 0,
-    };
-    // SAFETY: the enumerated monitor is live and info has the advertised Win32 layout.
-    if unsafe { GetMonitorInfoW(handle, &raw mut info) } == 0 {
-        *result = Err("cannot read enumerated display rectangle".to_owned());
-        return 0;
-    }
-    let rect = |r: NativeRect| WindowRect {
-        x: r.left,
-        y: r.top,
-        width: r.right.saturating_sub(r.left).max(0) as u32,
-        height: r.bottom.saturating_sub(r.top).max(0) as u32,
-    };
-    if let Ok(monitors) = result {
-        monitors.push(Monitor {
-            primary: info.flags & 1 != 0,
-            bounds: rect(info.monitor),
-            work: rect(info.work),
-        });
-        if monitors.len() > 16 {
-            *result = Err("more than 16 displays".to_owned());
-            return 0;
-        }
-    }
-    1
-}
-
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct State {
     pub(crate) visible: bool,
@@ -97,20 +16,13 @@ pub(crate) struct State {
 pub(crate) fn state(hwnd: WindowHandle, monitors: &[Monitor]) -> Result<State, String> {
     let rect = window_rect(hwnd)?;
     let visible = is_visible(hwnd)?;
-    // SAFETY: the preceding queries validate the borrowed HWND; IsIconic copies one flag.
-    let minimized = unsafe { IsIconic(hwnd.0) } != 0;
+    let minimized = is_iconic(hwnd)?;
     // The product's 2 DIP sensor strip at this window's DPI (plan 09 #dock-auto-hide).
     let strip = crate::dock_strip::strip_pixels(window_dpi(hwnd));
     let right = i64::from(rect.x) + i64::from(rect.width);
     let bottom = i64::from(rect.y) + i64::from(rect.height);
-    let area = |r: WindowRect| crate::dock_strip::Area {
-        x: r.x,
-        y: r.y,
-        width: r.width,
-        height: r.height,
-    };
-    let works: Vec<_> = monitors.iter().map(|monitor| area(monitor.work)).collect();
-    let collapsed = crate::dock_strip::collapsed_on(area(rect), &works, strip);
+    let works: Vec<_> = monitors.iter().map(|monitor| monitor.work.into()).collect();
+    let collapsed = crate::dock_strip::collapsed_on(rect.into(), &works, strip);
     let expanded = visible
         && !minimized
         && monitors.iter().any(|m| {

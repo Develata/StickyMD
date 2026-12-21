@@ -31,7 +31,8 @@ use observations::required_gates;
 pub(crate) const REPETITIONS: usize = 5;
 pub(crate) const WARMUP_SECONDS: u64 = 30;
 pub(crate) const CPU_SECONDS: u64 = 60;
-pub(crate) const IDLE_CPU_PERCENT_LIMIT: f64 = 0.1;
+const IDLE_CPU_BUDGET_DIVISOR: u128 = 1_000;
+pub(crate) const IDLE_CPU_PERCENT_LIMIT: f64 = 100.0 / IDLE_CPU_BUDGET_DIVISOR as f64;
 pub(crate) const HIDDEN_PRIVATE_WORKING_SET_LIMIT: u64 = 36 * 1024 * 1024;
 pub(crate) const ZOOM_PRIVATE_GROWTH_LIMIT: u64 = 8 * 1024 * 1024;
 pub(crate) const GROUPS: [ResourceModule; 5] = [

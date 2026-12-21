@@ -26,6 +26,28 @@ pub(crate) struct EvidenceMeasurement {
     pub(crate) value: f64,
 }
 
+impl EvidenceMeasurement {
+    fn json(&self) -> String {
+        let metric = self.name.rsplit('.').next().unwrap_or(&self.name);
+        // Round-trip idle CPU observations and summaries so a tick over the gate
+        // is not rounded down to the limit in the receipt.
+        let value = if self.unit == "percent"
+            && matches!(
+                metric,
+                "idle_cpu" | "idle_cpu_max" | "idle_cpu_median" | "idle_cpu_p95"
+            ) {
+            self.value.to_string()
+        } else {
+            format!("{:.6}", self.value)
+        };
+        format!(
+            "{{\"name\":\"{}\",\"unit\":\"{}\",\"value\":{value}}}",
+            escape_json(&self.name),
+            escape_json(&self.unit),
+        )
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct EvidenceGate {
     pub(crate) metric: String,
@@ -41,6 +63,110 @@ pub(crate) struct EvidenceSample {
     pub(crate) run: usize,
     pub(crate) shared_from: Option<String>,
     pub(crate) measurements: Vec<EvidenceMeasurement>,
+}
+
+/// Runtime results retain measurements even when the final cleanup fails.
+#[cfg(any(windows, test))]
+pub(crate) mod runtime_result {
+    use super::{EvidenceGate, EvidenceMeasurement, EvidenceSample};
+
+    pub(crate) struct RuntimeEvidence {
+        pub(crate) measurements: Vec<EvidenceMeasurement>,
+        pub(crate) gates: Vec<EvidenceGate>,
+        pub(crate) samples: Vec<EvidenceSample>,
+        pub(crate) gate_failure: Option<String>,
+    }
+
+    impl RuntimeEvidence {
+        pub(crate) fn passed(measurements: Vec<EvidenceMeasurement>) -> Self {
+            Self {
+                measurements,
+                gates: Vec::new(),
+                samples: Vec::new(),
+                gate_failure: None,
+            }
+        }
+    }
+
+    /// A failed cleanup fails the task, but never hides the error that came first.
+    pub(crate) fn with_cleanup<T>(
+        outcome: Result<T, String>,
+        cleanup: Result<(), String>,
+    ) -> Result<T, String> {
+        match (outcome, cleanup) {
+            (outcome, Ok(())) => outcome,
+            (Ok(_), Err(error)) => Err(error),
+            (Err(original), Err(error)) => Err(format!("{original}; cleanup also failed: {error}")),
+        }
+    }
+
+    pub(crate) fn with_runtime_cleanup(
+        result: Result<RuntimeEvidence, String>,
+        cleanup: Result<(), String>,
+    ) -> Result<RuntimeEvidence, String> {
+        match (result, cleanup) {
+            (Ok(mut evidence), Err(error)) => {
+                evidence.gate_failure =
+                    with_cleanup(evidence.gate_failure.take().map_or(Ok(()), Err), Err(error))
+                        .err();
+                Ok(evidence)
+            }
+            (result, cleanup) => with_cleanup(result, cleanup),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_failed_cleanup_is_reported_without_hiding_the_first_error() {
+            let failed = |text: &str| Err::<(), _>(text.to_owned());
+            assert_eq!(with_cleanup(Ok(7), Ok(())), Ok(7));
+            assert_eq!(with_cleanup(Ok(7), failed("stuck")), Err("stuck".into()));
+            assert_eq!(with_cleanup(failed("over"), Ok(())), failed("over"));
+            assert_eq!(
+                with_cleanup(failed("over"), failed("stuck")),
+                failed("over; cleanup also failed: stuck")
+            );
+        }
+
+        #[test]
+        fn cleanup_failure_keeps_samples_for_both_passing_and_failing_measurements() {
+            let measurements = vec![EvidenceMeasurement {
+                name: "ready".into(),
+                unit: "ms".into(),
+                value: 123.0,
+            }];
+            let gates = vec![EvidenceGate {
+                metric: "ready".into(),
+                comparator: "<=".into(),
+                value: 550.0,
+                unit: "ms".into(),
+                source: "startup budget".into(),
+            }];
+            let samples = vec![EvidenceSample {
+                cohort: "warm".into(),
+                run: 1,
+                shared_from: None,
+                measurements: measurements.clone(),
+            }];
+            for (gate_failure, expected) in [
+                (None, "stuck"),
+                (Some("over"), "over; cleanup also failed: stuck"),
+            ] {
+                let mut evidence = RuntimeEvidence::passed(measurements.clone());
+                evidence.gates = gates.clone();
+                evidence.samples = samples.clone();
+                evidence.gate_failure = gate_failure.map(str::to_owned);
+                let result = with_runtime_cleanup(Ok(evidence), Err("stuck".into())).unwrap();
+                assert_eq!(result.measurements, measurements);
+                assert_eq!(result.gates, gates);
+                assert_eq!(result.samples, samples);
+                assert_eq!(result.gate_failure.as_deref(), Some(expected));
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -282,12 +408,7 @@ pub(crate) fn render_json(
             if measurement_index > 0 {
                 output.push(',');
             }
-            output.push_str(&format!(
-                "{{\"name\":\"{}\",\"unit\":\"{}\",\"value\":{:.6}}}",
-                escape_json(&measurement.name),
-                escape_json(&measurement.unit),
-                measurement.value,
-            ));
+            output.push_str(&measurement.json());
         }
         output.push_str("],\"gates\":[");
         for (gate_index, gate) in result.gates.iter().enumerate() {
@@ -321,12 +442,7 @@ pub(crate) fn render_json(
                 if measurement_index > 0 {
                     output.push(',');
                 }
-                output.push_str(&format!(
-                    "{{\"name\":\"{}\",\"unit\":\"{}\",\"value\":{:.6}}}",
-                    escape_json(&measurement.name),
-                    escape_json(&measurement.unit),
-                    measurement.value,
-                ));
+                output.push_str(&measurement.json());
             }
             output.push_str("]}");
         }

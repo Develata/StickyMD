@@ -8,11 +8,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::dock_strip::primary_edge_collapsed;
+use crate::evidence::runtime_result::{RuntimeEvidence, with_cleanup, with_runtime_cleanup};
 use crate::evidence::{EvidenceGate, EvidenceMeasurement, EvidenceSample};
 use crate::managed_process::{self, ChildGuard};
 use crate::process_metrics::{self, MemorySample};
 use crate::ready_event::ReadyEvent;
 use crate::resource_plan::ImageResourceFixture;
+use crate::resource_plan::readings::IdleCpu;
 use crate::runner::RuntimeScenario;
 
 const START_TIMEOUT: Duration = Duration::from_secs(10);
@@ -118,16 +121,7 @@ pub(crate) fn run(
             .map(|()| RuntimeEvidence::passed(Vec::new()))
     };
     let cleanup = with_cleanup(stop_children(&mut children), cleanup_root(&root));
-    match (result, cleanup) {
-        // A failed measurement still carries its samples: the cleanup error joins its own.
-        (Ok(mut evidence), Err(error)) if evidence.gate_failure.is_some() => {
-            evidence.gate_failure = evidence
-                .gate_failure
-                .map(|original| format!("{original}; cleanup also failed: {error}"));
-            Ok(evidence)
-        }
-        (result, cleanup) => with_cleanup(result, cleanup),
-    }
+    with_runtime_cleanup(result, cleanup)
 }
 
 const fn requires_measurement_isolation(scenario: RuntimeScenario) -> bool {
@@ -140,24 +134,6 @@ const fn requires_measurement_isolation(scenario: RuntimeScenario) -> bool {
             | RuntimeScenario::WindowResources
             | RuntimeScenario::ZoomResources
     )
-}
-
-pub(crate) struct RuntimeEvidence {
-    pub(crate) measurements: Vec<EvidenceMeasurement>,
-    pub(crate) gates: Vec<EvidenceGate>,
-    pub(crate) samples: Vec<EvidenceSample>,
-    pub(crate) gate_failure: Option<String>,
-}
-
-impl RuntimeEvidence {
-    fn passed(measurements: Vec<EvidenceMeasurement>) -> Self {
-        Self {
-            measurements,
-            gates: Vec::new(),
-            samples: Vec::new(),
-            gate_failure: None,
-        }
-    }
 }
 
 fn run_inner(
@@ -1347,7 +1323,7 @@ fn measure_idle_cpu(
     logical_processors: usize,
     window: crate::window_control::WindowHandle,
     observe: impl Fn(&Child) -> Result<(), String>,
-) -> Result<f64, String> {
+) -> Result<IdleCpu, String> {
     const BUCKETS: u32 = 6;
     let before = process_metrics::cpu_time(child)?;
     let wall_started = Instant::now();
@@ -1383,13 +1359,11 @@ fn measure_idle_cpu(
         previous_cpu = current_cpu;
         previous_wall = current_wall;
     }
-    let cpu = crate::resource_plan::readings::idle_cpu_percent(
-        previous_cpu.saturating_sub(before),
-        logical_processors,
-    );
+    let cpu = IdleCpu::new(previous_cpu.saturating_sub(before), logical_processors);
     runtime_report!(
-        "resource cpu mode={mode} interval_seconds={:.3} average_percent={cpu:.6}",
-        previous_wall.duration_since(wall_started).as_secs_f64()
+        "resource cpu mode={mode} interval_seconds={:.3} average_percent={:.6}",
+        previous_wall.duration_since(wall_started).as_secs_f64(),
+        cpu.percent()
     );
     Ok(cpu)
 }
@@ -1470,22 +1444,7 @@ fn observe_shell(window: crate::window_control::WindowHandle) -> Result<ShellObs
 
 fn shell_matches(observed: &ShellObservation, expectation: ShellStateExpectation) -> bool {
     let rect_right = i64::from(observed.rect.x) + i64::from(observed.rect.width);
-    let rect_bottom = i64::from(observed.rect.y) + i64::from(observed.rect.height);
     let work_right = i64::from(observed.work.x) + i64::from(observed.work.width);
-    let left_sensor = rect_right - i64::from(observed.work.x);
-    let right_sensor = work_right - i64::from(observed.rect.x);
-    let top_sensor = rect_bottom - i64::from(observed.work.y);
-    let edge_collapsed = |edge| match edge {
-        crate::window_control::PrimaryDockEdge::Left => {
-            observed.rect.x < observed.work.x && (1..=16).contains(&left_sensor)
-        }
-        crate::window_control::PrimaryDockEdge::Right => {
-            rect_right > work_right && (1..=16).contains(&right_sensor)
-        }
-        crate::window_control::PrimaryDockEdge::Top => {
-            observed.rect.y < observed.work.y && (1..=16).contains(&top_sensor)
-        }
-    };
     let edge_expanded = |edge| match edge {
         crate::window_control::PrimaryDockEdge::Left => {
             (observed.rect.x - observed.work.x).abs() <= 1
@@ -1499,7 +1458,9 @@ fn shell_matches(observed: &ShellObservation, expectation: ShellStateExpectation
         ShellStateExpectation::Visible => observed.visible && observed.stable_geometry,
         ShellStateExpectation::Hidden => !observed.visible,
         ShellStateExpectation::PrimaryEdgeCollapsed(edge) => {
-            observed.visible && observed.stable_geometry && edge_collapsed(edge)
+            observed.visible
+                && observed.stable_geometry
+                && primary_edge_collapsed(observed.rect.into(), observed.work.into(), edge)
         }
         ShellStateExpectation::PrimaryEdgeExpanded(edge) => {
             observed.visible && observed.stable_geometry && edge_expanded(edge)
@@ -2452,15 +2413,6 @@ fn stop_children(children: &mut [ChildGuard]) -> Result<(), String> {
         .fold(Ok(()), with_cleanup)
 }
 
-/// A failed cleanup fails the task, but never hides the error that came first.
-fn with_cleanup<T>(outcome: Result<T, String>, cleanup: Result<(), String>) -> Result<T, String> {
-    match (outcome, cleanup) {
-        (outcome, Ok(())) => outcome,
-        (Ok(_), Err(error)) => Err(error),
-        (Err(original), Err(error)) => Err(format!("{original}; cleanup also failed: {error}")),
-    }
-}
-
 fn cleanup_root(root: &Path) -> Result<(), String> {
     let temporary = std::env::temp_dir();
     let safe_name = root
@@ -2537,41 +2489,87 @@ mod tests {
         super::cleanup_root(&root).unwrap();
     }
 
+    const WAITING_CHILD_ENV: &str = "STICKYMD_SMOKE_WAITING_CHILD";
+
     #[test]
-    fn a_failed_cleanup_is_reported_without_hiding_the_first_error() {
-        let failed = |text: &str| Err::<(), _>(text.to_owned());
-        assert_eq!(super::with_cleanup(Ok(7), Ok(())), Ok(7));
-        assert_eq!(
-            super::with_cleanup(Ok(7), failed("stuck")),
-            Err("stuck".into())
-        );
-        assert_eq!(super::with_cleanup(failed("over"), Ok(())), failed("over"));
-        assert_eq!(
-            super::with_cleanup(failed("over"), failed("stuck")),
-            failed("over; cleanup also failed: stuck")
-        );
+    #[ignore = "subprocess fixture for the exit timeout test"]
+    fn waiting_child_fixture() {
+        use std::io::Read;
+
+        if let Some(ready) = std::env::var_os(WAITING_CHILD_ENV) {
+            super::fs::File::create_new(ready).unwrap();
+            // The parent keeps the write end open until termination. If it goes away,
+            // the pipe closes and this fixture can exit on its own.
+            assert_eq!(std::io::stdin().read(&mut [0]).unwrap(), 0);
+        }
     }
 
     #[test]
     fn a_process_that_does_not_exit_is_stopped_and_reported() {
-        const WAITING_CHILD_ENV: &str = "STICKYMD_SMOKE_WAITING_CHILD";
-        if std::env::var_os(WAITING_CHILD_ENV).is_some() {
-            std::thread::sleep(Duration::from_secs(60));
-            return;
-        }
-        let mut command = super::Command::new(std::env::current_exe().unwrap());
+        let root = super::create_smoke_root().unwrap();
+        let ready = root.join("waiting");
+        let result = test_exit_timeout(&ready);
+        super::with_cleanup(result, super::cleanup_root(&root)).unwrap();
+    }
+
+    fn test_exit_timeout(ready: &super::Path) -> Result<(), String> {
+        let mut command = super::Command::new(
+            std::env::current_exe()
+                .map_err(|error| format!("cannot locate test executable: {error}"))?,
+        );
         command
             .args([
                 "--exact",
-                "runtime::tests::a_process_that_does_not_exit_is_stopped_and_reported",
+                "runtime::tests::waiting_child_fixture",
+                "--ignored",
             ])
-            .env(WAITING_CHILD_ENV, "1")
+            .stdin(super::Stdio::piped())
             .stdout(super::Stdio::null());
-        let mut child = super::ChildGuard::spawn(&mut command, "start waiting fixture").unwrap();
-        let error = super::wait_for_exit(&mut child, Duration::from_millis(100)).unwrap_err();
-        assert!(error.contains("did not exit within"), "{error}");
-        assert!(!error.contains("cleanup"), "{error}");
-        assert!(!child.is_running().unwrap());
+
+        // A helper that exits without entering its wait must fail before the timeout test.
+        let mut exited = super::ChildGuard::spawn(
+            command.env_remove(WAITING_CHILD_ENV),
+            "start fixture without readiness",
+        )?;
+        let result = match wait_for_fixture(&mut exited, ready) {
+            Err(error) if error.contains("exited early") => Ok(()),
+            result => Err(format!(
+                "expected fixture to exit before readiness, got {result:?}"
+            )),
+        };
+        super::with_cleanup(result, exited.kill_and_wait())?;
+
+        command.env(WAITING_CHILD_ENV, ready);
+        let mut child = super::ChildGuard::spawn(&mut command, "start waiting fixture")?;
+        let result = (|| {
+            wait_for_fixture(&mut child, ready)?;
+            match super::wait_for_exit(&mut child, Duration::from_millis(100)) {
+                Err(error)
+                    if error.contains("did not exit within") && !error.contains("cleanup") =>
+                {
+                    if child.is_running()? {
+                        return Err("timed-out fixture was not stopped".into());
+                    }
+                    Ok(())
+                }
+                result => Err(format!("expected a clean timeout, got {result:?}")),
+            }
+        })();
+        super::with_cleanup(result, child.kill_and_wait())
+    }
+
+    fn wait_for_fixture(child: &mut super::ChildGuard, ready: &super::Path) -> Result<(), String> {
+        let deadline = super::Instant::now() + super::START_TIMEOUT;
+        loop {
+            super::ensure_alive(child, "waiting fixture before readiness")?;
+            if ready.try_exists().map_err(|error| error.to_string())? {
+                return Ok(());
+            }
+            if super::Instant::now() >= deadline {
+                return Err("waiting fixture did not signal readiness".into());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     use std::time::Duration;

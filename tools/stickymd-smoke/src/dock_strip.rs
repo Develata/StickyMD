@@ -1,6 +1,4 @@
-//! The collapsed dock strip as the manual recorder judges it: the window sits past one edge of
-//! a work area and leaves exactly the product's sensor strip inside it. Platform-free, so the
-//! rule is tested on every host; the Windows probe supplies the rectangles and the DPI.
+//! Platform-neutral geometry for the manual, runtime and G4 dock strip checks.
 //! plan_ref: docs/plan/09_windows_shell.md#dock-auto-hide
 
 /// The sensor strip a collapsed window keeps (plan 09 #dock-auto-hide, "保留 2 DIP 感应条"),
@@ -17,6 +15,57 @@ pub(crate) struct Area {
     pub(crate) height: u32,
 }
 
+impl Area {
+    pub(crate) fn right(self) -> i64 {
+        i64::from(self.x) + i64::from(self.width)
+    }
+
+    pub(crate) fn bottom(self) -> i64 {
+        i64::from(self.y) + i64::from(self.height)
+    }
+
+    pub(crate) fn intersection_area(self, other: Self) -> u64 {
+        let width = self.right().min(other.right()) - i64::from(self.x.max(other.x));
+        let height = self.bottom().min(other.bottom()) - i64::from(self.y.max(other.y));
+        width.max(0) as u64 * height.max(0) as u64
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PrimaryDockEdge {
+    Left,
+    Right,
+    Top,
+}
+
+impl PrimaryDockEdge {
+    pub(crate) const ALL: [Self; 3] = [Self::Left, Self::Right, Self::Top];
+}
+
+/// The primary-edge check tolerates a 1–16 px strip and can be applied to any work area.
+/// The window must also overlap the edge along its length, so matching coordinates alone
+/// do not suffice on a staggered monitor.
+pub(crate) fn primary_edge_collapsed(window: Area, work: Area, edge: PrimaryDockEdge) -> bool {
+    let vertical = i64::from(window.y.max(work.y)) < window.bottom().min(work.bottom());
+    let horizontal = i64::from(window.x.max(work.x)) < window.right().min(work.right());
+    let sensor = 1..=16;
+    match edge {
+        PrimaryDockEdge::Left => {
+            vertical && window.x < work.x && sensor.contains(&(window.right() - i64::from(work.x)))
+        }
+        PrimaryDockEdge::Right => {
+            vertical
+                && window.right() > work.right()
+                && sensor.contains(&(work.right() - i64::from(window.x)))
+        }
+        PrimaryDockEdge::Top => {
+            horizontal
+                && window.y < work.y
+                && sensor.contains(&(window.bottom() - i64::from(work.y)))
+        }
+    }
+}
+
 /// The strip in physical pixels at `dpi` (96 is 100%), rounded as the probe's DIP conversion
 /// rounds.
 pub(crate) fn strip_pixels(dpi: u32) -> i64 {
@@ -26,11 +75,11 @@ pub(crate) fn strip_pixels(dpi: u32) -> i64 {
 /// Whether `window` is collapsed against the left, right or top edge of one of `works`, leaving
 /// exactly `strip` pixels inside it and lying within that work area along the other axis.
 pub(crate) fn collapsed_on(window: Area, works: &[Area], strip: i64) -> bool {
-    let right = i64::from(window.x) + i64::from(window.width);
-    let bottom = i64::from(window.y) + i64::from(window.height);
+    let right = window.right();
+    let bottom = window.bottom();
     works.iter().any(|w| {
-        let wr = i64::from(w.x) + i64::from(w.width);
-        let wb = i64::from(w.y) + i64::from(w.height);
+        let wr = w.right();
+        let wb = w.bottom();
         let vertical = window.y >= w.y && bottom <= wb;
         let horizontal = window.x >= w.x && right <= wr;
         (vertical && window.x < w.x && right - i64::from(w.x) == strip)
@@ -99,5 +148,33 @@ mod tests {
             height: 200,
         };
         assert!(!collapsed_on(inside, &[WORK], strip_pixels(96)));
+    }
+
+    #[test]
+    fn primary_collapse_requires_a_strip_in_range_and_overlap_along_the_edge() {
+        for (name, edge) in ["left", "right", "top"]
+            .into_iter()
+            .zip(PrimaryDockEdge::ALL)
+        {
+            for (pixels, expected) in [(0, false), (1, true), (16, true), (17, false)] {
+                assert_eq!(
+                    primary_edge_collapsed(collapsed(name, pixels), WORK, edge),
+                    expected
+                );
+            }
+            let mut past_end = collapsed(name, 10);
+            match edge {
+                PrimaryDockEdge::Left | PrimaryDockEdge::Right => {
+                    past_end.y = WORK.height as i32 - 1
+                }
+                PrimaryDockEdge::Top => past_end.x = WORK.width as i32 - 1,
+            }
+            assert!(primary_edge_collapsed(past_end, WORK, edge));
+            match edge {
+                PrimaryDockEdge::Left | PrimaryDockEdge::Right => past_end.y += 1,
+                PrimaryDockEdge::Top => past_end.x += 1,
+            }
+            assert!(!primary_edge_collapsed(past_end, WORK, edge));
+        }
     }
 }

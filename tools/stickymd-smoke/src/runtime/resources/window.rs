@@ -105,7 +105,7 @@ pub(super) fn run_window_resource_measurement(
                     |_| confirm_shell(window, ShellStateExpectation::Visible, "visible-source"),
                 )?;
                 observer.waited(CPU_INTERVAL.as_secs());
-                visible_cohort.cpu(output, cpu)?;
+                visible_cohort.cpu(output, &cpu)?;
                 crate::window_control::move_to_primary_left_edge(window)?;
                 wait_for_config_field(&directory, "dock_edge = \"left\"")?;
                 crate::window_control::park_cursor_at_primary_right(window)?;
@@ -148,7 +148,7 @@ pub(super) fn run_window_resource_measurement(
                     |_| confirm_shell(window, COLLAPSED, "docked-collapsed"),
                 )?;
                 observer.waited(CPU_INTERVAL.as_secs());
-                collapsed_cohort.cpu(output, cpu)?;
+                collapsed_cohort.cpu(output, &cpu)?;
                 if repetition == 0 {
                     observer.stage("window-stress", repetition + 1, "stress", 0)?;
                     let [before, after] =
@@ -205,7 +205,7 @@ pub(super) fn run_window_resource_measurement(
                     |_| confirm_shell(window, ShellStateExpectation::Hidden, "hidden-to-tray"),
                 )?;
                 observer.waited(CPU_INTERVAL.as_secs());
-                hidden_cohort.cpu(output, cpu)?;
+                hidden_cohort.cpu(output, &cpu)?;
                 let observed_note = fs::read(&note)
                     .map_err(|error| format!("cannot verify hidden resource baseline: {error}"))?;
                 if observed_note != baseline_note {

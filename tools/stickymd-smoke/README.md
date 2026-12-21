@@ -207,12 +207,15 @@ observations do not silently gain a newly invented threshold.
 Zoom measures Source, Preview and Split separately at 50/100/300%, with fresh-process
 observations and a 30-second warmup for each combination. Source and
 Preview cohorts never visit another view before sampling. The existing Split
-toolbar checks and 100-cycle growth check remain; the written configuration must show
-the first cycle at 110% and 100%, and the last, which zooms out first, at 90% and 100%. Coverage, wait budgeting and
+toolbar checks and 100-cycle growth check remain. Every pair goes from 100% to 110%
+and back to 100%. Each key must produce its new value in the written configuration
+before the next key is sent. The growth check exercises repeated relayout with a
+persistence wait between keys. Coverage, wait budgeting and
 execution use `resource_plan/zoom.rs`; old three-cohort or five-second-warmup
 receipts cannot claim the current matrix. Every observation also measures the
-full 60-second idle CPU interval. The fixed wait budget is 1,620 to 4,050 seconds,
-excluding launch/probe/stress costs; memory-only archives fail current coverage.
+full 60-second idle CPU interval. The fixed wait budget of 1,620 to 4,050 seconds
+excludes launch, probes and stress (the zoom stress's per-key persistence waits among them).
+The stress stage reports 0 s of fixed-wait progress. Memory-only archives fail current coverage.
 
 The Window group additionally measures Source, Preview and Split in the smallest window,
 220×120 DIP, with the base cases' note, 100% zoom, warmup and 60-second CPU sampling.

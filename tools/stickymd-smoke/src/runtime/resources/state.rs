@@ -2,14 +2,30 @@
 //! plan_ref: docs/plan/11_testing_and_release.md#resource-module-qualification
 
 use super::super::*;
-use crate::resource_plan::readings::{ZoomKey, wrote_loaded_state, zoom_step};
-use crate::window_control::{PrimaryDockEdge, WindowHandle};
+use crate::resource_plan::readings::{ZoomKey, window_is_shown, wrote_loaded_state, zoom_step};
+use crate::window_control::{self, WindowHandle};
 
 pub(super) fn confirm_shell(
     window: WindowHandle,
     expected: ShellStateExpectation,
     label: &str,
 ) -> Result<(), String> {
+    if expected == ShellStateExpectation::Visible {
+        let work_areas: Vec<_> = window_control::monitors()?
+            .iter()
+            .map(|monitor| monitor.work.into())
+            .collect();
+        let rect = window_control::window_rect(window)?;
+        let visible = window_control::is_visible(window)?;
+        let iconic = window_control::is_iconic(window)?;
+        return if window_is_shown(visible, iconic, rect.into(), &work_areas) {
+            Ok(())
+        } else {
+            Err(format!(
+                "{label} was sampled outside its state: expected=Visible actual=visible={visible} iconic={iconic} rect={rect:?} work_areas={work_areas:?}"
+            ))
+        };
+    }
     judge(&observe_shell(window)?, expected, label)
 }
 
@@ -18,27 +34,7 @@ fn judge(
     expected: ShellStateExpectation,
     label: &str,
 ) -> Result<(), String> {
-    // Shown on screen, not only marked visible: a window collapsed to its edge strip is also
-    // visible, and so is a minimized one, which Windows keeps at x = -32000. It need not hold
-    // still between two looks, as a window at its edge must.
-    const MINIMIZED_X: i32 = -32_000;
-    let in_state = match expected {
-        ShellStateExpectation::Visible => {
-            observed.visible
-                && observed.rect.x > MINIMIZED_X
-                && ![
-                    PrimaryDockEdge::Left,
-                    PrimaryDockEdge::Right,
-                    PrimaryDockEdge::Top,
-                ]
-                .into_iter()
-                .any(|edge| {
-                    shell_matches(observed, ShellStateExpectation::PrimaryEdgeCollapsed(edge))
-                })
-        }
-        _ => shell_matches(observed, expected),
-    };
-    if in_state {
+    if shell_matches(observed, expected) {
         Ok(())
     } else {
         Err(format!(
@@ -66,6 +62,15 @@ pub(super) fn confirm_loaded(
     let (key, zoom) = zoom_step(percent);
     crate::window_control::focus_window(window)?;
     press(window, key)?;
+    wait_for_loaded(program_directory, view, zoom)
+        .map_err(|error| format!("{view} at {percent}% was not confirmed: {error}"))
+}
+
+pub(super) fn wait_for_loaded(
+    program_directory: &Path,
+    view: &str,
+    zoom: u16,
+) -> Result<(), String> {
     let path = program_directory.join("note/config.toml");
     let deadline = Instant::now() + START_TIMEOUT;
     while Instant::now() < deadline {
@@ -77,7 +82,7 @@ pub(super) fn confirm_loaded(
         thread::sleep(Duration::from_millis(25));
     }
     Err(format!(
-        "{view} at {percent}% was not confirmed: one zoom step wrote no {zoom}% to {} within {} seconds",
+        "no {view} at {zoom}% was written to {} within {} seconds",
         path.display(),
         START_TIMEOUT.as_secs()
     ))
@@ -87,7 +92,8 @@ pub(super) fn confirm_loaded(
 mod tests {
     use super::*;
     use crate::window_control::{
-        CursorFacts, LayeredAlpha, WindowActivationFacts, WindowRect, WindowStyleFacts,
+        CursorFacts, LayeredAlpha, PrimaryDockEdge, WindowActivationFacts, WindowRect,
+        WindowStyleFacts,
     };
 
     #[test]
@@ -138,11 +144,5 @@ mod tests {
         let collapsed = ShellStateExpectation::PrimaryEdgeCollapsed(PrimaryDockEdge::Left);
         judge(&at(true, -514), collapsed, "docked-collapsed").unwrap();
         assert!(judge(&at(true, 0), collapsed, "docked-collapsed").is_err());
-        let visible = ShellStateExpectation::Visible;
-        judge(&at(true, 0), visible, "visible-source").unwrap();
-        assert!(judge(&at(false, 0), visible, "visible-source").is_err());
-        // Collapsed to a strip, or minimized: both keep the native visible flag.
-        assert!(judge(&at(true, -514), visible, "visible-source").is_err());
-        assert!(judge(&at(true, -32_000), visible, "visible-source").is_err());
     }
 }

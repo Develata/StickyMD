@@ -343,7 +343,7 @@ fn measure_case(
                             state::confirm_shell(window, ShellStateExpectation::Visible, mode)
                         })?;
                     observer.waited(CPU_INTERVAL.as_secs());
-                    cohort.cpu(output, cpu)?;
+                    cohort.cpu(output, &cpu)?;
                 }
                 state::confirm_loaded(&directory, window, case.sampled_view(), 100)
             })();

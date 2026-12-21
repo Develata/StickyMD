@@ -42,8 +42,6 @@ pub(super) struct Reading {
     pub cpu_scaled: u128,
     /// The Mach timebase's denominator.
     pub denom: u128,
-    /// The measured window, in seconds: at least 60, at most 60.5.
-    pub window: f64,
     /// The CPU time between the first and the middle sample, scaled as [`Self::cpu_scaled`],
     /// when the middle one surely landed at or before 60 s: then no more than the first 60 s window's.
     pub lower_scaled: Option<u128>,
@@ -87,7 +85,6 @@ impl Reading {
             idle_cpu: metrics.idle_cpu_percent,
             cpu_scaled: ticks(before, after)? * numer,
             denom: u128::from(timebase.1),
-            window: after.elapsed_seconds - before.elapsed_seconds,
             // Its counters may have been read up to the gap later than the first sample's
             // instant suggests, and must still lie within 60 s of them.
             lower_scaled: (lower_window + super::model::READ_GAP_SECONDS <= CPU_SECONDS as f64)
@@ -103,14 +100,10 @@ impl Reading {
         self.cpu_scaled as f64 / self.denom as f64 / (CPU_SECONDS as f64 * 1e7)
     }
 
-    /// CPU time the first 60 s window is shown to hold at least: up to the middle sample when it
-    /// landed at or before 60 s, all of it when the window was exactly 60 s, else none.
+    /// CPU time proven to fall within the first 60 s. The middle sample supplies a bound
+    /// when its recorded interval plus the read gap fits within 60 s.
     fn proven_scaled(&self) -> u128 {
-        if self.window <= CPU_SECONDS as f64 {
-            self.cpu_scaled
-        } else {
-            self.lower_scaled.unwrap_or(0)
-        }
+        self.lower_scaled.unwrap_or(0)
     }
 }
 
