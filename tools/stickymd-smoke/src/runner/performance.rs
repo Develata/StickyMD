@@ -1,10 +1,13 @@
 //! Cargo recipes for serial headless Release measurements.
 //! plan_ref: docs/plan/11_testing_and_release.md#phase-verification-harness
 
-use super::{Task, TaskId, cargo, push_unique};
+use std::collections::BTreeSet;
 
-// Keep Cargo's original feature-resolution contexts. A render-only library
-// build is not interchangeable with the Windows product dependency graph.
+use super::{Task, TaskId, cargo, push_unique};
+use crate::headless::Module;
+
+// Each recipe names the packages that own its tests. `share_test_build` widens them to one
+// selection when a run holds several recipes.
 const WINDOWS: &[&str] = &["-p", "stickymd-win"];
 // The shell's tests live in the Shared Desktop; selecting the host beside it keeps its graph.
 const DESKTOP_WINDOWS: &[&str] = &["-p", "stickymd-desktop", "-p", "stickymd-win"];
@@ -28,8 +31,7 @@ const RENDER_APP_DESKTOP_WINDOWS: &[&str] = &[
     "-p",
     "stickymd-win",
 ];
-// The smoke CLI has no Phase 6/7 performance cases. Selecting the product
-// packages avoids linking its empty Release test targets (including fat LTO).
+// The smoke CLI has no Phase 6/7 performance cases, so it is not selected.
 const PRODUCT: &[&str] = &[
     "-p",
     "stickymd-core",
@@ -61,6 +63,81 @@ fn release_test(
         "--test-threads=1",
     ]);
     Task::Cargo { id, label, args }
+}
+
+/// The packages a Release test recipe selects, or `None` for any other task.
+fn release_test_packages(task: &Task) -> Option<BTreeSet<&'static str>> {
+    let Task::Cargo { args, .. } = task else {
+        return None;
+    };
+    if args.first() != Some(&"test") || !args.contains(&"--release") {
+        return None;
+    }
+    Some(
+        args.windows(2)
+            .take_while(|pair| pair[0] != "--")
+            .filter(|pair| pair[0] == "-p")
+            .map(|pair| pair[1])
+            .collect(),
+    )
+}
+
+/// The tasks as they run: every Release test recipe selects the packages of all of them.
+///
+/// Cargo merges features over the selected packages, so recipes with different `-p` sets compile
+/// the same crates again, each time with fat LTO. One set needs one build. The name filters still
+/// pick the tests, and `runner/test_filters` proves that the added packages hold no match.
+///
+/// Only unit-test targets are built: an integration target would be linked for nothing, since
+/// none holds a Release measurement (also checked there).
+///
+/// The recipes themselves keep the packages that own their tests, because module selection and
+/// its reports are derived from them.
+pub(super) fn share_test_build(mut tasks: Vec<Task>) -> Vec<Task> {
+    let selected: BTreeSet<_> = tasks
+        .iter()
+        .filter_map(release_test_packages)
+        .flatten()
+        .collect();
+    let mut selector = Vec::new();
+    for package in Module::ALL.into_iter().filter_map(Module::package) {
+        if selected.contains(package) {
+            selector.extend(["-p", package]);
+        }
+    }
+    // Cargo refuses `--lib` when no selected package has a library; the Windows host has none.
+    if selected.iter().any(|package| *package != WINDOWS[1]) {
+        selector.push("--lib");
+    }
+    if selected.contains(WINDOWS[1]) {
+        selector.push("--bins");
+    }
+    for task in &mut tasks {
+        if release_test_packages(task).is_none() {
+            continue;
+        }
+        let Task::Cargo { args, .. } = task else {
+            continue;
+        };
+        let mut shared = vec!["test"];
+        shared.extend_from_slice(&selector);
+        let mut own = args.iter().copied().skip(1);
+        while let Some(arg) = own.next() {
+            match arg {
+                "-p" => {
+                    own.next();
+                }
+                "--lib" => {}
+                "--" => {
+                    shared.push(arg);
+                    shared.extend(own.by_ref());
+                }
+                _ => shared.push(arg),
+            }
+        }
+        *args = shared;
+    }
+    tasks
 }
 
 pub(super) fn phase1_markdown_performance() -> Task {

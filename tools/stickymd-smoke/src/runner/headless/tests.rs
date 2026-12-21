@@ -1,6 +1,7 @@
 use super::*;
 use crate::cli::{CiShard, CommandLine};
 use crate::runner::TaskId;
+use crate::runner::performance::share_test_build;
 
 fn request(modules: &[Module], mode: Mode) -> Request {
     Request {
@@ -414,4 +415,102 @@ fn workspace_membership_drift_fails_closed() {
     assert!(verify_workspace_listing("").is_err());
     assert!(verify_workspace_listing(&listing.replace("stickymd-core", "renamed-core")).is_err());
     assert!(verify_workspace_listing(&format!("{listing}new-crate v0.1.0\n")).is_err());
+}
+
+/// The Cargo part of a Release test command: its selector, and everything else in order.
+fn split_release_test(args: &[&'static str]) -> Option<(Vec<&'static str>, Vec<&'static str>)> {
+    if args.first() != Some(&"test") || !args.contains(&"--release") {
+        return None;
+    }
+    let (mut selector, mut rest) = (Vec::new(), Vec::new());
+    let mut iter = args.iter().copied();
+    while let Some(arg) = iter.next() {
+        match arg {
+            "-p" => selector.extend([arg, iter.next().unwrap()]),
+            "--lib" | "--bins" => selector.push(arg),
+            _ => rest.push(arg),
+        }
+    }
+    Some((selector, rest))
+}
+
+#[test]
+fn release_recipes_run_from_one_build_and_change_nothing_else() {
+    let mut plans = Vec::new();
+    for arguments in [
+        &["all", "--ci"][..],
+        &["all", "--ci", "--ci-shard=performance"],
+        &["all", "--performance"],
+        &["phase", "14", "--performance"],
+        &["phase", "05", "--performance"],
+    ] {
+        let options = Options::parse(arguments.iter().map(|a| (*a).to_owned())).unwrap();
+        plans.push(build_plan(&options).unwrap());
+    }
+    for modules in [&[Module::Render][..], &[Module::App, Module::Windows]] {
+        plans.push(plan(&request(modules, Mode::Performance)).unwrap());
+    }
+    for original in plans {
+        let shared = share_test_build(original.clone());
+        assert_eq!(shared.len(), original.len());
+        let mut selectors = BTreeSet::new();
+        for (before, after) in original.iter().zip(&shared) {
+            let (Task::Cargo { args: old, .. }, Task::Cargo { args: new, .. }) = (before, after)
+            else {
+                assert_eq!(before, after);
+                continue;
+            };
+            assert_eq!(before.id(), after.id());
+            assert_eq!(task_label(before), task_label(after));
+            let Some((old_selector, old_rest)) = split_release_test(old) else {
+                assert_eq!(before, after, "only Release test recipes may change");
+                continue;
+            };
+            let (selector, rest) = split_release_test(new).unwrap();
+            assert_eq!(rest, old_rest, "filter and harness arguments must survive");
+            for package in old_selector.iter().filter(|arg| !arg.starts_with('-')) {
+                assert!(selector.contains(package), "{package} was dropped");
+            }
+            selectors.insert(selector);
+        }
+        assert_eq!(
+            selectors.len(),
+            1,
+            "every recipe must select the same build"
+        );
+    }
+}
+
+#[test]
+fn a_shared_build_names_only_target_kinds_its_packages_have() {
+    let selector = |modules: &[Module]| {
+        share_test_build(plan(&request(modules, Mode::Performance)).unwrap())
+            .iter()
+            .find_map(|task| match task {
+                Task::Cargo { args, .. } => split_release_test(args),
+                _ => None,
+            })
+            .unwrap()
+            .0
+    };
+    // The Windows host is a binary: Cargo refuses `--lib` for it alone.
+    assert_eq!(
+        selector(&[Module::Windows]),
+        ["-p", "stickymd-win", "--bins"]
+    );
+    assert_eq!(
+        selector(&[Module::Render]),
+        ["-p", "stickymd-render", "--lib"]
+    );
+    assert_eq!(
+        selector(&[Module::Render, Module::Windows]),
+        [
+            "-p",
+            "stickymd-render",
+            "-p",
+            "stickymd-win",
+            "--lib",
+            "--bins"
+        ]
+    );
 }

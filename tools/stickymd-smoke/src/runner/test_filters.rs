@@ -126,6 +126,35 @@ fn every_name_filter_selects_all_of_its_tests() {
     assert!(errors.is_empty(), "{errors:#?}");
 }
 
+/// `share_test_build` compiles unit-test targets only, so a measurement placed in an integration
+/// test would never run while its task stays green.
+#[test]
+fn no_release_measurement_is_an_integration_test() {
+    let repository =
+        crate::governance::find_repository_root(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let measurements = all()
+        .unwrap()
+        .into_iter()
+        .filter(|task| task.ignored)
+        .collect::<Vec<_>>();
+    assert!(measurements.iter().any(|task| task.filter == "phase6_"));
+    let mut errors = Vec::new();
+    for package in Module::ALL.into_iter().filter(|m| m.package().is_some()) {
+        let root = repository.join(package.root());
+        for task in &measurements {
+            if declared_in(&root, &root.join("tests"), task) {
+                errors.push(format!(
+                    "{}: `{}` also matches an ignored test in {}tests",
+                    task.label,
+                    task.filter,
+                    package.root()
+                ));
+            }
+        }
+    }
+    assert!(errors.is_empty(), "{errors:#?}");
+}
+
 fn declares(text: &str, filter: &str) -> bool {
     declares_test(Path::new("no-such-directory/lib.rs"), text, filter, false)
 }

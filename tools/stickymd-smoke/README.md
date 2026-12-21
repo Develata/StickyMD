@@ -131,7 +131,7 @@ Phase 14 performance includes both Preview selection geometry and the Windows
 1 MiB Unicode case-insensitive Source search benchmark. The latter also runs once
 in `all --ci`'s performance shard and `modules run windows --mode=performance`;
 test-only and render-only plans do not select it. Both use locked Release builds
-and serial test execution, preserving their separate Cargo feature contexts.
+and serial test execution.
 
 `phase-14.ps1 -G3` is the serial exact-candidate Windows desktop lane for
 clipboard, native export, process-kill recovery, and asset-safety checks. Rust
@@ -408,11 +408,12 @@ are run once per request. Governance runs for every request. Workspace membershi
 comes from Cargo; an unregistered member or task target fails closed.
 
 Release test recipes share one Rust implementation in `runner/performance.rs`.
-Phase 6/7 select the product packages, keeping unit and integration targets
-eligible while avoiding the smoke tool's empty Release test programs. Standalone
-render-library recipes retain their original feature context and `--lib` scope;
-they are not widened to the Windows graph. Every measurement still uses the locked
-Release profile and runs serially. Cargo owns artifact freshness and compilation
+Each recipe names the packages that own its tests; module selection and reports use
+that. When a run holds several recipes, all of them select the union of those packages
+and build unit-test targets only, so Cargo resolves one feature set and links each
+fat-LTO test program once. No integration target holds a Release measurement, and
+`runner/test_filters` fails if one appears. `--plan` prints the commands as they run.
+Every measurement still uses the locked Release profile and runs serially. Cargo owns artifact freshness and compilation
 parallelism; no executable path cache bypasses its source checks.
 
 `--plan` prints one JSON document marked `NOT_RUN` and does not execute tests.

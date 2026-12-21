@@ -441,6 +441,8 @@ ignored 缓存与 canonical 账本。原始观测校验复用 `resource_plan/obs
 Headless Release 命令的范围与串行规则映射到 `runner/performance.rs` 和
 `runner/headless/tests`：Phase 6/7 保留三个产品 crate 的全部测试目标，省去无匹配
 用例的 smoke Release 目标；单独 render 的 feature 上下文保持不变。
+自 2026-12-21 起（USER 批准），同一次运行的全部 Release 测试命令改用同一组包，只编译单元测试目标；
+`runner/test_filters` 在集成测试目标出现匹配的性能测试时失败。
 验收方法见 [Phase 11](acceptance-cases/phase-11.md#headless-release-recipe-compatibility)，
 本地测试清单等价不代表远程 CI 耗时或 startup 门已经验收。
 

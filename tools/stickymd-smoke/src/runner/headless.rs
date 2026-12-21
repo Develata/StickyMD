@@ -24,7 +24,7 @@ pub(crate) fn execute(root: &Path, command: &Command) -> Result<(), String> {
         return Ok(());
     };
     verify_workspace(root)?;
-    let tasks = plan(request)?;
+    let tasks = super::performance::share_test_build(plan(request)?);
     if request.plan_only {
         println!("{}", plan_json(request, &tasks));
         return Ok(());

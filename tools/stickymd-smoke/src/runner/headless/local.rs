@@ -103,7 +103,23 @@ impl LocalPlan {
     }
 
     pub(crate) fn describe(&self) -> Result<Vec<Description>, String> {
-        self.tasks.iter().map(describe).collect()
+        // The modules come from the recipe that owns the tests, the command from the task as it runs.
+        self.tasks
+            .iter()
+            .zip(self.runnable())
+            .map(|(task, runnable)| {
+                let mut description = describe(task)?;
+                if let Task::Cargo { args, .. } = runnable {
+                    description.args = args;
+                }
+                Ok(description)
+            })
+            .collect()
+    }
+
+    /// The tasks as `execute` runs them, in the same order.
+    fn runnable(&self) -> Vec<Task> {
+        super::super::performance::share_test_build(self.tasks.clone())
     }
 
     pub(crate) fn execute(&self, root: &Path) -> Result<(), String> {
@@ -121,7 +137,7 @@ impl LocalPlan {
         }
         let mut executable = None;
         let identity = crate::evidence::SourceIdentity::capture(root);
-        for (index, task) in self.tasks.iter().enumerate() {
+        for (index, task) in self.runnable().iter().enumerate() {
             println!("[{}/{}] {}", index + 1, self.tasks.len(), task_label(task));
             let started = Instant::now();
             let outcome = match task {
@@ -300,6 +316,20 @@ mod tests {
             assert!(check.args.contains(&"--locked"), "{}", check.label);
         }
         assert_eq!(descriptions.last().unwrap().modules, [Module::Windows]);
+    }
+
+    #[test]
+    fn a_shared_build_keeps_each_measurement_under_the_module_that_owns_it() {
+        let plan = local(&[Module::Render, Module::App], false, Mode::Performance);
+        let descriptions = plan.describe().unwrap();
+        let search = descriptions
+            .iter()
+            .find(|check| check.label == "Phase 14 source-search Release baseline")
+            .unwrap();
+        assert_eq!(search.modules, [Module::App]);
+        for package in ["stickymd-render", "stickymd-app"] {
+            assert!(search.args.contains(&package), "{:?}", search.args);
+        }
     }
 
     #[test]
