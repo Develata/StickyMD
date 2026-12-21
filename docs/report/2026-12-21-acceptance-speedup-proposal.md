@@ -127,6 +127,12 @@ Phase 11 验收文档与工具 README 中“feature 上下文保持不变、Phas
 
 要核对的风险：统一 feature 组合会改变被测代码的编译配置。改动前后各跑两次，比较每项性能任务的结果。
 
+**核对结果（2026-12-21，Codex 审查提出）：** 用 `cargo tree -e normal,build,dev --target x86_64-pc-windows-msvc` 比较各配方原来的包组合与合并后的组合。
+Phase 3、4、6、7 的依赖与 feature 完全相同。Phase 5（原来只选 render）与 Phase 14 搜索（原来只选 app）各有 5 个包多出 feature：
+两者都有 `bitflags`、`libc`、`once_cell`、`windows-sys`，另外前者有 `serde_core`，后者有 `stickymd-app` 的 `testing`。
+`testing` 在 app 自己的单元测试里本来就等于打开（`cfg(any(test, feature = "testing"))`）；其余是附加的接口与标准库支持。合并后的组合就是 Windows 宿主的组合，更接近产品。
+改动前的 Windows 性能分片（run `50762348656`）实际运行 27 项性能测试。PR 的 CI 跑完后，按名称与各项数值同它比较，并确认后续配方没有再编译；在那之前，这一项未验收。
+
 **合并后重跑相同代码：** 最近 4 次合并中，`main` 的代码与 PR 已测过的逐字节相同。建议仍保留这次运行，因为 PR 要用它写下的缓存，而且没有人需要等它。发布时可以省的是等待：候选构建与 `main` 的 CI 同时进行，两者都通过后才晋升。这要改发布清单第 2 节的顺序。
 
 ## D. 虚拟机的负载等待

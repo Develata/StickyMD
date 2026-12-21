@@ -131,10 +131,15 @@ USER 接受启动 p95 超过 550 ms、G4 首次失败后单独复测通过，以
 彩排用准备冻结的提交在本机构建的包，**不是证据**：不登记进任何账本或收据，不写入
 `dist/exact-candidate*/` 与正式 evidence 路径，也不替代候选上的任何一项验收。
 
-- [ ] macOS：在 `mac-test` 虚拟机运行完整 `mac-gui`，没有 `FAIL`；逐项看过 `NOT_TESTED` 的原因。
+- [ ] macOS：在 `mac-test` 虚拟机运行完整 `mac-gui`，每次用 `--out` 给一个全新的彩排目录（默认目录是正式 evidence 路径，不能用）；
+      没有 `FAIL`，逐项看过 `NOT_TESTED` 的原因。产物不用 `mac-ledger record` 登记。
 - [ ] macOS：下载路径 P18-D03（只移动 `StickyMD.app` 本身后打开）按随包说明走一遍。ZIP 经 Safari 从本机 HTTP 服务下载，
       以取得隔离属性；系统要求密码时由 USER 输入。
-- [ ] Windows：在独占桌面逐个跑过 G3、G4、G5 与一次 Resources 诊断，输出写到 `target/` 下的独立路径。
+- [ ] Windows：在独占桌面逐个跑过 G3、G4、G5 的本地预检。`-G3`、`-G4`、`-G5` 入口只接受已晋升的候选，彩排不用它们；改为在干净的检出里
+      把 `STICKYMD_PREFLIGHT_EXE` 设为本机构建 EXE 的绝对路径，对 `qualification/g3.rs`、`g4/preflight.rs`、`g5/preflight.rs` 中的
+      每个 `*_local_preflight` 各运行一次 `cargo test -p stickymd-smoke --locked <名字> -- --ignored --nocapture --test-threads=1`。
+- [ ] Windows：一次完整的 Resources 诊断，`--evidence-file` 指向 `target/` 下的新路径。所用检出不得有 Source Freeze 或候选收据，
+      否则工具测的是那个候选，不是本机构建。
 - [ ] 发现的问题先修复并重跑受影响的彩排项，再进入 Source Freeze。没有做的彩排项写明原因；彩排缺项不阻断冻结。
 
 ## 1. Source Freeze
