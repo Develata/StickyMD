@@ -67,6 +67,7 @@ pub(super) fn layout_image_block(
             atomic: true,
             start_x: rect.x,
             end_x: rect.right(),
+            hit_row: None,
         }],
     })
 }

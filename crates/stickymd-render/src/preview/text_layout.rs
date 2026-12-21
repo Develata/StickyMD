@@ -2,7 +2,9 @@
 //!
 //! plan_ref: docs/plan/06_markdown_math_rendering.md#native-preview-layout
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -16,6 +18,8 @@ use super::copy::SelectionText;
 use super::layout::{ChunkBuild, LayoutChunk, LayoutContent};
 use super::{PreviewRect, PreviewTextBox, RenderSpan, RenderStyle, SpanAction};
 
+mod inline_objects;
+pub(super) use inline_objects::{InlineItem, InlineLayout, ObjectPlace, layout_inline};
 mod painting;
 mod shape;
 
@@ -35,6 +39,9 @@ pub(super) struct TextSegment {
     action: Option<std::sync::Arc<SpanAction>>,
     atomic: bool,
     tooltip: Option<std::sync::Arc<str>>,
+    /// The stand-in for an atomic object laid out with the text (`inline_objects`): it holds the
+    /// object's place in a line and is neither painted nor hit as text.
+    object: bool,
 }
 
 pub(super) struct TextLayout {
@@ -43,6 +50,17 @@ pub(super) struct TextLayout {
     // pass finishes; only the resulting chunks retain the geometry.
     shaped: Arc<TextShape>,
     segments: Vec<TextSegment>,
+    /// For one-row text placed as an object in a taller row (a formula's error text): that row's
+    /// band from the chunk's top, which its boxes are routed and culled under, and whether the
+    /// row reads right to left there.
+    hit_band: Option<HitBand>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct HitBand {
+    top: f32,
+    height: f32,
+    rtl: bool,
 }
 
 impl TextLayout {
@@ -51,6 +69,7 @@ impl TextLayout {
         Self {
             shaped: Arc::new(TextShape::new(buffer)),
             segments,
+            hit_band: None,
         }
     }
 
@@ -60,20 +79,47 @@ impl TextLayout {
 
     pub(super) fn width(&self) -> f32 {
         self.shaped
-            .buffer
-            .layout_runs()
-            .map(|run| run.line_w)
+            .rows
+            .iter()
+            .map(|row| row.width)
             .fold(0.0, f32::max)
     }
 
     pub(super) fn first_line_metrics(&self, fallback_baseline: f32) -> (f32, f32) {
         self.shaped
-            .buffer
-            .layout_runs()
-            .next()
-            .map_or((1.0, fallback_baseline), |run| {
-                (run.line_w.max(1.0), run.line_y)
+            .rows
+            .first()
+            .map_or((1.0, fallback_baseline), |row| {
+                (row.width.max(1.0), row.baseline)
             })
+    }
+
+    /// Where a line of this text alone would start, from the chunk's top: a list marker lines up
+    /// with it.
+    pub(super) fn line_box_top(&self) -> f32 {
+        self.shaped.first_line_box_top
+    }
+
+    /// Routes this text's boxes under `top..top + height` from the chunk's top, the row it sits
+    /// in as an object, so the hit index groups it with that row; `rtl` places its logical start
+    /// at its right edge. Its boxes keep their own rectangles.
+    pub(super) fn set_hit_band(&mut self, top: f32, height: f32, rtl: bool) {
+        self.hit_band = Some(HitBand { top, height, rtl });
+    }
+
+    /// Whether this text and `other` share one laid-out shape.
+    #[cfg(test)]
+    pub(super) fn shares_shape_with(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.shaped, &other.shaped)
+    }
+
+    /// Whether `glyph` only holds the place of an atomic object (`inline_objects`).
+    fn is_object_glyph(&self, glyph: &cosmic_text::LayoutGlyph) -> bool {
+        glyph
+            .metadata
+            .checked_sub(1)
+            .and_then(|index| self.segments.get(index))
+            .is_some_and(|segment| segment.object)
     }
 
     pub(super) fn mark_atomic_with_tooltip(&mut self, tooltip: std::sync::Arc<str>) {
@@ -101,6 +147,49 @@ struct TextLayoutKey {
 pub(super) struct TextLayoutCache {
     shapes: HashMap<TextLayoutKey, Arc<TextShape>>,
     seen_once: HashSet<TextLayoutKey>,
+    /// Runs laid out around objects (`inline_objects`), under the same bounds.
+    inline: HashMap<inline_objects::InlineKey, inline_objects::InlineShape>,
+    inline_seen_once: HashSet<inline_objects::InlineKey>,
+}
+
+impl TextLayoutCache {
+    fn has_room(&self) -> bool {
+        self.shapes.len() + self.seen_once.len() + self.inline.len() + self.inline_seen_once.len()
+            < MAX_TEXT_LAYOUT_CACHE_ENTRIES
+    }
+}
+
+enum LayoutReuse<'a, V> {
+    Fresh(V),
+    Shared(&'a V),
+}
+
+/// A first sighting reserves a slot; the second stores the shape in that same slot.
+fn reuse_layout<'a, K: Eq + Hash, V>(
+    shapes: &'a mut HashMap<K, V>,
+    seen_once: &mut HashSet<K>,
+    key: K,
+    cacheable: bool,
+    has_room: bool,
+    build: impl FnOnce(&K) -> V,
+) -> LayoutReuse<'a, V> {
+    if !cacheable {
+        return LayoutReuse::Fresh(build(&key));
+    }
+    match shapes.entry(key) {
+        Entry::Occupied(entry) => LayoutReuse::Shared(entry.into_mut()),
+        Entry::Vacant(entry) => {
+            let shape = build(entry.key());
+            if seen_once.remove(entry.key()) {
+                LayoutReuse::Shared(entry.insert(shape))
+            } else {
+                if has_room {
+                    seen_once.insert(entry.into_key());
+                }
+                LayoutReuse::Fresh(shape)
+            }
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -132,6 +221,7 @@ pub(super) fn make_text_chunk(
             action: span.action.clone().map(std::sync::Arc::new),
             atomic: false,
             tooltip: None,
+            object: false,
         });
         span_shapes.push((visual_end, style_key(span.style)));
     }
@@ -148,53 +238,58 @@ pub(super) fn make_text_chunk(
         align: align_key(align),
         wrap: wrap_key(wrap),
     };
-    let shaped = if let Some(shaped) = cache.shapes.get(&key) {
-        Arc::clone(shaped)
-    } else {
-        let mut attributed = Vec::new();
-        let mut start = 0;
-        for (index, span) in spans.iter().enumerate() {
-            let end = key.span_shapes[index].0;
-            append_attributed_runs(
-                &key.visual,
-                start..end,
-                index + 1,
-                span.style,
-                metrics,
-                fonts,
-                &mut attributed,
-            );
-            start = end;
-        }
-        if spans.is_empty() {
-            attributed.push((0..1, Attrs::new().metrics(metrics)));
-        }
-        let mut buffer = Buffer::new_empty(metrics);
-        buffer.set_size(Some(width), None);
-        buffer.set_wrap(wrap);
-        let default = Attrs::new().family(Family::Serif).metrics(metrics);
-        buffer.set_rich_text(
-            attributed
-                .iter()
-                .map(|(range, attrs)| (&key.visual[range.clone()], attrs.clone())),
-            &default,
-            Shaping::Advanced,
-            Some(align),
-        );
-        buffer.shape_until_scroll(font_system, false);
-        let shaped = Arc::new(TextShape::new(buffer));
-        if key.visual.len() <= MAX_TEXT_LAYOUT_CACHE_TEXT_BYTES {
-            if cache.seen_once.remove(&key) {
-                if cache.shapes.len() < MAX_TEXT_LAYOUT_CACHE_ENTRIES {
-                    cache.shapes.insert(key, Arc::clone(&shaped));
-                }
-            } else if cache.shapes.len() + cache.seen_once.len() < MAX_TEXT_LAYOUT_CACHE_ENTRIES {
-                cache.seen_once.insert(key);
+    let cacheable = key.visual.len() <= MAX_TEXT_LAYOUT_CACHE_TEXT_BYTES;
+    let has_room = cache.has_room();
+    let reuse = reuse_layout(
+        &mut cache.shapes,
+        &mut cache.seen_once,
+        key,
+        cacheable,
+        has_room,
+        |key| {
+            let mut attributed = Vec::new();
+            let mut start = 0;
+            for (index, span) in spans.iter().enumerate() {
+                let end = key.span_shapes[index].0;
+                append_attributed_runs(
+                    &key.visual,
+                    start..end,
+                    index + 1,
+                    span.style,
+                    metrics,
+                    fonts,
+                    &mut attributed,
+                );
+                start = end;
             }
-        }
-        shaped
+            if spans.is_empty() {
+                attributed.push((0..1, Attrs::new().metrics(metrics)));
+            }
+            let mut buffer = Buffer::new_empty(metrics);
+            buffer.set_size(Some(width), None);
+            buffer.set_wrap(wrap);
+            let default = Attrs::new().family(Family::Serif).metrics(metrics);
+            buffer.set_rich_text(
+                attributed
+                    .iter()
+                    .map(|(range, attrs)| (&key.visual[range.clone()], attrs.clone())),
+                &default,
+                Shaping::Advanced,
+                Some(align),
+            );
+            buffer.shape_until_scroll(font_system, false);
+            Arc::new(TextShape::new(buffer))
+        },
+    );
+    let shaped = match reuse {
+        LayoutReuse::Fresh(shaped) => shaped,
+        LayoutReuse::Shared(shaped) => Arc::clone(shaped),
     };
-    let layout = TextLayout { shaped, segments };
+    let layout = TextLayout {
+        shaped,
+        segments,
+        hit_band: None,
+    };
     let height = layout.height(metrics.line_height);
     ChunkBuild {
         chunks: vec![LayoutChunk {
@@ -326,37 +421,47 @@ pub(super) fn project_text_boxes_in_rect(
 ) -> Vec<PreviewTextBox> {
     let viewport_top = viewport.y;
     let viewport_bottom = viewport.bottom();
-    let buffer = &layout.shaped.buffer;
     let segments = &layout.segments;
     let mut boxes: Vec<PreviewTextBox> = Vec::new();
     let local_top = viewport_top - y;
     let local_bottom = viewport_bottom - y;
-    let first_row = layout
-        .shaped
-        .rows
-        .partition_point(|row| row.bottom() < local_top);
-    let last_row = layout
-        .shaped
-        .rows
-        .partition_point(|row| row.top <= local_bottom);
+    let (first_row, last_row) = match layout.hit_band {
+        // Text routed under its row's band is visible while the band is.
+        Some(band) if band.top <= local_bottom && band.top + band.height >= local_top => {
+            (0, layout.shaped.rows.len())
+        }
+        Some(_) => return boxes,
+        None => (
+            layout
+                .shaped
+                .rows
+                .partition_point(|row| row.bottom() < local_top),
+            layout
+                .shaped
+                .rows
+                .partition_point(|row| row.top <= local_bottom),
+        ),
+    };
     if last_row <= first_row {
         return boxes;
     }
-    let mut atomic_extents = vec![None::<(f32, f32)>; segments.len()];
-    let mut touched_atomic = Vec::new();
+    let hit_row = layout
+        .hit_band
+        .map(|band| (y + band.top, y + band.top + band.height));
+    // The atomic segments a row touches, with their extents: few per row, so a scan beats an
+    // array as long as all of a long paragraph's segments.
+    let mut atomic_extents: Vec<(usize, f32, f32)> = Vec::new();
     for row in &layout.shaped.rows[first_row..last_row] {
-        let Some(line) = buffer.lines.get(row.logical_line) else {
+        let Some(layout_line) = layout.shaped.run(row) else {
             continue;
         };
-        let Some(layout_line) = line.layout_opt().and_then(|rows| rows.get(row.layout_row)) else {
-            continue;
-        };
-        let row_top = y + row.top;
-        for glyph in &layout_line.glyphs {
+        let (row_top, row_height) = (y + row.top, row.height);
+        for glyph in layout_line.glyphs {
             let Some(index) = glyph.metadata.checked_sub(1) else {
                 continue;
             };
-            let Some(segment) = segments.get(index) else {
+            // An object's stand-in is hit through the object's own box.
+            let Some(segment) = segments.get(index).filter(|segment| !segment.object) else {
                 continue;
             };
             let left = glyph.x.min(glyph.x + glyph.w);
@@ -385,15 +490,16 @@ pub(super) fn project_text_boxes_in_rect(
             let atomic =
                 segment.atomic || segment.visual_range.len() != segment.selection_range.len();
             if atomic {
-                let extent = &mut atomic_extents[index];
-                if extent.is_none() {
-                    touched_atomic.push(index);
+                match atomic_extents
+                    .iter_mut()
+                    .find(|(touched, ..)| *touched == index)
+                {
+                    Some((_, extent_left, extent_right)) => {
+                        *extent_left = extent_left.min(left);
+                        *extent_right = extent_right.max(right);
+                    }
+                    None => atomic_extents.push((index, left, right)),
                 }
-                *extent = Some(
-                    extent.map_or((left, right), |(current_left, current_right)| {
-                        (current_left.min(left), current_right.max(right))
-                    }),
-                );
                 continue;
             }
             if x + right < viewport.x || x + left > viewport.right() {
@@ -426,20 +532,24 @@ pub(super) fn project_text_boxes_in_rect(
                     x: x + left,
                     y: row_top,
                     width: (right - left).max(1.0),
-                    height: row.height,
+                    height: row_height,
                 },
                 action: segment.action.clone(),
                 tooltip: segment.tooltip.clone(),
                 atomic: false,
                 start_x,
                 end_x,
+                hit_row,
             });
         }
-        for index in touched_atomic.drain(..) {
-            let Some((left, right)) = atomic_extents[index].take() else {
-                continue;
-            };
+        let rtl = layout.hit_band.is_some_and(|band| band.rtl);
+        for (index, left, right) in atomic_extents.drain(..) {
             let segment = &segments[index];
+            let (start_x, end_x) = if rtl {
+                (x + right, x + left)
+            } else {
+                (x + left, x + right)
+            };
             boxes.push(PreviewTextBox {
                 selection_range: segment.selection_range.clone(),
                 source_range: segment.source_range,
@@ -447,13 +557,14 @@ pub(super) fn project_text_boxes_in_rect(
                     x: x + left,
                     y: row_top,
                     width: (right - left).max(1.0),
-                    height: row.height,
+                    height: row_height,
                 },
                 action: segment.action.clone(),
                 tooltip: segment.tooltip.clone(),
                 atomic: true,
-                start_x: x + left,
-                end_x: x + right,
+                start_x,
+                end_x,
+                hit_row,
             });
         }
     }

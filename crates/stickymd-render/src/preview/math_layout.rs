@@ -14,7 +14,7 @@ use crate::source::FontSelection;
 use super::copy::SelectionText;
 use super::image_requests::ImageRequests;
 use super::image_resources::{Admission, LaidOutImage};
-use super::inline_text_layout::{append_text_pieces, text_piece};
+use super::inline_text_layout::text_piece;
 use super::layout::{
     ChunkBuild, DecorationRole, InlinePiece, LayoutChunk, LayoutContent, LayoutDecoration,
 };
@@ -23,9 +23,7 @@ use super::{PreviewRect, PreviewTextBox, RenderSpan};
 
 mod line_flow;
 
-use line_flow::LineFlow;
-
-const ATTRIBUTED_TEXT_COALESCE_AFTER_SOURCE_BYTES: usize = 64 * 1024;
+use line_flow::{LineFlow, Run};
 
 /// Full-document geometry never owns pixels or a pinned RaTeX DisplayList.
 pub(super) struct LaidOutMath {
@@ -127,42 +125,28 @@ fn layout_mixed(
     fates: &HashMap<usize, ImageFate>,
 ) -> (ChunkBuild, Vec<(usize, ImageFate)>) {
     let mut image_spans = Vec::new();
-    let mut pieces = Vec::new();
-    let mut line_breaks = Vec::new();
-    let mut own_line_pieces = Vec::new();
-    let mut pending_text_start = 0;
-    // Coalescing pays for itself in mixed projection runs because it avoids a
-    // buffer per short fragment around atomic math/image content. Attributed
-    // runs remain fine-grained near the start of typical notes, where repeated
-    // zoom relayout is faster. Once source offsets prove the note is large,
-    // short attributed runs are merged to bound layout-object proliferation.
-    let coalesce_short_text = spans
-        .iter()
-        .any(|span| span.math.is_some() || span.image.is_some());
-    let coalesce_attributed_short_text = spans.iter().any(|span| {
-        span.source_range
-            .is_some_and(|range| range.end > ATTRIBUTED_TEXT_COALESCE_AFTER_SOURCE_BYTES)
-    });
-    let max_text_piece_chars = (width / metrics.font_size.max(1.0))
-        .floor()
-        .clamp(1.0, 48.0) as usize;
+    let mut flow = LineFlow::new(x, y, width, metrics, embedded_math);
+    let mut run = Run::default();
+    // The soft break after a display formula on its own line: its copy text is kept, but no
+    // piece is laid out for it, like a hard break.
+    let mut absorbed = None;
     for (index, span) in spans.iter().enumerate() {
+        if absorbed == Some(index) {
+            selection_text.push_span(span);
+            continue;
+        }
         if span.hard_break {
-            append_text_pieces(
+            run.place(
+                &mut flow,
                 font_system,
                 fonts,
-                &spans[pending_text_start..index],
+                spans,
                 metrics,
-                selection_text,
-                &mut pieces,
-                coalesce_short_text,
-                coalesce_attributed_short_text,
-                max_text_piece_chars,
+                align,
                 text_layout_cache,
             );
             selection_text.push_span(span);
-            line_breaks.push(pieces.len());
-            pending_text_start = index + 1;
+            flow.hard_break();
             continue;
         }
         if let Some(math) = &span.math {
@@ -176,33 +160,11 @@ fn layout_mixed(
             // A display formula in a paragraph owns its line; a formula that failed to measure
             // stays an inline error text (plan 06 #display-math-in-paragraph).
             let own_line = math.kind == MathKind::Display && rendered.is_ok();
-            // The soft break next to such a line is a whitespace-only span: it still enters the
-            // copy text, but no piece is laid out for it, like a hard break.
-            let text_end =
-                if own_line && index > pending_text_start && is_soft_break(&spans[index - 1]) {
-                    index - 1
-                } else {
-                    index
-                };
-            append_text_pieces(
-                font_system,
-                fonts,
-                &spans[pending_text_start..text_end],
-                metrics,
-                selection_text,
-                &mut pieces,
-                coalesce_short_text,
-                coalesce_attributed_short_text,
-                max_text_piece_chars,
-                text_layout_cache,
-            );
-            if text_end < index {
-                selection_text.push_span(&spans[text_end]);
+            // The soft break before such a line is drawn by no piece; its copy text stays.
+            if own_line && index > 0 && is_soft_break(&spans[index - 1]) {
+                run.drop_last_text(index - 1);
             }
-            if own_line {
-                own_line_pieces.push(pieces.len());
-            }
-            pieces.push(match rendered {
+            let piece = match rendered {
                 Ok(measured) => formula_piece(
                     span,
                     LaidOutMath {
@@ -223,74 +185,53 @@ fn layout_mixed(
                     error,
                     text_layout_cache,
                 ),
-            });
-            pending_text_start = index + 1;
-            if own_line && spans.get(index + 1).is_some_and(is_soft_break) {
-                selection_text.push_span(&spans[index + 1]);
-                pending_text_start = index + 2;
+            };
+            if own_line {
+                run.place(
+                    &mut flow,
+                    font_system,
+                    fonts,
+                    spans,
+                    metrics,
+                    align,
+                    text_layout_cache,
+                );
+                flow.place_own_line(piece);
+                if spans.get(index + 1).is_some_and(is_soft_break) {
+                    absorbed = Some(index + 1);
+                }
+            } else {
+                run.push_object(piece);
             }
             continue;
         }
-        if span.image.is_some() {
-            append_text_pieces(
-                font_system,
-                fonts,
-                &spans[pending_text_start..index],
-                metrics,
-                selection_text,
-                &mut pieces,
-                coalesce_short_text,
-                coalesce_attributed_short_text,
-                max_text_piece_chars,
-                text_layout_cache,
-            );
-            let fate = fates.get(&index);
-            if let Some(piece) = image_piece(
+        if span.image.is_some()
+            && let Some(piece) = image_piece(
                 span,
                 width,
                 metrics,
                 selection_text,
                 image_source.as_deref_mut(),
-                fate,
-            ) {
-                image_spans.push(index);
-                pieces.push(piece);
-                pending_text_start = index + 1;
-            } else {
-                pending_text_start = index;
-            }
+                fates.get(&index),
+            )
+        {
+            image_spans.push(index);
+            run.push_object(piece);
+            continue;
         }
+        // Text, or an image that falls back to its text.
+        let selection = selection_text.push_span(span);
+        run.push_text(index, selection);
     }
-    append_text_pieces(
+    run.place(
+        &mut flow,
         font_system,
         fonts,
-        &spans[pending_text_start..],
+        spans,
         metrics,
-        selection_text,
-        &mut pieces,
-        coalesce_short_text,
-        coalesce_attributed_short_text,
-        max_text_piece_chars,
+        align,
         text_layout_cache,
     );
-
-    let mut flow = LineFlow::new(x, y, width, metrics, align, embedded_math);
-    let (mut next_break, mut next_own_line) = (0, 0);
-    for (piece_index, piece) in pieces.into_iter().enumerate() {
-        while line_breaks.get(next_break).copied() == Some(piece_index) {
-            flow.hard_break();
-            next_break += 1;
-        }
-        if own_line_pieces.get(next_own_line).copied() == Some(piece_index) {
-            next_own_line += 1;
-            flow.place_own_line(piece);
-        } else {
-            flow.place_inline(piece);
-        }
-    }
-    for _ in next_break..line_breaks.len() {
-        flow.hard_break();
-    }
     let mut built = flow.finish();
     let mut pending = Vec::new();
     if let Some(requests) = image_source {
@@ -370,6 +311,7 @@ fn image_piece(
             atomic: true,
             start_x: 0.0,
             end_x: width,
+            hit_row: None,
         }],
         decorations: Vec::new(),
         width,
@@ -409,6 +351,7 @@ fn formula_piece(
             atomic: true,
             start_x: 0.0,
             end_x: width,
+            hit_row: None,
         }],
         decorations: Vec::new(),
         width,
@@ -482,8 +425,9 @@ mod tests {
         }
     }
 
+    /// The text on both sides of a formula is one cosmic-text buffer, which wraps around it.
     #[test]
-    fn phase11_short_adjacent_text_around_math_uses_one_buffer_per_side() {
+    fn text_around_an_inline_formula_is_one_buffer() {
         let mut font_system = crate::system_fonts::new_font_system();
         let fonts = FontSelection::resolve(&mut font_system);
         let mut math_engine = MathEngine::new();
@@ -522,12 +466,14 @@ mod tests {
             false,
         );
 
-        assert_eq!(built.chunks.len(), 3);
+        assert_eq!(built.chunks.len(), 2);
         assert_eq!(selection_text.as_str(), "before plain$x^2$ after tail");
     }
 
+    /// Spans of different attributes share that buffer, and a link keeps its action, wherever the
+    /// paragraph is in the note.
     #[test]
-    fn phase11_large_document_policy_coalesces_short_attributed_runs() {
+    fn attributed_text_beside_a_formula_shares_the_buffer_and_keeps_its_link() {
         let mut font_system = crate::system_fonts::new_font_system();
         let fonts = FontSelection::resolve(&mut font_system);
         let mut math_engine = MathEngine::new();

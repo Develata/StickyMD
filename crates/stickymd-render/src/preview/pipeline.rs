@@ -557,6 +557,10 @@ mod text_reuse_tests;
 mod display_math_flow_tests;
 
 #[cfg(test)]
+#[path = "pipeline/inline_wrap_tests.rs"]
+mod inline_wrap_tests;
+
+#[cfg(test)]
 mod tests {
     use std::cell::Cell;
     use std::sync::Arc;
