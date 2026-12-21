@@ -187,7 +187,7 @@ source/EXE/ZIP identity and evidence hash. `qualification modules` reports missi
 or invalid receipts without launching desktop tests.
 
 A Windows sample counts only in the state its case names (plan 11
-#resource-module-qualification). The window state is checked after the warmup and in every
+#resource-module-qualification). The window state is checked just before the memory reading and in every
 10-second CPU bucket. A process that is sampled once then receives one zoom key, and the
 configuration the product writes in answer must show the next zoom and the case's view: this
 proves the loaded configuration, not the drawn frame. Idle CPU is divided by the fixed 60
@@ -207,8 +207,8 @@ observations do not silently gain a newly invented threshold.
 Zoom measures Source, Preview and Split separately at 50/100/300%, with fresh-process
 observations and a 30-second warmup for each combination. Source and
 Preview cohorts never visit another view before sampling. The existing Split
-toolbar checks and 100-cycle growth check remain; the first and the last cycle must each show
-110% and 100% in the written configuration. Coverage, wait budgeting and
+toolbar checks and 100-cycle growth check remain; the written configuration must show
+the first cycle at 110% and 100%, and the last, which zooms out first, at 90% and 100%. Coverage, wait budgeting and
 execution use `resource_plan/zoom.rs`; old three-cohort or five-second-warmup
 receipts cannot claim the current matrix. Every observation also measures the
 full 60-second idle CPU interval. The fixed wait budget is 1,620 to 4,050 seconds,

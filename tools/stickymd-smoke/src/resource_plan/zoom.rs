@@ -34,30 +34,31 @@ pub(crate) const CASES: &[ZoomCase] = &[
 #[cfg(any(windows, test))]
 pub(crate) enum CycleStep {
     Press(super::readings::ZoomKey),
-    /// Give the product time to handle the keys already sent.
-    Settle,
     /// Wait until the product has written this zoom.
     Confirm(u16),
 }
 
 /// The growth check's key pairs, from 100%. A product that ignores the keys writes nothing and
-/// already stands at 100%, so the first and the last pair must each show both zooms. Settling
-/// before the last pair keeps an earlier pair's late write from standing in for it.
+/// already stands at 100%, so the first and the last pair must each show both their zooms.
+///
+/// The product writes its configuration in the background, one write at a time, so an earlier
+/// pair's 110% may reach the file late. The last pair therefore zooms out first: no earlier key
+/// leads to 90%, and keys are handled in order, so 90% in the file proves every key before it.
 #[cfg(any(windows, test))]
 pub(crate) fn zoom_cycles(
     mut act: impl FnMut(CycleStep) -> Result<(), String>,
 ) -> Result<(), String> {
-    use super::readings::ZoomKey;
+    use super::readings::ZoomKey::{In, Out};
     const PAIRS: usize = 100;
     for pair in 1..=PAIRS {
-        if pair == PAIRS {
-            act(CycleStep::Settle)?;
-            act(CycleStep::Confirm(100))?;
-        }
-        let confirmed = pair == 1 || pair == PAIRS;
-        for (key, zoom) in [(ZoomKey::In, 110), (ZoomKey::Out, 100)] {
+        let steps = if pair == PAIRS {
+            [(Out, 90), (In, 100)]
+        } else {
+            [(In, 110), (Out, 100)]
+        };
+        for (key, zoom) in steps {
             act(CycleStep::Press(key))?;
-            if confirmed {
+            if pair == 1 || pair == PAIRS {
                 act(CycleStep::Confirm(zoom))?;
             }
         }
@@ -69,11 +70,16 @@ pub(crate) fn zoom_cycles(
 mod tests {
     use super::super::readings::ZoomKey;
     use super::*;
+    use crate::cli::ResourceModule;
+    use crate::resource_plan::{maximum_wait_seconds, minimum_wait_seconds};
 
     /// Runs the cycles against a product that handles keys while `responds` holds, given the
-    /// number of keys sent so far. Returns the presses of each key.
+    /// number of keys sent so far. A confirmation finds a zoom that is in the file now or still
+    /// on its way there: any the product took since the one confirmed last. Returns the presses
+    /// of each key.
     fn cycles(responds: impl Fn(usize) -> bool) -> Result<(usize, usize), String> {
         let (mut zoom, mut zoomed_in, mut zoomed_out) = (100_u16, 0, 0);
+        let mut writes = vec![zoom];
         zoom_cycles(|step| {
             match step {
                 CycleStep::Press(key) => {
@@ -88,13 +94,14 @@ mod tests {
                         } else {
                             zoom - 10
                         };
+                        writes.push(zoom);
                     }
                 }
-                CycleStep::Settle => {}
-                CycleStep::Confirm(expected) if zoom != expected => {
-                    return Err(format!("still at {zoom}, not {expected}"));
+                CycleStep::Confirm(expected) => {
+                    let found = writes.iter().position(|written| *written == expected);
+                    let found = found.ok_or_else(|| format!("{expected}% was never written"))?;
+                    writes.drain(..found);
                 }
-                CycleStep::Confirm(_) => {}
             }
             Ok(())
         })
@@ -105,12 +112,12 @@ mod tests {
     fn a_product_that_ignores_the_keys_cannot_pass_the_growth_check() {
         assert_eq!(cycles(|_| true), Ok((100, 100)));
         assert!(cycles(|_| false).is_err());
-        // It stops handling keys halfway, standing at 100%.
-        assert!(cycles(|sent| sent < 100).is_err());
+        // It stops handling keys halfway, or for the last pair or key only, standing at 100%
+        // with every earlier write still on its way to the file.
+        for handled in [100, 198, 199] {
+            assert!(cycles(|sent| sent < handled).is_err(), "{handled}");
+        }
     }
-
-    use crate::cli::ResourceModule;
-    use crate::resource_plan::{maximum_wait_seconds, minimum_wait_seconds};
 
     #[test]
     fn all_views_have_independent_cohorts_at_each_zoom() {

@@ -72,7 +72,6 @@ pub(super) fn run_zoom_resource_measurement(
                     thread::sleep(RESOURCE_WARMUP);
                     observer.waited(RESOURCE_WARMUP.as_secs());
                     ensure_alive(&mut child, "Phase 10 zoom resource instance")?;
-                    state::confirm_shell(window, ShellStateExpectation::Visible, label)?;
                     if fixture.view_mode == "split" && zoom == 100 && repetition == 0 {
                         observer.stage(label, repetition + 1, "stress", 0)?;
                         let growth =
@@ -91,6 +90,7 @@ pub(super) fn run_zoom_resource_measurement(
                             "tools/stickymd-smoke/src/runtime.rs::ZOOM_RESOURCE_PRIVATE_GROWTH_LIMIT",
                         )?;
                     }
+                    state::confirm_shell(window, ShellStateExpectation::Visible, label)?;
                     let memory = process_metrics::memory(&child)?;
                     cohort.memory(output, memory)?;
                     observer.stage(label, repetition + 1, "cpu", CPU_INTERVAL.as_secs())?;
@@ -136,20 +136,15 @@ fn verify_zoom_relayout_does_not_leak(
     child: &mut Child,
     window: crate::window_control::WindowHandle,
 ) -> Result<i64, String> {
-    const SETTLE: Duration = Duration::from_secs(2);
     let before = process_metrics::memory(child)?;
     zoom_cycles(|step| match step {
         CycleStep::Press(key) => state::press(window, key),
-        CycleStep::Settle => {
-            thread::sleep(SETTLE);
-            Ok(())
-        }
         CycleStep::Confirm(zoom) => {
             wait_for_config_field(program_directory, &format!("content_zoom_percent = {zoom}"))
         }
     })
     .map_err(|error| format!("zoom stress: {error}"))?;
-    thread::sleep(SETTLE);
+    thread::sleep(Duration::from_secs(2));
     ensure_alive(child, "Phase 10 zoom-cycle instance")?;
     wait_for_config_field(program_directory, "content_zoom_percent = 100")?;
     let after = process_metrics::memory(child)?;

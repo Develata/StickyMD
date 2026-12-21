@@ -433,3 +433,19 @@ fn a_reading_whose_instant_is_uncertain_is_taken_again_or_refused() {
     let failed = timed(clock(&[0.0]), || Err::<(), _>("exited".into()));
     assert_eq!(failed, Err("exited".into()));
 }
+
+#[test]
+fn a_middle_sample_within_the_read_gap_of_60_s_is_no_lower_bound() {
+    let [before, lower, after] = [0.0, 59.9, 60.2].map(|at| sample(30.0 + at, at as u64, 0));
+    let metrics = metrics(&before, &after, 1, 1).unwrap();
+    let bound = |at: f64| {
+        let mut lower = lower.clone();
+        lower.elapsed_seconds = before.elapsed_seconds + at;
+        super::rows::Reading::of(&metrics, &before, &lower, &after, (1, 1))
+            .unwrap()
+            .lower_scaled
+    };
+    assert!(bound(59.99).is_some());
+    // Recorded inside the 60 s, though its counters may have been read just after them.
+    assert!(bound(59.999).is_none());
+}

@@ -17,14 +17,15 @@ pub(crate) const CASES: &[ResourceCase] = &[
 ];
 
 /// The one judgement of the measured client size, in pixels, for the executor and the receipt.
-/// The product turns its DIP size into client pixels with the same rounding.
+/// The product multiplies its DIP size by the scale factor and rounds; the order matters, since
+/// 120 DIP at 98 DPI falls just below 122.5 px that way.
 pub(crate) fn validate_geometry(
     case: ResourceCase,
     width: f64,
     height: f64,
     dpi: f64,
 ) -> Result<(), String> {
-    let expected = |dip: u32| (f64::from(dip) * dpi / 96.0).round();
+    let expected = |dip: u32| (f64::from(dip) * (dpi / 96.0)).round();
     if !(96.0..=960.0).contains(&dpi)
         || width != expected(WIDTH_DIP)
         || height != expected(HEIGHT_DIP)
@@ -93,6 +94,7 @@ mod tests {
     fn observed_geometry_must_match_at_actual_dpi() {
         let compact = CASES[0];
         assert!(validate_geometry(compact, 330.0, 180.0, 144.0).is_ok());
+        assert!(validate_geometry(compact, 225.0, 122.0, 98.0).is_ok());
         for (width, height, dpi) in [
             (780.0, 1020.0, 144.0),
             // One pixel off, which a tolerance in DIP let the executor pass and the receipt,

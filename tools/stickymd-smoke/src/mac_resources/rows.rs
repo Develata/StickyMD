@@ -45,7 +45,7 @@ pub(super) struct Reading {
     /// The measured window, in seconds: at least 60, at most 60.5.
     pub window: f64,
     /// The CPU time between the first and the middle sample, scaled as [`Self::cpu_scaled`],
-    /// when the middle one landed at or before 60 s: then no more than the first 60 s window's.
+    /// when the middle one surely landed at or before 60 s: then no more than the first 60 s window's.
     pub lower_scaled: Option<u128>,
 }
 
@@ -88,7 +88,9 @@ impl Reading {
             cpu_scaled: ticks(before, after)? * numer,
             denom: u128::from(timebase.1),
             window: after.elapsed_seconds - before.elapsed_seconds,
-            lower_scaled: (lower_window <= CPU_SECONDS as f64)
+            // Its counters may have been read up to the gap later than the first sample's
+            // instant suggests, and must still lie within 60 s of them.
+            lower_scaled: (lower_window + super::model::READ_GAP_SECONDS <= CPU_SECONDS as f64)
                 .then(|| ticks(before, lower).map(|t| t * numer))
                 .flatten(),
         })

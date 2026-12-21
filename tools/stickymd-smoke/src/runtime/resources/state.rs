@@ -3,7 +3,7 @@
 
 use super::super::*;
 use crate::resource_plan::readings::{ZoomKey, wrote_loaded_state, zoom_step};
-use crate::window_control::WindowHandle;
+use crate::window_control::{PrimaryDockEdge, WindowHandle};
 
 pub(super) fn confirm_shell(
     window: WindowHandle,
@@ -18,7 +18,27 @@ fn judge(
     expected: ShellStateExpectation,
     label: &str,
 ) -> Result<(), String> {
-    if shell_matches(observed, expected) {
+    // Shown on screen, not only marked visible: a window collapsed to its edge strip is also
+    // visible, and so is a minimized one, which Windows keeps at x = -32000. It need not hold
+    // still between two looks, as a window at its edge must.
+    const MINIMIZED_X: i32 = -32_000;
+    let in_state = match expected {
+        ShellStateExpectation::Visible => {
+            observed.visible
+                && observed.rect.x > MINIMIZED_X
+                && ![
+                    PrimaryDockEdge::Left,
+                    PrimaryDockEdge::Right,
+                    PrimaryDockEdge::Top,
+                ]
+                .into_iter()
+                .any(|edge| {
+                    shell_matches(observed, ShellStateExpectation::PrimaryEdgeCollapsed(edge))
+                })
+        }
+        _ => shell_matches(observed, expected),
+    };
+    if in_state {
         Ok(())
     } else {
         Err(format!(
@@ -67,8 +87,7 @@ pub(super) fn confirm_loaded(
 mod tests {
     use super::*;
     use crate::window_control::{
-        CursorFacts, LayeredAlpha, PrimaryDockEdge, WindowActivationFacts, WindowRect,
-        WindowStyleFacts,
+        CursorFacts, LayeredAlpha, WindowActivationFacts, WindowRect, WindowStyleFacts,
     };
 
     #[test]
@@ -122,5 +141,8 @@ mod tests {
         let visible = ShellStateExpectation::Visible;
         judge(&at(true, 0), visible, "visible-source").unwrap();
         assert!(judge(&at(false, 0), visible, "visible-source").is_err());
+        // Collapsed to a strip, or minimized: both keep the native visible flag.
+        assert!(judge(&at(true, -514), visible, "visible-source").is_err());
+        assert!(judge(&at(true, -32_000), visible, "visible-source").is_err());
     }
 }

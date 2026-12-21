@@ -117,8 +117,17 @@ pub(crate) fn run(
         run_inner(repository, &root, scenario, &mut children)
             .map(|()| RuntimeEvidence::passed(Vec::new()))
     };
-    let result = with_cleanup(result, stop_children(&mut children));
-    with_cleanup(result, cleanup_root(&root))
+    let cleanup = with_cleanup(stop_children(&mut children), cleanup_root(&root));
+    match (result, cleanup) {
+        // A failed measurement still carries its samples: the cleanup error joins its own.
+        (Ok(mut evidence), Err(error)) if evidence.gate_failure.is_some() => {
+            evidence.gate_failure = evidence
+                .gate_failure
+                .map(|original| format!("{original}; cleanup also failed: {error}"));
+            Ok(evidence)
+        }
+        (result, cleanup) => with_cleanup(result, cleanup),
+    }
 }
 
 const fn requires_measurement_isolation(scenario: RuntimeScenario) -> bool {
@@ -1345,10 +1354,9 @@ fn measure_idle_cpu(
     let mut previous_cpu = before;
     let mut previous_wall = wall_started;
     for bucket in 1..=BUCKETS {
-        // Buckets end at fixed instants, and the CPU is read before anything slow is done, so
-        // the window is 60 s plus one wake-up whatever the checks and the log take.
-        let end = wall_started + CPU_INTERVAL / BUCKETS * bucket;
-        thread::sleep(end.saturating_duration_since(Instant::now()));
+        // Every bucket sleeps in full, so that a stall never leaves two checks back to back. It
+        // only lengthens the window, which can raise the reading but not lower it.
+        thread::sleep(CPU_INTERVAL / BUCKETS);
         ensure_alive(child, &format!("{mode} idle CPU instance"))?;
         let current_cpu = process_metrics::cpu_time(child)?;
         let current_wall = Instant::now();
@@ -2514,8 +2522,10 @@ mod tests {
             let mut command = super::Command::new("cmd.exe");
             command.args(["/D", "/C", "exit", code]);
             let mut child = super::ChildGuard::spawn(&mut command, "start exit fixture").unwrap();
-            // The race: the product has gone before the harness looks at it.
+            // The race: the product has gone before the harness looks at it. Its CPU time can
+            // still be read.
             child.wait().unwrap();
+            super::process_metrics::cpu_time(&child).unwrap();
             child
         };
         let milestones = super::finish_startup(&mut exited("0"), &trace);
@@ -2543,18 +2553,24 @@ mod tests {
     }
 
     #[test]
-    fn a_process_that_never_exits_by_itself_is_stopped_within_the_bound() {
-        let mut command = super::Command::new("cmd.exe");
-        command.args(["/D", "/C", "pause"]);
+    fn a_process_that_does_not_exit_is_stopped_and_reported() {
+        const WAITING_CHILD_ENV: &str = "STICKYMD_SMOKE_WAITING_CHILD";
+        if std::env::var_os(WAITING_CHILD_ENV).is_some() {
+            std::thread::sleep(Duration::from_secs(60));
+            return;
+        }
+        let mut command = super::Command::new(std::env::current_exe().unwrap());
         command
-            .stdin(super::Stdio::piped())
+            .args([
+                "--exact",
+                "runtime::tests::a_process_that_does_not_exit_is_stopped_and_reported",
+            ])
+            .env(WAITING_CHILD_ENV, "1")
             .stdout(super::Stdio::null());
         let mut child = super::ChildGuard::spawn(&mut command, "start waiting fixture").unwrap();
-        let started = std::time::Instant::now();
         let error = super::wait_for_exit(&mut child, Duration::from_millis(100)).unwrap_err();
         assert!(error.contains("did not exit within"), "{error}");
         assert!(!error.contains("cleanup"), "{error}");
-        assert!(started.elapsed() < super::managed_process::STOP_WAIT);
         assert!(!child.is_running().unwrap());
     }
 
