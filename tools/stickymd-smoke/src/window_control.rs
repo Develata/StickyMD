@@ -375,8 +375,9 @@ pub(crate) fn focus_split_preview(window: WindowHandle) -> Result<(), String> {
     wait_for_window_activation(window)
 }
 
-/// Puts the pointer over Preview, which takes the wheel under it in Preview and in Split.
-fn point_at_preview(window: WindowHandle) -> Result<(), String> {
+/// Puts the pointer over Preview, which takes the wheel under it in Preview and in Split, and
+/// returns where.
+fn point_at_preview(window: WindowHandle) -> Result<NativePoint, String> {
     let rect = window_rect(window)?;
     let x = rect
         .x
@@ -384,13 +385,15 @@ fn point_at_preview(window: WindowHandle) -> Result<(), String> {
     let y = rect
         .y
         .saturating_add(i32::try_from(rect.height / 2).unwrap_or(i32::MAX));
-    move_physical_cursor(x, y, "route preview wheel input")
+    move_physical_cursor(x, y, "route preview wheel input")?;
+    Ok(NativePoint { x, y })
 }
 
 /// Scrolls Preview down by `notches`, `per_step` at a time with a `pause` after each, so that it
 /// draws on the way. The one click, if the window is not in front yet, lands on the first line of the
 /// note, so that line must be neither an image nor a link. Before every step and after the last the
-/// window must be in front and under the pointer, or the wheel goes elsewhere.
+/// window must be in front and under the pointer, which must still be over Preview, or the wheel
+/// goes elsewhere.
 pub(crate) fn scroll_preview_at_pace(
     window: WindowHandle,
     notches: u32,
@@ -399,32 +402,37 @@ pub(crate) fn scroll_preview_at_pace(
 ) -> Result<(), String> {
     activate_window_for_physical_input(window)?;
     wait_for_window_activation(window)?;
-    point_at_preview(window)?;
+    let target = point_at_preview(window)?;
     let mut remaining = notches;
     while remaining > 0 {
         let step = remaining.min(per_step.max(1));
         let turned = i32::try_from(step)
             .map_err(|_| format!("preview scroll step of {step} notches exceeds i32"))?;
-        require_wheel_target(window)?;
+        require_wheel_target(window, target)?;
         scroll_wheel(-turned)?;
         remaining -= step;
         thread::sleep(pause);
     }
-    require_wheel_target(window)
+    require_wheel_target(window, target)
 }
 
 /// Windows sends the wheel to the window under the pointer or to the focused one, by a user
-/// setting: here both are `window`.
-fn require_wheel_target(window: WindowHandle) -> Result<(), String> {
+/// setting: here both are `window`. Which pane takes it is the product's choice by the pointer, so
+/// that has to be where `target` put it, but for the jitter a desk makes.
+fn require_wheel_target(window: WindowHandle, target: NativePoint) -> Result<(), String> {
+    const JITTER_PX: u32 = 8;
     let facts = activation_facts(window)?;
     let point = current_cursor_position()?;
     // SAFETY: both calls copy the point and return borrowed handles that are only compared.
     let under = unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) };
-    if facts.foreground && facts.focused && !facts.captured && under == window.0 {
+    let in_place =
+        point.x.abs_diff(target.x) <= JITTER_PX && point.y.abs_diff(target.y) <= JITTER_PX;
+    let in_front = facts.foreground && facts.active && facts.focused && !facts.captured;
+    if in_front && in_place && under == window.0 {
         return Ok(());
     }
     Err(format!(
-        "the wheel would not reach StickyMD: {facts:?}, under the pointer: {}",
+        "the wheel would not reach Preview: {facts:?}, pointer at {point:?} instead of {target:?} over {}",
         routing::describe(under)
     ))
 }
