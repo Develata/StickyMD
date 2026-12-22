@@ -47,6 +47,8 @@ mod drag_autoscroll;
 mod escape;
 mod export_runtime;
 #[cfg(test)]
+mod feature_seam_tests;
+#[cfg(test)]
 mod formula_hint_tests;
 #[cfg(test)]
 mod frozen_note_tests;
@@ -64,6 +66,7 @@ mod input;
 #[cfg(test)]
 mod keyboard_owner_tests;
 mod lifecycle;
+mod note_keys;
 #[cfg(test)]
 mod notice_bar_tests;
 mod notice_runtime;
@@ -475,10 +478,10 @@ mod tests {
                 }),
                 3 if boundaries.len() > 1 => {
                     let index = (seed as usize) % (boundaries.len() - 1);
-                    Some(AppIntent::Edit {
+                    Some(AppIntent::Delete {
                         expected_generation: view.generation,
-                        selection: Selection::new(boundaries[index], boundaries[index + 1]),
-                        inserted: String::new(),
+                        range: boundaries[index]..boundaries[index + 1],
+                        selection: Selection::caret(boundaries[index]),
                         kind: EditKind::DeleteForward,
                         timestamp_ms: step * 1_000,
                     })
@@ -725,10 +728,10 @@ mod tests {
                 &mut coordinator,
                 &mut projection,
                 &mut pixmap,
-                AppIntent::Edit {
+                AppIntent::Delete {
                     expected_generation: generation,
-                    selection: Selection::new(range.start, range.end),
-                    inserted: String::new(),
+                    selection: Selection::caret(range.end),
+                    range,
                     kind: EditKind::Backspace,
                     timestamp_ms,
                 },
@@ -759,10 +762,10 @@ mod tests {
                 &mut coordinator,
                 &mut projection,
                 &mut pixmap,
-                AppIntent::Edit {
+                AppIntent::Delete {
                     expected_generation: generation,
-                    selection: Selection::new(range.start, range.end),
-                    inserted: String::new(),
+                    selection: Selection::caret(range.start),
+                    range,
                     kind: EditKind::DeleteForward,
                     timestamp_ms: timestamp_ms + 1_000,
                 },

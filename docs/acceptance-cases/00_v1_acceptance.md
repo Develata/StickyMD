@@ -148,7 +148,7 @@ buffer 脏（有未保存修改）。
 连续 Ctrl+Z / Ctrl+Y，直到没有可撤销、可重做的内容；选中几行后按 Tab、Shift+Tab 再撤销；触发 256 条与 4 MiB 上限。
 
 ### Expected
-文本 roundtrip 正确；分组规则正确（IME commit/粘贴/Enter 独立成条）；
+文本 roundtrip 正确；分组规则正确（IME commit/粘贴/Enter 独立成条，连续删除合为一条）；撤销删除后恢复的文字不被选中；
 超限时淘汰最老条目而非崩溃；重启后历史为空；历史为空时按键无动作、无提示；Tab 缩进、Shift+Tab 减少缩进，选中的文字不被替换。
 
 ### Failure Signals

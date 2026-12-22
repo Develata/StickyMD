@@ -216,6 +216,53 @@ pub fn line_at(text: &str, byte: usize) -> Range<usize> {
 mod tests {
     use super::*;
 
+    /// A step segments only the blank-delimited piece around it: in the middle of a megabyte of
+    /// ordinary text it costs what it costs in a kilobyte, and in one piece without a blank it
+    /// grows no faster than the piece (16 times the text, at most twice 16 times the time). Every
+    /// pair is measured alternately in one run, so the host's speed and its stalls cancel; 100 ms
+    /// for 100 KiB without a blank is only a bound on fluency (plan 10 allows 25, here it takes 5).
+    #[test]
+    #[ignore = "Release-only word steps over long lines"]
+    fn phase19_word_steps_stay_linear() {
+        const RUNS: usize = 15;
+        let medians = |unit: &str, sizes: [usize; 2], repeat: usize| {
+            let texts = sizes.map(|size| unit.repeat(size / unit.len()));
+            let mut times = [Vec::new(), Vec::new()];
+            for run in 0..=RUNS {
+                for (text, times) in texts.iter().zip(&mut times) {
+                    let middle = text.len() / 2 / unit.len() * unit.len();
+                    let start = std::time::Instant::now();
+                    for _ in 0..repeat {
+                        for forward in [false, true] {
+                            std::hint::black_box(word_step(text, middle, forward));
+                        }
+                    }
+                    // The first run warms the caches up.
+                    if run > 0 {
+                        times.push(start.elapsed().as_secs_f64() * 1e3);
+                    }
+                }
+            }
+            times.map(|mut times| {
+                times.sort_by(f64::total_cmp);
+                times[RUNS / 2]
+            })
+        };
+        for unit in ["\u{6c49}", "a", "\u{6c49}\u{5b57}abc,"] {
+            let [short, long] = medians(unit, [100 << 10, 1600 << 10], 1);
+            eprintln!(
+                "phase19 word_step {unit}: 100 KiB {short:.3} ms, 16 times that {long:.3} ms"
+            );
+            assert!(long <= short * 32.0, "{unit}: {long} over {short}");
+            assert!(short < 100.0, "{unit}: {short}");
+        }
+        let [small, large] = medians("one two ", [1 << 10, 1 << 20], 1_000);
+        eprintln!(
+            "phase19 word_step with blanks, 1000 times: 1 KiB {small:.3} ms, 1 MiB {large:.3} ms"
+        );
+        assert!(large <= small * 4.0, "{large} over {small}");
+    }
+
     fn stop(text: &str, byte: usize, forward: bool) -> usize {
         word_step(text, byte, forward).active.byte
     }
@@ -292,6 +339,12 @@ mod tests {
         assert_eq!(line_at("ab\ncd", 2), 0..3);
         assert_eq!(line_at("ab\ncd", 4), 3..5);
         assert_eq!(line_at("", 0), 0..0);
+    }
+
+    #[test]
+    fn kana_and_hangul_run_together_as_ideographs_do() {
+        assert_eq!(word("漢字かなカナ です", ""), "漢字かなカナ");
+        assert_eq!(word("한글문장 뒤", ""), "한글문장");
     }
 
     #[test]

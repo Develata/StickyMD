@@ -21,6 +21,7 @@ const APP_DESKTOP_WINDOWS: &[&str] = &[
     "stickymd-win",
 ];
 const RENDER_LIBRARY: &[&str] = &["-p", "stickymd-render", "--lib"];
+const RENDER_APP: &[&str] = &["-p", "stickymd-render", "-p", "stickymd-app"];
 const RENDER_APP_DESKTOP_WINDOWS: &[&str] = &[
     "-p",
     "stickymd-render",
@@ -270,6 +271,15 @@ pub(super) fn phase14_search_performance() -> Task {
         "Phase 14 source-search Release baseline",
         APP,
         "phase14_one_mib_unicode_case_insensitive_search_p95_is_bounded",
+    )
+}
+
+pub(super) fn phase19_performance() -> Task {
+    release_test(
+        TaskId::Phase19Performance,
+        "Phase 19 list and word operations against related work",
+        RENDER_APP,
+        "phase19_",
     )
 }
 

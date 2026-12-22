@@ -139,16 +139,11 @@ impl<H: Host> DesktopShell<H> {
             {
                 let _ = source.scroll_to_anchor(anchor);
             }
-            let scroll = source.scroll();
-            self.app.editor.scroll.line = scroll.line;
-            self.app.editor.scroll.vertical_px = scroll.vertical;
-            self.app.editor.scroll.horizontal_px = scroll.horizontal;
         }
         if mode != ViewMode::Source {
             if let Some(offset) = placement.saved.preview {
                 if offset != self.preview_scroll_y {
-                    self.preview_frame = None;
-                    self.preview_frame_viewport = None;
+                    self.drop_preview_frame();
                 }
                 self.preview_scroll_y = offset;
             } else if let Some(anchor) = placement.preview_top {

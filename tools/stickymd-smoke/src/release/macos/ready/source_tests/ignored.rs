@@ -19,7 +19,7 @@ pub(super) enum Role {
 }
 
 /// `(package, kind, target name, test, role)`, the kind as the receipt joins Cargo's kinds.
-pub(super) const IGNORED: [(&str, &str, &str, &str, Role); 33] = [
+pub(super) const IGNORED: [(&str, &str, &str, &str, Role); 35] = [
     (
         "stickymd-app",
         "lib",
@@ -32,6 +32,13 @@ pub(super) const IGNORED: [(&str, &str, &str, &str, Role); 33] = [
         "lib",
         "stickymd_app",
         "flow::window::reducer::phase8_window_tests::phase8_performance_window_reducer_and_geometry",
+        Role::NoGateRow,
+    ),
+    (
+        "stickymd-app",
+        "lib",
+        "stickymd_app",
+        "interaction::words::tests::phase19_word_steps_stay_linear",
         Role::NoGateRow,
     ),
     (
@@ -95,6 +102,13 @@ pub(super) const IGNORED: [(&str, &str, &str, &str, Role); 33] = [
         "lib",
         "stickymd_posix",
         "user::tests::print_home_directory",
+        Role::NoGateRow,
+    ),
+    (
+        "stickymd-render",
+        "lib",
+        "stickymd_render",
+        "list_continuation::tests::phase19_list_enter_costs_one_parse",
         Role::NoGateRow,
     ),
     (

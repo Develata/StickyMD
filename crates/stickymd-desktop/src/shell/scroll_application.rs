@@ -1,4 +1,4 @@
-//! Apply pane scrolling to projections and session scroll coordinates only.
+//! Apply pane scrolling to the two projections only.
 //!
 //! plan_ref: docs/plan/09_windows_shell.md#vertical-scrollbars
 //! plan_ref: docs/plan/06_markdown_math_rendering.md#split-scroll-sync
@@ -8,7 +8,6 @@ use stickymd_render::source::SourceProjection;
 
 use crate::scroll::{ScrollPane, preview_offset_at, preview_offset_by};
 use stickymd_app::config::ViewMode;
-use stickymd_app::interaction::EditorSession;
 
 #[derive(Clone, Copy)]
 pub(super) enum ScrollRequest {
@@ -24,7 +23,6 @@ pub(super) struct ScrollApplication<'a> {
     pub source: Option<&'a mut SourceProjection>,
     pub frame: Option<&'a PreviewFrame>,
     pub preview_y: &'a mut f32,
-    pub session: &'a mut EditorSession,
 }
 
 impl ScrollApplication<'_> {
@@ -93,12 +91,6 @@ impl ScrollApplication<'_> {
                     }
                 }
             }
-        }
-        if let Some(source) = self.source {
-            let scroll = source.scroll();
-            self.session.scroll.line = scroll.line;
-            self.session.scroll.vertical_px = scroll.vertical;
-            self.session.scroll.horizontal_px = scroll.horizontal;
         }
         driver == ScrollPane::Preview || sync
     }

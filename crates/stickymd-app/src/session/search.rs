@@ -5,10 +5,11 @@
 //! plan_ref: docs/plan/07_editor_and_ime.md#source-find-replace
 
 use crate::flow::notice::Notice;
-use stickymd_core::Selection;
+use stickymd_core::{Generation, Selection};
 
 use crate::config::ViewMode;
 use crate::instruction::AppIntent;
+use crate::interaction::SearchSession;
 use crate::interaction::rules::{
     ReplaceCurrentAction, SearchOpenAction, SearchPlace, replace_current_action,
     replacement_allowed, replacement_end, search_open_action,
@@ -138,11 +139,49 @@ impl AppSession {
         }
     }
 
+    /// An edit of the panel: `edit` changes a field or an option and answers whether the search ran
+    /// again. Only then does the note's selection follow the active match; what stays inside the
+    /// panel (a cursor move, a composition, the replacement text) leaves the note alone.
+    pub fn edit_search(
+        &mut self,
+        edit: impl FnOnce(&mut SearchSession, &str, Generation) -> bool,
+        out: &mut ShellEffects,
+    ) {
+        let view = self.coordinator.view();
+        if edit(&mut self.search, view.text, view.generation) {
+            self.select_active_match(out);
+        }
+    }
+
+    /// The case option, from its key or its button. The keyboard goes to the panel first: the
+    /// search then looks on from the user's selection, not from where it last was.
+    pub fn toggle_search_case(&mut self, out: &mut ShellEffects) {
+        self.refresh_stale_search();
+        self.focus_search(out);
+        self.edit_search(SearchSession::toggle_case, out);
+    }
+
+    /// To the next or the previous match, which the note then shows selected. Matches made stale
+    /// by an edit are rescanned first.
+    pub fn navigate_search(&mut self, reverse: bool, out: &mut ShellEffects) {
+        self.refresh_stale_search();
+        if self.search.next(reverse).is_some() {
+            self.select_active_match(out);
+        }
+    }
+
+    fn refresh_stale_search(&mut self) {
+        let view = self.coordinator.view();
+        if !self.search.is_current(view.generation) {
+            self.search.refresh(view.text, view.generation);
+        }
+    }
+
     /// Selects the active match in the note, so what is selected is what Replace Current
     /// replaces.
-    pub fn select_active_match(&mut self, out: &mut ShellEffects) {
+    fn select_active_match(&mut self, out: &mut ShellEffects) {
         if let Some(range) = self.search.active_range() {
-            self.editor.selection = Selection::new(range.start, range.end);
+            self.editor.select(Selection::new(range.start, range.end));
             out.push(ShellEffect::PresentationChanged);
         }
     }
@@ -155,11 +194,8 @@ impl AppSession {
         if !replacement_allowed(&self.search) || !self.takes_edits() {
             return;
         }
+        self.refresh_stale_search();
         let generation = self.coordinator.view().generation;
-        if !self.search.is_current(generation) {
-            self.search
-                .refresh(self.coordinator.view().text, generation);
-        }
         let action = replace_current_action(
             self.search.active_range(),
             self.editor.selection.normalized_range(),
@@ -245,7 +281,7 @@ impl AppSession {
         if self.search.has_keyboard()
             && let Some(range) = self.search.active_range()
         {
-            self.editor.selection = Selection::new(range.start, range.end);
+            self.editor.select(Selection::new(range.start, range.end));
             out.push(ShellEffect::SelectionChanged);
         }
         out.push(ShellEffect::ImeAreaChanged);

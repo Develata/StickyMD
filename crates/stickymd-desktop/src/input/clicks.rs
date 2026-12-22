@@ -74,6 +74,7 @@ mod tests {
         assert_eq!(clicks.press(1_000, at(16.0, 4.0), 2.0), Character);
         assert_eq!(clicks.press(1_501, at(16.0, 4.0), 2.0), Character);
         assert_eq!(clicks.press(1_600, at(22.1, 4.0), 2.0), Character);
+        assert_eq!(clicks.press(1_600, at(22.1, 10.1), 2.0), Character);
         clicks.reset();
         assert_eq!(clicks.press(1_601, at(22.1, 4.0), 2.0), Character);
     }

@@ -1010,6 +1010,7 @@ fn verify_phase_artifacts(root: &Path) -> Result<(), String> {
         if !matrix.is_file() {
             return Err(format!("phase matrix is missing: {}", matrix.display()));
         }
+        verify_cited_tests(root, &matrix)?;
         let rows = read_matrix_rows(&matrix)?;
         if rows.is_empty() || !rows.iter().any(|row| row.mode == "Automated") {
             return Err(format!(
@@ -1026,6 +1027,85 @@ fn verify_phase_artifacts(root: &Path) -> Result<(), String> {
     let all_script = root.join("tools/smoke/all.ps1");
     read_text(&all_script)?;
     Ok(())
+}
+
+/// A test a matrix row cites as `path.rs:line` `name` is a test of that file: renaming or deleting
+/// one leaves no row that passes on nothing. The line only helps a reader, and moves with every
+/// edit above it.
+fn verify_cited_tests(root: &Path, matrix: &Path) -> Result<(), String> {
+    let content = read_text(matrix)?;
+    for (index, line) in content.lines().enumerate() {
+        for (path, name) in cited_tests(line) {
+            let source = read_text(&root.join(path))?;
+            if !declares_test(path, &source, name)? {
+                return Err(format!(
+                    "{}:{} cites the test `{name}`, which {path} does not have",
+                    matrix.display(),
+                    index + 1
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The `path.rs:line` `name` pairs of a matrix row; a line may be a range.
+fn cited_tests(line: &str) -> Vec<(&str, &str)> {
+    if !line.starts_with("| P") {
+        return Vec::new();
+    }
+    let spans: Vec<&str> = line.split('`').collect();
+    // Odd entries are inside backticks; a pair is two of them with only blanks between.
+    (1..spans.len().saturating_sub(2))
+        .step_by(2)
+        .filter(|at| spans[at + 1].trim().is_empty())
+        .filter_map(|at| {
+            let (path, lines) = spans[at].rsplit_once(':')?;
+            let name = spans[at + 2];
+            (path.ends_with(".rs")
+                && lines.starts_with(|c: char| c.is_ascii_digit())
+                && lines.bytes().all(|b| b.is_ascii_digit() || b == b'-')
+                && !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'))
+            .then_some((path, name))
+        })
+        .collect()
+}
+
+/// Whether `source`, the file at `path`, has a function `name` with a plain `#[test]` among its
+/// attributes. A public function also counts in the two places that hold cases the hosts share,
+/// which each runs from a test of its own. Reads tokens, so a comment, a string or a helper of that
+/// name is no test.
+fn declares_test(path: &str, source: &str, name: &str) -> Result<bool, String> {
+    let shared = path.ends_with("/storage_conformance.rs") || path.contains("/testing/");
+    let tokens = rust_source::tokens(source)?;
+    Ok(tokens.windows(2).enumerate().any(|(at, pair)| {
+        if pair != ["fn", name] {
+            return false;
+        }
+        let mut before = &tokens[..at];
+        // `pub`, or `pub(…)`.
+        if before.last() == Some(&")")
+            && let Some(open) = before.iter().rposition(|token| *token == "(")
+        {
+            before = &before[..open];
+        }
+        let mut test = false;
+        if let Some(private) = before.strip_suffix(&["pub"]) {
+            test = shared;
+            before = private;
+        }
+        // Walk back over the attributes, `# [ … ]` each.
+        while before.last() == Some(&"]")
+            && let Some(open) = before.iter().rposition(|token| *token == "#")
+        {
+            test |= before[open..] == ["#", "[", "test", "]"];
+            before = &before[..open];
+        }
+        test
+    }))
 }
 
 fn verify_phase8_frozen_trace(root: &Path) -> Result<(), String> {
@@ -1852,6 +1932,52 @@ mod tests {
 
     /// Every way of writing a row that the ID, mode and registry checks would not all see is
     /// refused, so those checks never disagree about which rows exist.
+    #[test]
+    fn a_cited_test_must_be_in_the_file_it_is_cited_from() {
+        let dir = std::env::temp_dir().join(format!("stickymd-cited-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("src/testing")).unwrap();
+        let source = "#[test]\n#[ignore = \"slow\"]\nfn it_holds() {}\n\
+                      #[cfg(unix)]\n#[test]\npub(crate) fn it_holds_too() {}\n\
+                      pub fn product() {}\n// #[test] fn commented() {}\n\
+                      fn helper() { r#\"#[test] fn quoted()\"#; }\n";
+        std::fs::write(dir.join("src/a.rs"), source).unwrap();
+        std::fs::write(
+            dir.join("src/testing/b.rs"),
+            "pub fn shared() {}\nfn own() {}",
+        )
+        .unwrap();
+        let matrix = dir.join("phase.md");
+        let verdict = |row: &str| {
+            std::fs::write(&matrix, row).unwrap();
+            super::verify_cited_tests(&dir, &matrix)
+        };
+        assert_eq!(
+            verdict(
+                "| P1 | `src/a.rs:9` `it_holds`; `src/a.rs:2-5` `it_holds_too`; `src/testing/b.rs:1` `shared` |"
+            ),
+            Ok(())
+        );
+        // Prose, or a span that is no test name, is not a citation.
+        assert_eq!(
+            verdict("| P1 | `src/a.rs:1` and `renamed`, `src/a.rs:1` `Type::x` |"),
+            Ok(())
+        );
+        assert_eq!(verdict("- `src/a.rs:1` `field`"), Ok(()));
+        for row in [
+            "| P1 | `src/a.rs:1` `it_hold` |",
+            "| P1 | `src/a.rs:1-3` `renamed` |",
+            "| P1 | `src/a.rs:1` `helper` |",
+            "| P1 | `src/a.rs:1` `product` |",
+            "| P1 | `src/testing/b.rs:1` `own` |",
+            "| P1 | `src/a.rs:1` `commented` |",
+            "| P1 | `src/a.rs:1` `quoted` |",
+            "| P1 | `src/b.rs:1` `it_holds` |",
+        ] {
+            assert!(verdict(row).is_err(), "{row}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn matrix_rows_refuse_rows_the_checks_would_not_all_see() {
         let path = std::path::Path::new("phase-12.md");

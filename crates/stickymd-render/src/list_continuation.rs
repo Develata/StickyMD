@@ -293,33 +293,68 @@ mod tests {
         );
     }
 
-    /// Release timing of Enter on a 1 MiB note, against the 33 ms target of plan 10.
+    /// Enter in an item asks Comrak about the note up to that line, and that parse is all it may
+    /// cost: twice a parse of the same note in the same run is a second parse or a search that
+    /// grows faster than the note, whatever the host's speed. Near the top of the note it costs
+    /// next to nothing, and on a line that starts no item it asks nobody. 100 ms is only a bound
+    /// on fluency for a slow host; on the machine it was written on the ordinary note takes 10 to 13 ms of the 50 plan 10 allows.
     #[test]
-    #[ignore = "manual Release measurement"]
-    fn list_enter_release_baseline() {
+    #[ignore = "Release-only one MiB list Enter against a parse of the same note"]
+    fn phase19_list_enter_costs_one_parse() {
         const SIZE: usize = 1 << 20;
+        const RUNS: usize = 15;
+        let parse = |text: &str| {
+            let start = std::time::Instant::now();
+            let arena = Arena::new();
+            std::hint::black_box(parse_document(
+                &arena,
+                text,
+                &crate::preview::markdown_options(),
+            ));
+            start.elapsed()
+        };
         let body = "- item with some text, `code` and $x^2$\n\npara **bold** graph\n\n";
-        let mut end = body.repeat(SIZE / body.len());
-        end.push_str("- last");
-        let blank = format!("- \n{}  x", "  \n".repeat(SIZE / 3));
+        let ordinary = body.repeat(SIZE / body.len()) + "- last";
+        let one_list = "- a\n".repeat(SIZE / 4) + "- a";
+        let blanks = format!("- \n{}  x", "  \n".repeat(SIZE / 3));
         let task = format!("- [ ] \n{}  x", "\n".repeat(SIZE));
-        for (name, text, caret) in [
-            ("end of the note", &end, end.len()),
-            ("indented blanks below", &blank, 2),
-            ("blanks below a task", &task, 6),
+        let first_item = body.find('\n').unwrap();
+        let plain = ordinary.len() - "\n\n- last".len();
+        for (name, text, caret, share) in [
+            ("ordinary", &ordinary, ordinary.len(), 2.0),
+            ("one list", &one_list, one_list.len(), 2.0),
+            ("blanks below", &blanks, 2, 2.0),
+            ("blanks below a task", &task, 6, 2.0),
+            ("at the top", &ordinary, first_item, 0.1),
+            ("plain line", &ordinary, plain, 0.1),
         ] {
-            let mut times: Vec<_> = (0..40)
-                .map(|_| {
-                    let start = std::time::Instant::now();
-                    std::hint::black_box(list_enter(text, caret));
-                    start.elapsed()
-                })
-                .collect();
-            times.sort_unstable();
-            eprintln!(
-                "{name}: p50 {:?} p95 {:?} max {:?}",
-                times[20], times[38], times[39]
+            let (mut parses, mut enters) = (Vec::new(), Vec::new());
+            for run in 0..=RUNS {
+                let parsed = parse(text);
+                let start = std::time::Instant::now();
+                let special = std::hint::black_box(list_enter(text, caret));
+                let entered = start.elapsed();
+                assert_eq!(
+                    special.is_none(),
+                    name == "plain line" || name.starts_with("blanks")
+                );
+                // The first run warms the allocator and the caches up.
+                if run > 0 {
+                    parses.push(parsed);
+                    enters.push(entered);
+                }
+            }
+            parses.sort_unstable();
+            enters.sort_unstable();
+            let (parsed, entered) = (parses[RUNS / 2], enters[RUNS / 2]);
+            eprintln!("phase19 list_enter {name}: median {entered:?}, parse {parsed:?}");
+            assert!(
+                entered <= parsed.mul_f64(share),
+                "{name}: {entered:?} over {share} of {parsed:?}"
             );
+            if name == "ordinary" {
+                assert!(entered.as_millis() < 100, "{entered:?}");
+            }
         }
     }
 
@@ -337,6 +372,7 @@ mod tests {
     fn what_only_looks_like_an_item_gets_a_plain_break() {
         for marked in [
             "text|",
+            "```math\n- a|\n```",
             "-no blank|",
             "3.14|",
             // Before or inside the marker the line is pushed down.

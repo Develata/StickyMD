@@ -61,7 +61,7 @@ impl AppSession {
             WindowPreferenceEffect::ApplyContentZoom(_) => false,
             WindowPreferenceEffect::ApplySplitScrollSync(enabled) => {
                 if !enabled {
-                    self.cancel_preview_alignment(false);
+                    self.cancel_preview_reveal();
                 }
                 true
             }

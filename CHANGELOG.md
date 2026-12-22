@@ -28,6 +28,14 @@ All notable changes are recorded here.
 - Switching between the source and Preview keeps the reading position, and in Split, with scroll sync on, Preview follows the
   caret while you type.
 - Find starts from the selection instead of the first match of the note, and typing replaces the old query.
+- Deleting lines in a long note that had not been scrolled no longer leaves the lower part of the window blank until the next
+  scroll.
+- Editing a whole large note at once (indenting it, Replace All, a large paste, their undo, the `$` button) no longer freezes
+  the window: for 1 MiB, 25 ms instead of 465 ms. Such an edit also keeps the line at the top of the window in place.
+- Several Backspaces or Deletes in a row are undone together, and the text that comes back is not left selected.
+- Switching to another window and back no longer scrolls the note back to the caret.
+- Text composed with an input method while the note changes outside (a reload, the `$` button) goes in at the caret; it could
+  land in the wrong place and replace other text.
 
 ## 0.3.0 - 2026-12-20
 

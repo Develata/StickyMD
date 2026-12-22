@@ -104,6 +104,10 @@ impl MonotonicClock for FixedClock {
 }
 
 pub(super) fn session(text: &str) -> AppSession {
+    session_with(text, Box::new(OneLetterClipboard))
+}
+
+pub(super) fn session_with(text: &str, clipboard: Box<dyn ClipboardPort>) -> AppSession {
     let ports = IoPorts {
         note: NoPort,
         assets: NoPort,
@@ -112,7 +116,7 @@ pub(super) fn session(text: &str) -> AppSession {
     };
     let mut session = AppSession::new(SessionParts {
         document: DocumentState::loaded(text, LineEnding::Lf, None),
-        clipboard: Box::new(OneLetterClipboard),
+        clipboard,
         config: RuntimeConfig::default(),
         config_persistence_allowed: false,
         recovery: None,

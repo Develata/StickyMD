@@ -15,10 +15,20 @@ pub struct LiteralSearchOptions {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppIntent {
+    /// `inserted` replaces `selection`. What a deletion key takes away is `Delete`.
     Edit {
         expected_generation: Generation,
         selection: Selection,
         inserted: String,
+        kind: EditKind,
+        timestamp_ms: u64,
+    },
+    /// A deletion key: `range` goes. `selection` is the user's own, a caret when the key found what
+    /// to delete beside it: undo restores that, not the range, and one caret's deletions group.
+    Delete {
+        expected_generation: Generation,
+        range: std::ops::Range<usize>,
+        selection: Selection,
         kind: EditKind,
         timestamp_ms: u64,
     },
@@ -91,6 +101,7 @@ impl AppIntent {
     pub const fn edits_note(&self) -> bool {
         match self {
             Self::Edit { .. }
+            | Self::Delete { .. }
             | Self::Undo
             | Self::Redo
             | Self::CutSelection { .. }

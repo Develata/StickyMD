@@ -101,7 +101,7 @@ impl SourceProjection {
         extent
     }
 
-    fn scroll_line_height(&mut self, line: usize) -> f32 {
+    pub(super) fn scroll_line_height(&mut self, line: usize) -> f32 {
         // Source uses one fixed line height, including script-specific fonts;
         // no per-span height overrides. Cached wrap count is O(1) to query.
         let line_height = self.buffer.metrics().line_height;

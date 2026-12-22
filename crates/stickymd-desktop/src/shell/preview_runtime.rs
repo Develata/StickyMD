@@ -63,14 +63,19 @@ impl<H: Host> DesktopShell<H> {
         let placement = self.reading_placement(from, mode);
         self.sync_control_layout();
         if mode == ViewMode::Source {
-            self.preview_frame = None;
-            self.preview_frame_viewport = None;
+            self.drop_preview_frame();
         }
         self.preview_focused = mode == ViewMode::Preview;
         self.preview_selection = PreviewSelection::default();
         self.sync_preedit();
         self.configure_viewports();
         self.place_reading_view(from, mode, placement);
+    }
+
+    /// The shown frame goes, and with it the viewport it was painted for.
+    pub(super) fn drop_preview_frame(&mut self) {
+        self.preview_frame = None;
+        self.preview_frame_viewport = None;
     }
 
     pub(super) fn on_preview_document_changed(

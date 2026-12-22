@@ -246,7 +246,6 @@ impl<H: Host> DesktopShell<H> {
             source: self.projection.as_mut(),
             frame: self.preview_frame.as_ref(),
             preview_y: &mut self.preview_scroll_y,
-            session: &mut self.app.editor,
         }
         .apply(
             driver,
@@ -258,8 +257,10 @@ impl<H: Host> DesktopShell<H> {
         let after = positions(self);
         if !selection_drag || before != after {
             self.reading_positions = Default::default();
-            self.app
-                .cancel_preview_alignment(driver == ScrollPane::Preview);
+            match driver {
+                ScrollPane::Source => self.app.cancel_preview_reveal(),
+                ScrollPane::Preview => self.app.cancel_preview_alignment(),
+            }
         }
         if driver == ScrollPane::Source
             && before.0 != after.0

@@ -22,10 +22,11 @@ pub(crate) enum Phase {
     P16,
     P17,
     P18,
+    P19,
 }
 
 impl Phase {
-    pub(crate) const ALL: [Self; 20] = [
+    pub(crate) const ALL: [Self; 21] = [
         Self::P00,
         Self::P01,
         Self::P02,
@@ -46,6 +47,7 @@ impl Phase {
         Self::P16,
         Self::P17,
         Self::P18,
+        Self::P19,
     ];
 
     pub(crate) fn parse(value: &str) -> Result<Self, String> {
@@ -70,7 +72,8 @@ impl Phase {
             "16" | "phase-16" => Ok(Self::P16),
             "17" | "phase-17" => Ok(Self::P17),
             "18" | "phase-18" => Ok(Self::P18),
-            _ => Err(format!("unknown phase `{value}`; expected 00..18 or 11-b")),
+            "19" | "phase-19" => Ok(Self::P19),
+            _ => Err(format!("unknown phase `{value}`; expected 00..19 or 11-b")),
         }
     }
 
@@ -96,6 +99,7 @@ impl Phase {
             Self::P16 => "16",
             Self::P17 => "17",
             Self::P18 => "18",
+            Self::P19 => "19",
         }
     }
 }

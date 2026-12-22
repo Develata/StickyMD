@@ -432,6 +432,57 @@ fn external_reload_reanchors_word_and_line_drags_at_the_new_active_end() {
     }
 }
 
+/// The choice over a conflict is no edit either: a frozen note takes it.
+#[test]
+fn a_conflict_is_resolved_while_the_note_is_frozen() {
+    let mut session = session("mine");
+    session.persistence.enter_conflict(FileConflict {
+        external: present("theirs"),
+        detected_at_generation: generation(&session),
+        previous_disk_fingerprint: None,
+    });
+    session.assets.reconcile_pending = true;
+    assert!(!session.takes_edits());
+    run(&mut session, |session, out| {
+        assert!(session.resolve(true, out));
+    });
+    assert_eq!(session.coordinator.view().text, "theirs");
+}
+
+/// A reload under a composition: the place it would have replaced is gone, so the commit lands at
+/// the caret and replaces nothing the user never saw selected.
+#[test]
+fn a_composition_over_a_reload_replaces_nothing() {
+    use crate::interaction::ImeSignal;
+
+    let mut session = session("keep this word");
+    session.editor.selection = Selection::new(5, 9);
+    let at = generation(&session);
+    let preedit = ImeSignal::Preedit {
+        text: "ni".into(),
+        cursor: Some(2..2),
+    };
+    assert!(session.editor.handle_ime(preedit, at, 1).is_none());
+    session.persistence.enter_conflict(FileConflict {
+        external: present("other words were written here"),
+        detected_at_generation: at,
+        previous_disk_fingerprint: None,
+    });
+    run(&mut session, |session, out| {
+        assert!(session.resolve(true, out));
+    });
+    assert!(session.editor.is_composing());
+    let commit = session
+        .editor
+        .handle_ime(ImeSignal::Commit("你".into()), generation(&session), 2)
+        .unwrap();
+    run(&mut session, |session, out| session.dispatch(commit, out));
+    assert_eq!(
+        session.coordinator.view().text,
+        "other wor你ds were written here"
+    );
+}
+
 /// A Replace All and a delimiter conversion say how many places they changed (plan 09 #notices:
 /// the replacement and conversion counts are success notices).
 #[test]

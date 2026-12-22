@@ -262,3 +262,164 @@ fn undoing_tab_keeps_the_text_typed_before_it() {
     press_key(&mut app, ModifiersState::CONTROL, KeyCode::KeyZ, None);
     assert_eq!(note(&app), "z");
 }
+
+/// With the keyboard in the note an open panel changes no key's meaning: each does what it does
+/// with no panel at all, and the query stays.
+#[test]
+fn an_open_panel_leaves_the_notes_keys_as_they_are() {
+    let text = format!("- item one\n{}", "line\n".repeat(100));
+    for (modifiers, code, typed) in [
+        (ModifiersState::empty(), KeyCode::Enter, None),
+        (ModifiersState::empty(), KeyCode::Tab, None),
+        (ModifiersState::empty(), KeyCode::Backspace, None),
+        (ModifiersState::empty(), KeyCode::ArrowDown, None),
+        (ModifiersState::empty(), KeyCode::PageDown, None),
+        (ModifiersState::empty(), KeyCode::KeyZ, Some("z")),
+        (ModifiersState::CONTROL, KeyCode::ArrowRight, None),
+        (ModifiersState::CONTROL, KeyCode::Backspace, None),
+        (ModifiersState::CONTROL, KeyCode::KeyA, None),
+    ] {
+        let run = |panel: bool| {
+            let mut app = super::common_editing_tests::drawn(in_view(&text, ViewMode::Source));
+            if panel {
+                app.app.editor.selection = Selection::new(2, 6);
+                press_key(&mut app, ModifiersState::CONTROL, KeyCode::KeyF, None);
+                app.yield_search_keyboard();
+                assert_eq!(app.app.search.query, "item");
+            }
+            app.app.editor.selection = Selection::caret(10);
+            press_key(&mut app, modifiers, code, typed);
+            assert_eq!(app.app.search.open, panel);
+            (note(&app).to_owned(), app.app.editor.selection)
+        };
+        assert_eq!(run(true), run(false), "{code:?}");
+    }
+}
+
+/// Typing in the note while the panel is open rescans the matches and leaves the caret where the
+/// typing put it.
+#[test]
+fn typing_in_the_note_rescans_and_moves_no_selection() {
+    let mut app = searching(ViewMode::Source);
+    app.yield_search_keyboard();
+    app.app.editor.selection = Selection::caret(5);
+    plain(&mut app, KeyCode::KeyA, Some("a"));
+    assert_eq!(note(&app), "a b aa");
+    assert_eq!(app.app.search.match_summary(), (1, 3, false));
+    assert_eq!(app.app.editor.selection, Selection::caret(6));
+}
+
+/// From the note Esc closes the panel and Shift+F3 goes to the match before; a press anywhere on
+/// the panel gives it the keyboard back.
+#[test]
+fn the_panel_answers_esc_shift_f3_and_a_press_from_the_note() {
+    let mut app = in_view("a b a", ViewMode::Source);
+    app.app.editor.selection = Selection::new(0, 1);
+    press_key(&mut app, ModifiersState::CONTROL, KeyCode::KeyF, None);
+    app.yield_search_keyboard();
+    app.app.editor.selection = Selection::caret(5);
+    plain(&mut app, KeyCode::KeyA, Some("a"));
+    assert_eq!(app.app.search.match_summary(), (1, 3, false));
+    press_key(&mut app, ModifiersState::SHIFT, KeyCode::F3, None);
+    assert_eq!(app.app.editor.selection, Selection::new(5, 6));
+    press_key(&mut app, ModifiersState::SHIFT, KeyCode::F3, None);
+    assert_eq!(app.app.editor.selection, Selection::new(4, 5));
+    assert!(!app.app.search.has_keyboard());
+    // The panel's own edge, above the field.
+    let layout = app.search_layout().unwrap();
+    let field = layout.field_spec(SearchField::Query, 1.0);
+    let edge = (0..40)
+        .map(|up| (f64::from(field.x), f64::from(field.y) - f64::from(up)))
+        .take_while(|at| layout.hit((*at).into(), false).is_some())
+        .last()
+        .unwrap();
+    assert!(
+        f64::from(field.y) - edge.1 > 4.0,
+        "the panel reaches past it"
+    );
+    click(&mut app, edge.0, edge.1);
+    assert!(app.app.search.has_keyboard());
+    assert_eq!(app.app.editor.selection, Selection::new(4, 5));
+    app.yield_search_keyboard();
+    plain(&mut app, KeyCode::Escape, None);
+    assert!(!app.app.search.open);
+    assert_eq!(app.app.editor.selection, Selection::new(4, 5));
+}
+
+/// What replaces a marked field whole: a paste and Delete, as typing and Backspace do; Ctrl+H
+/// marks a replacement that is already there.
+#[test]
+fn a_marked_field_is_replaced_whole() {
+    let mut app = searching(ViewMode::Source);
+    app.dispatch(stickymd_app::instruction::AppIntent::WriteClipboard { text: "b".into() });
+    press_key(&mut app, ModifiersState::CONTROL, KeyCode::KeyV, None);
+    assert_eq!(app.app.search.query, "b");
+    let mut app = searching(ViewMode::Source);
+    plain(&mut app, KeyCode::Delete, None);
+    assert_eq!(app.app.search.query, "");
+    let mut app = searching(ViewMode::Source);
+    app.app.search.replacement = "old".into();
+    press_key(&mut app, ModifiersState::CONTROL, KeyCode::KeyH, None);
+    assert!(app.app.search.field_is_marked(SearchField::Replacement));
+    plain(&mut app, KeyCode::KeyN, Some("n"));
+    assert_eq!(app.app.search.replacement, "n");
+    assert_eq!(app.app.search.query, "a");
+}
+
+/// Everything that only takes the mark away: what is typed next joins the text that was marked.
+#[test]
+fn what_takes_the_mark_away_keeps_the_text() {
+    type Step = fn(&mut HeadlessApp);
+    let steps: [(&str, Step); 5] = [
+        ("a press on the field", click_query),
+        ("Tab to the other field and back", |app| {
+            app.app.search.replace_visible = true;
+            plain(app, KeyCode::Tab, None);
+            plain(app, KeyCode::Tab, None);
+        }),
+        ("the next match", |app| plain(app, KeyCode::Enter, None)),
+        ("the keyboard to the note and back", |app| {
+            app.yield_search_keyboard();
+            app.with_session(|app, _, out| app.focus_search(out));
+        }),
+        ("Preview and back", |app| {
+            for mode in [ViewMode::Preview, ViewMode::Source] {
+                app.dispatch_preview_intent(stickymd_app::instruction::PreviewIntent::SetViewMode(
+                    mode,
+                ));
+            }
+        }),
+    ];
+    for (name, step) in steps {
+        let mut app = searching(ViewMode::Source);
+        assert!(app.app.search.field_is_marked(SearchField::Query));
+        step(&mut app);
+        assert!(app.app.search.has_keyboard(), "{name}");
+        assert!(
+            !app.app.search.field_is_marked(SearchField::Query),
+            "{name}"
+        );
+        plain(&mut app, KeyCode::KeyB, Some("b"));
+        let query = &app.app.search.query;
+        assert!(["ab", "ba"].contains(&query.as_str()), "{name}: {query}");
+    }
+}
+
+/// Ctrl held on macOS takes away only what types and edits: Esc still closes the panel and F6/F7
+/// still answer a waiting choice.
+#[test]
+fn an_unbound_modifier_keeps_esc_and_the_choices() {
+    let mut app = searching(ViewMode::Source);
+    app.host.keymap = Keymap::cmd_standard();
+    press_key(&mut app, ModifiersState::CONTROL, KeyCode::Escape, None);
+    assert!(!app.app.search.open);
+    for code in [KeyCode::F6, KeyCode::F7] {
+        let mut app = in_view("text", ViewMode::Source);
+        app.host.keymap = Keymap::cmd_standard();
+        super::headless_tests::offer_recovery(&mut app, Some("disk"), None);
+        let waiting = app.notice_text();
+        assert!(waiting.is_some());
+        press_key(&mut app, ModifiersState::CONTROL, code, None);
+        assert_ne!(app.notice_text(), waiting, "{code:?} was taken");
+    }
+}

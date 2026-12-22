@@ -73,14 +73,15 @@ impl PreviewCoordinator {
             .map(|(_, _, alignment)| alignment)
     }
 
-    pub fn cancel_alignment(&mut self, include_top: bool) {
-        if include_top
-            || self.alignment.is_some_and(|(_, _, alignment)| {
-                matches!(alignment.target, PreviewScrollTarget::Reveal { .. })
-            })
-        {
-            self.alignment = None;
-        }
+    pub fn cancel_alignment(&mut self) {
+        self.alignment = None;
+    }
+
+    /// Takes back only the following of an edit's caret; the place a view was entered with stays.
+    pub fn cancel_reveal(&mut self) {
+        self.alignment = self.alignment.filter(|(_, _, alignment)| {
+            !matches!(alignment.target, PreviewScrollTarget::Reveal { .. })
+        });
     }
 
     pub fn dispatch(&self, intent: PreviewIntent) -> Result<PreviewEffect, PreviewFlowError> {
