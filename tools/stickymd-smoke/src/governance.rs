@@ -1010,6 +1010,7 @@ fn verify_phase_artifacts(root: &Path) -> Result<(), String> {
         if !matrix.is_file() {
             return Err(format!("phase matrix is missing: {}", matrix.display()));
         }
+        verify_cited_tests(root, &matrix)?;
         let rows = read_matrix_rows(&matrix)?;
         if rows.is_empty() || !rows.iter().any(|row| row.mode == "Automated") {
             return Err(format!(
@@ -1026,6 +1027,52 @@ fn verify_phase_artifacts(root: &Path) -> Result<(), String> {
     let all_script = root.join("tools/smoke/all.ps1");
     read_text(&all_script)?;
     Ok(())
+}
+
+/// A test a matrix cites as `path.rs:line` `name` is in that file: renaming or deleting one leaves
+/// no row that passes on nothing. The line only helps a reader, and moves with every edit above it.
+fn verify_cited_tests(root: &Path, matrix: &Path) -> Result<(), String> {
+    let content = read_text(matrix)?;
+    for (index, line) in content.lines().enumerate() {
+        for (path, name) in cited_tests(line) {
+            let source = read_text(&root.join(path))?;
+            let defined = source
+                .match_indices(&format!("fn {name}"))
+                .any(|(at, found)| {
+                    !source[at + found.len()..]
+                        .starts_with(|c: char| c.is_alphanumeric() || c == '_')
+                });
+            if !defined {
+                return Err(format!(
+                    "{}:{} cites the test `{name}`, which {path} does not have",
+                    matrix.display(),
+                    index + 1
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The `path.rs:line` `name` pairs of a line.
+fn cited_tests(line: &str) -> Vec<(&str, &str)> {
+    let spans: Vec<&str> = line.split('`').collect();
+    // Odd entries are inside backticks; a pair is two of them with only blanks between.
+    (1..spans.len().saturating_sub(2))
+        .step_by(2)
+        .filter(|at| spans[at + 1].trim().is_empty())
+        .filter_map(|at| {
+            let (path, number) = spans[at].rsplit_once(':')?;
+            let name = spans[at + 2];
+            (path.ends_with(".rs")
+                && number.bytes().all(|b| b.is_ascii_digit())
+                && !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'))
+            .then_some((path, name))
+        })
+        .collect()
 }
 
 fn verify_phase8_frozen_trace(root: &Path) -> Result<(), String> {
@@ -1852,6 +1899,39 @@ mod tests {
 
     /// Every way of writing a row that the ID, mode and registry checks would not all see is
     /// refused, so those checks never disagree about which rows exist.
+    #[test]
+    fn a_cited_test_must_be_in_the_file_it_is_cited_from() {
+        let dir = std::env::temp_dir().join(format!("stickymd-cited-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(
+            dir.join("src/a.rs"),
+            "fn it_holds() {}\nfn it_holds_too() {}\n",
+        )
+        .unwrap();
+        let matrix = dir.join("phase.md");
+        let verdict = |row: &str| {
+            std::fs::write(&matrix, row).unwrap();
+            super::verify_cited_tests(&dir, &matrix)
+        };
+        assert_eq!(
+            verdict("| `src/a.rs:9` `it_holds`; `src/a.rs:2` `it_holds_too` |"),
+            Ok(())
+        );
+        // Prose between two code spans, or a span that is no test name, is not a citation.
+        assert_eq!(
+            verdict("`src/a.rs:1` and `renamed`, `src/a.rs:1` `Type::x`"),
+            Ok(())
+        );
+        for row in [
+            "`src/a.rs:1` `it_hold`",
+            "`src/a.rs:1` `renamed`",
+            "`src/b.rs:1` `it_holds`",
+        ] {
+            assert!(verdict(row).is_err(), "{row}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn matrix_rows_refuse_rows_the_checks_would_not_all_see() {
         let path = std::path::Path::new("phase-12.md");

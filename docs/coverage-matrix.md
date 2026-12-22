@@ -1,5 +1,16 @@
 # coverage-matrix.md - 契约覆盖矩阵
 
+2026-12-23 Phase 19 常用编辑操作及其相互影响（USER 2026-12-23 要求解耦、自动化验收矩阵与优化；在分支 `refactor/editing-modules`）：
+
+- **Plan：** `11` `phase-19-editing-operations`；`07` `source-editor`、`source-find-replace`、`ime-semantics`、`common-editing`、`undo-grouping` 与 `06`
+  `reading-position` 的新增规则标“待 USER 确认”。
+- **验收：** [Phase 19](acceptance-cases/phase-19.md) 79 行，全部 Automated；入口 `tools/smoke/phase-19.ps1` 与 `stickymd-smoke phase 19 --performance`。
+- **代码：** 选区唯一写入口与删除意图（`crates/stickymd-app/src/interaction/session.rs`、`instruction/intent.rs`）；面板何时影响正文（`session/search.rs`）；
+  正文自己的键（`crates/stickymd-desktop/src/shell/note_keys.rs`）；只排版一屏（`crates/stickymd-render/src/source/projection.rs` 的 `show_from`）；
+  预览排版只有一处（`preview/pipeline.rs` 的 `lay_out`）。
+- **测试：** 功能相遇的情形在 `shell::feature_seam_tests`；其余见矩阵。逐条改坏 54 处规则，对应测试都失败（[任务记录](tasks/phase-19-editing-operations.md)）。
+- **未覆盖：** Windows 实机按键与输入法；修正后的 macOS 真实应用。
+
 2026-12-22 常用编辑操作（USER 2026-12-22 同意补齐，细则 USER 2026-12-23 批准；在分支 `feat/common-editing`）：
 
 - **Plan：** `07` `common-editing`（选词选行、按词移动与删除、翻页、续列表）、`source-find-replace`（查找起点、整段待替换）、`macos-input`（键表）；
