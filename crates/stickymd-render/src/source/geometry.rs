@@ -2,7 +2,9 @@
 //!
 //! plan_ref: docs/plan/07_editor_and_ime.md#source-editor
 
-use cosmic_text::{Affinity, Align, Attrs, Buffer, Cursor, Family, Scroll, Shaping, Wrap};
+use cosmic_text::{
+    Affinity, Align, Attrs, Buffer, Cursor, Family, LayoutRun, Scroll, Shaping, Wrap,
+};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::scroll::ScrollAnchor;
@@ -127,14 +129,15 @@ impl SourceProjection {
     /// The glyph under the point determines the character. Off the glyphs, use the hit boundary.
     pub fn character_under(&self, boundary: usize, x_px: f32, y_px: f32) -> usize {
         let (x, y) = (x_px - self.padding(), y_px - self.padding());
-        if let Some(run) = self
-            .buffer
-            .layout_runs()
-            .find(|run| (run.line_top..run.line_top + run.line_height).contains(&y))
-            && let Some(glyph) = run
-                .glyphs
-                .iter()
-                .find(|glyph| (glyph.x..glyph.x + glyph.w).contains(&x))
+        let row = |run: &LayoutRun<'_>| run.line_top..run.line_top + run.line_height;
+        // Above the first row and below the last one there is no character.
+        let Some(run) = self.buffer.layout_runs().find(|run| row(run).contains(&y)) else {
+            return boundary;
+        };
+        if let Some(glyph) = run
+            .glyphs
+            .iter()
+            .find(|glyph| (glyph.x..glyph.x + glyph.w).contains(&x))
         {
             let cluster = &run.text[glyph.start..glyph.end];
             let fraction = (x - glyph.x) / glyph.w;

@@ -131,7 +131,8 @@ impl TextLayout {
             .rows
             .get(index)
             .or_else(|| self.shaped.rows.last())?;
-        Some((at, (row.top, row.bottom())))
+        let band = self.hit_band.map(|band| (band.top, band.top + band.height));
+        Some((at, band.unwrap_or((row.top, row.bottom()))))
     }
 
     #[cfg(test)]

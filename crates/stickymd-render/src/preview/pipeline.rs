@@ -401,25 +401,31 @@ impl PreviewPipeline {
                 .map(|layout| (layout.width_px, layout.scale))
                 .ok_or(PreviewPipelineError::NoDocument)?;
             let tree = self.tree.as_ref().ok_or(PreviewPipelineError::NoDocument)?;
-            let band = image_band(effective_scroll_y, height_px, scale);
-            let first_band = self.image_band == (0.0, 0.0);
-            let refreshed = !needs_image_source_refresh
-                && self.layout.as_mut().is_some_and(|layout| {
-                    layout.theme == theme
-                        && image_source.is_some_and(|source| {
-                            layout.image_slots.refresh(
-                                &mut layout.blocks,
-                                source,
-                                &mut self.image_cache,
-                                band,
-                                &horizontal,
-                                first_band,
-                            )
-                        })
-                });
-            if !refreshed {
+            // A new layout can move an alignment's target out of the band its old place chose; the
+            // second pass then takes the images around the new place.
+            for second in [false, true] {
+                let band = image_band(effective_scroll_y, height_px, scale);
+                let fresh_layout = second || self.image_band == (0.0, 0.0);
+                let refreshed = (second || !needs_image_source_refresh)
+                    && self.layout.as_mut().is_some_and(|layout| {
+                        layout.theme == theme
+                            && image_source.is_some_and(|source| {
+                                layout.image_slots.refresh(
+                                    &mut layout.blocks,
+                                    source,
+                                    &mut self.image_cache,
+                                    band,
+                                    &horizontal,
+                                    fresh_layout,
+                                )
+                            })
+                    });
+                self.image_band = band;
+                if refreshed {
+                    break;
+                }
                 self.layout = None;
-                self.layout = Some(layout_document(
+                let layout = self.layout.insert(layout_document(
                     LayoutResources {
                         horizontal_offsets: &self.horizontal_offsets,
                         font_system: &mut self.font_system,
@@ -435,13 +441,17 @@ impl PreviewPipeline {
                     theme,
                 ));
                 self.counters.layouts = self.counters.layouts.saturating_add(1);
+                if target.is_some() {
+                    effective_scroll_y = effective_scroll(layout);
+                }
+                if !image_source_available
+                    || (band.0 <= effective_scroll_y
+                        && effective_scroll_y + viewport_height <= band.1)
+                {
+                    break;
+                }
             }
-            self.image_band = band;
             self.layout_has_image_source = image_source_available;
-            if !refreshed && target.is_some() {
-                effective_scroll_y =
-                    effective_scroll(self.layout.as_ref().expect("installed layout"));
-            }
         }
         if self
             .layout

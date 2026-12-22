@@ -254,6 +254,45 @@ mod tests {
         }
     }
 
+    /// The short parse agrees with Comrak's reading of the whole note on which items are empty.
+    #[test]
+    fn an_item_ends_only_when_the_whole_note_leaves_it_empty() {
+        let lines = [
+            "", " ", "  ", "\t", "x", " x", "  x", "      x", "- x", "  - x", "```", "# x",
+        ];
+        let count = lines.len();
+        let mut wrong = Vec::new();
+        for head in ["- ", "1. ", "- [ ] ", "- a\n  - "] {
+            for n in 0..count.pow(4) {
+                let tail: Vec<&str> = (0..4).map(|at| lines[n / count.pow(at) % count]).collect();
+                let text = format!("{head}\n{}", tail.join("\n"));
+                let arena = Arena::new();
+                let root = parse_document(&arena, &text, &crate::preview::markdown_options());
+                let line = head.matches('\n').count() + 1;
+                let Some(item) = item_at(root, line) else {
+                    continue;
+                };
+                let end = item.data.borrow().sourcepos.end.line;
+                let owns = text
+                    .lines()
+                    .take(end)
+                    .skip(line)
+                    .any(|line| !line.trim().is_empty());
+                let ended = matches!(list_enter(&text, head.len()), Some(ListEnter::End(_)));
+                if ended == owns {
+                    wrong.push((text, end, ended));
+                }
+            }
+        }
+        wrong.sort_by_key(|(text, ..)| text.len());
+        assert!(
+            wrong.is_empty(),
+            "{} {:?}",
+            wrong.len(),
+            &wrong[..wrong.len().min(12)]
+        );
+    }
+
     #[test]
     fn the_lookahead_stops_before_the_rest_of_the_note() {
         assert_eq!(following_content("  \n  text\nmore", false), Some((9, 2)));

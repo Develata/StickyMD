@@ -1063,3 +1063,34 @@ fn a_fresh_targeted_build_with_a_missing_image_only_lays_out_once() {
     assert_eq!(frame.scroll_y(), frame.y_for_scroll_anchor(anchor).unwrap());
     assert_eq!(pipeline.counters().layouts, 1);
 }
+
+/// An image above the target turns out much shorter, so the target's new place is outside the band
+/// the old place chose: the image there is painted in that very frame.
+#[test]
+fn an_alignment_moved_by_a_changed_image_still_paints_the_image_it_lands_on() {
+    let small = image_bytes(16, 16, 120);
+    let tall = image_bytes(16, 2000, 120);
+    let mut text = "![a](a.png)\n\n".repeat(8);
+    let anchor = crate::scroll::ScrollAnchor::point(text.len());
+    text.push_str("![b](b.png)\n\n");
+    text.push_str(&"paragraph\n\n".repeat(60));
+    let before = PerFile::new(&[
+        ("a.png", tall.clone(), tall),
+        ("b.png", small.clone(), small.clone()),
+    ]);
+    let mut pipeline = PreviewPipeline::new();
+    build_at(&mut pipeline, &text, (400, 300), 0.0, &before);
+    let old = pipeline.layout.as_ref().unwrap().height_px;
+
+    let after = PerFile::new(&[
+        ("a.png", small.clone(), small.clone()),
+        ("b.png", small.clone(), small),
+    ]);
+    pipeline.set_scroll_target(Some(super::super::PreviewScrollTarget::Top(anchor)), false);
+    let frame = paint(&mut pipeline, &after, 0.0);
+    let top = frame.y_for_scroll_anchor(anchor).unwrap();
+    assert!(old - pipeline.layout.as_ref().unwrap().height_px > 900.0);
+    assert_eq!(frame.scroll_y(), top);
+    assert_eq!(after.loads_of("b.png"), 1, "the image at the top is read");
+    assert_eq!(pipeline.counters().layouts, 2, "and needs no third layout");
+}

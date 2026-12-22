@@ -118,6 +118,13 @@ fn the_character_under_the_pointer_covers_both_its_halves() {
         }
     }
     assert!(checked > 100, "{checked}");
+    // Above the first row the pointer is over no character: the boundary stays.
+    let above = projection.hit_test_visible(origin.x + 30.0, 0.0);
+    assert!(above > 0);
+    assert_eq!(
+        projection.character_under(above, origin.x + 30.0, 0.0),
+        above
+    );
     let past = (WIDTH as f32 - 2.0, origin.y + 4.0);
     let hit = projection.hit_test(past.0, past.1);
     assert_eq!(hit, first_end);

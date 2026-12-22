@@ -35,7 +35,8 @@ fn class_of(segment: &str) -> Class {
     }
 }
 
-/// ASCII, Latin-1, general, CJK and fullwidth punctuation. An underscore joins a word instead.
+/// ASCII, Latin-1, general, CJK and fullwidth punctuation. An underscore, fullwidth too, joins a
+/// word instead.
 fn is_punctuation(character: char) -> bool {
     match character {
         '_' => false,
@@ -66,7 +67,6 @@ fn is_punctuation(character: char) -> bool {
         | '\u{ff1a}'..='\u{ff1b}'
         | '\u{ff1f}'..='\u{ff20}'
         | '\u{ff3b}'..='\u{ff3d}'
-        | '\u{ff3f}'
         | '\u{ff5b}'
         | '\u{ff5d}'
         | '\u{ff5f}'..='\u{ff65}' => true,
