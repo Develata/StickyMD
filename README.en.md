@@ -281,6 +281,10 @@ See the [release notes](docs/release-notes/0.3.0.md) and [security policy](SECUR
 | --- | --- |
 | `Ctrl+S` | Save immediately |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
+| `Tab` / `Shift+Tab` | Indent / outdent the selected lines |
+| `Ctrl+Left` / `Ctrl+Right` | Move by word; add `Shift` to select |
+| `Ctrl+Backspace` / `Ctrl+Delete` | Delete by word |
+| `PageUp` / `PageDown` | Move one page (Space works in Preview) |
 | `Ctrl+F` | Open or close Find |
 | `Ctrl+H` | Expand Find and Replace |
 | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in / out / reset to 100% |

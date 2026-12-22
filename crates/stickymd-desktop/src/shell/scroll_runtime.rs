@@ -3,6 +3,8 @@
 //! plan_ref: docs/plan/09_windows_shell.md#vertical-scrollbars
 //! plan_ref: docs/plan/06_markdown_math_rendering.md#split-scroll-sync
 
+use stickymd_app::config::ViewMode;
+use stickymd_render::preview::PreviewScrollTarget;
 use winit::event::{ElementState, MouseButton};
 use winit::window::CursorIcon;
 
@@ -185,23 +187,65 @@ impl<H: Host> DesktopShell<H> {
         }
     }
 
-    fn scroll_pane_to_fraction(&mut self, pane: ScrollPane, fraction: f64) {
-        self.apply_pane_scroll(pane, ScrollRequest::Fraction(fraction));
+    pub(super) fn scroll_pane_to_fraction(&mut self, pane: ScrollPane, fraction: f64) {
+        self.apply_pane_scroll(pane, ScrollRequest::Fraction(fraction), false);
     }
 
     pub(super) fn scroll_pane_by(&mut self, pane: ScrollPane, pixels: f32) {
-        self.apply_pane_scroll(pane, ScrollRequest::Pixels(pixels));
+        self.apply_pane_scroll(pane, ScrollRequest::Pixels(pixels), false);
     }
 
-    fn apply_pane_scroll(&mut self, driver: ScrollPane, request: ScrollRequest) {
+    /// Shows the caret at `byte` before a page is turned from it; Split's Preview follows.
+    pub(super) fn reveal_source_caret(&mut self, byte: usize) {
+        self.apply_pane_scroll(ScrollPane::Source, ScrollRequest::Reveal(byte), false);
+    }
+
+    pub(super) fn scroll_selection_drag(&mut self, pane: ScrollPane, pixels: f32) {
+        self.apply_pane_scroll(pane, ScrollRequest::Pixels(pixels), true);
+    }
+
+    fn apply_pane_scroll(
+        &mut self,
+        driver: ScrollPane,
+        request: ScrollRequest,
+        selection_drag: bool,
+    ) {
+        if matches!(request, ScrollRequest::Pixels(0.0)) {
+            return;
+        }
+        if driver == ScrollPane::Preview
+            && self.preview_frame.as_ref().is_none_or(|frame| {
+                self.view_geometry()
+                    .and_then(|geometry| geometry.preview)
+                    .is_some_and(|pane| !super::render::fills_pane(frame, pane))
+            })
+        {
+            return;
+        }
+        let positions = |shell: &Self| {
+            (
+                shell.projection.as_ref().map(|source| source.scroll()),
+                shell.preview_scroll_y,
+            )
+        };
+        let before = positions(self);
         let preview_current = self.preview_layout_is_current();
+        let same_text = self
+            .preview_frame
+            .as_ref()
+            .is_some_and(|frame| frame.generation() == self.app.coordinator().view().generation);
+        let entering = matches!(
+            self.app
+                .preview_alignment()
+                .map(|alignment| alignment.target),
+            Some(PreviewScrollTarget::Top(_))
+        );
         let config = self.app.config().current();
         let (view_mode, split_scroll_sync) = (config.view_mode, config.split_scroll_sync);
         let repaint = ScrollApplication {
             source: self.projection.as_mut(),
             frame: self.preview_frame.as_ref(),
             preview_y: &mut self.preview_scroll_y,
-            session: &mut self.app.editor,
         }
         .apply(
             driver,
@@ -210,6 +254,25 @@ impl<H: Host> DesktopShell<H> {
             split_scroll_sync,
             preview_current,
         );
+        let after = positions(self);
+        if !selection_drag || before != after {
+            self.reading_positions = Default::default();
+            match driver {
+                ScrollPane::Source => self.app.cancel_preview_reveal(),
+                ScrollPane::Preview => self.app.cancel_preview_alignment(),
+            }
+        }
+        if driver == ScrollPane::Source
+            && before.0 != after.0
+            && view_mode == ViewMode::Split
+            && split_scroll_sync
+            && (entering || (same_text && !preview_current))
+            && let Some(source) = &self.projection
+        {
+            // No frame of this layout to map through yet: the one that comes starts at Source's top.
+            self.app
+                .align_preview(PreviewScrollTarget::Top(source.scroll_anchor()));
+        }
         if repaint {
             self.request_preview_paint();
         }

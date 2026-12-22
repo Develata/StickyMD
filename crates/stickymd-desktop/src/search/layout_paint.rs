@@ -326,7 +326,17 @@ pub fn paint_search_overlay(
     };
     if let Some(projection) = projection {
         let query_spec = layout.field_spec(SearchField::Query, scale);
-        if search.focused == SearchField::Query {
+        if search.field_has_keyboard(SearchField::Query) {
+            if search.field_is_marked(SearchField::Query) {
+                projection.paint_ui_field_mark(
+                    pixmap,
+                    &query_display,
+                    search.query.len(),
+                    query_cursor,
+                    query_spec,
+                    source_theme,
+                );
+            }
             projection.paint_ui_text_field(
                 pixmap,
                 &query_display,
@@ -339,7 +349,17 @@ pub fn paint_search_overlay(
         }
         if search.replace_visible {
             let replacement_spec = layout.field_spec(SearchField::Replacement, scale);
-            if search.focused == SearchField::Replacement {
+            if search.field_has_keyboard(SearchField::Replacement) {
+                if search.field_is_marked(SearchField::Replacement) {
+                    projection.paint_ui_field_mark(
+                        pixmap,
+                        &replacement,
+                        search.replacement.len(),
+                        replacement_cursor,
+                        replacement_spec,
+                        source_theme,
+                    );
+                }
                 projection.paint_ui_text_field(
                     pixmap,
                     &replacement,
@@ -440,7 +460,7 @@ fn paint_panel_surface(
         active,
     } = panel_colors(dark);
     let field_color = |which: SearchField| {
-        opaque(if search.focused == which {
+        opaque(if search.field_has_keyboard(which) {
             active
         } else {
             field
@@ -749,5 +769,62 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The focused field shows whose the keyboard is, and its mark: the colour of the field and its
+    /// caret go with the keyboard, and the mark is drawn over the text while it lasts.
+    #[test]
+    fn the_field_shows_the_keyboard_and_the_mark() {
+        let text = "a b a";
+        let snapshot =
+            stickymd_core::DocumentState::loaded(text, stickymd_core::LineEnding::Lf, None)
+                .snapshot();
+        let mut projection = Some(stickymd_render::source::SourceProjection::new(
+            &snapshot, 600, 400, 1.0,
+        ));
+        let pane = crate::geometry::PaneRect {
+            x: 0,
+            y: 0,
+            width: 600,
+            height: 400,
+        };
+        let layout = SearchLayout::new(pane, 1.0, false);
+        let mut search = stickymd_app::interaction::SearchSession::default();
+        search.open(false, Some("a b"), text, snapshot.generation);
+        let mut field = |search: &stickymd_app::interaction::SearchSession| {
+            let mut pixmap = Pixmap::new(600, 400).unwrap();
+            paint_search_overlay(
+                &mut pixmap,
+                &mut projection,
+                search,
+                Some(layout),
+                1.0,
+                false,
+            );
+            let rect = layout.query;
+            let mut pixels = Vec::new();
+            for y in rect.y as u32..(rect.y + rect.height) as u32 {
+                for x in rect.x as u32..(rect.x + rect.width) as u32 {
+                    pixels.push(pixmap.pixel(x, y).unwrap());
+                }
+            }
+            pixels
+        };
+        let plain = field(&search);
+        search.mark_field();
+        let marked = field(&search);
+        assert_ne!(marked, plain, "the mark is drawn");
+        search.yield_keyboard();
+        let yielded = field(&search);
+        assert_ne!(
+            yielded.last(),
+            plain.last(),
+            "the field gives up its colour"
+        );
+        search.take_keyboard();
+        assert_eq!(field(&search), plain, "and takes it back without the mark");
+        // Without the keyboard it looks as the field beside the focused one does: no caret either.
+        search.focused = SearchField::Replacement;
+        assert_eq!(field(&search), yielded);
     }
 }

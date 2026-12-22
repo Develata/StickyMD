@@ -23,7 +23,7 @@ use performance::{
     phase1_markdown_performance, phase1_persistence_performance, phase2_performance,
     phase4_performance, phase5_performance, phase6_performance, phase7_performance,
     phase8_performance, phase10_performance, phase11b_performance, phase14_performance,
-    phase14_search_performance, push_source_performance,
+    phase14_search_performance, phase19_performance, push_source_performance,
 };
 
 use crate::cli::{CiShard, Options, Phase, ResourceModule, Selection};
@@ -75,6 +75,8 @@ enum TaskId {
     Phase18MacTests,
     Phase18ReleaseTests,
     Phase18IgnoredTestTable,
+    Phase19Tests,
+    Phase19Performance,
     FormatCheck,
     ClippyCheck,
     DependencyPolicy,
@@ -988,6 +990,7 @@ fn build_plan(options: &Options) -> Result<Vec<Task>, String> {
                 push_unique(&mut tasks, phase18_mac_tests());
                 push_unique(&mut tasks, Task::IgnoredTestTable);
             }
+            Selection::Phase(Phase::P19) => push_unique(&mut tasks, phase19_tests()),
         }
     }
 
@@ -1101,6 +1104,12 @@ fn build_plan(options: &Options) -> Result<Vec<Task>, String> {
                     push_unique(&mut tasks, phase6_performance());
                     push_unique(&mut tasks, phase8_performance());
                 }
+                // Typing goes through the same pipeline as before; the new operations have ratios
+                // of their own (plan 11 #phase-19-editing-operations).
+                Phase::P19 => {
+                    push_source_performance(&mut tasks);
+                    push_unique(&mut tasks, phase19_performance());
+                }
             }
         }
     }
@@ -1166,7 +1175,8 @@ fn build_plan(options: &Options) -> Result<Vec<Task>, String> {
                 | Phase::P15
                 | Phase::P16
                 | Phase::P17
-                | Phase::P18,
+                | Phase::P18
+                | Phase::P19,
             ) => {
                 return Err("selected phase has no runtime smoke".to_owned());
             }
@@ -1462,6 +1472,23 @@ fn phase17_tests() -> Task {
     cargo(
         TaskId::Phase17Tests,
         "Phase 17 notice, end room, copy and copy rail tests",
+        &[
+            "test",
+            "-p",
+            "stickymd-render",
+            "-p",
+            "stickymd-app",
+            "-p",
+            "stickymd-desktop",
+            "--locked",
+        ],
+    )
+}
+
+fn phase19_tests() -> Task {
+    cargo(
+        TaskId::Phase19Tests,
+        "Phase 19 editing, find, reading position and freeze tests",
         &[
             "test",
             "-p",
@@ -1952,6 +1979,7 @@ mod tests {
             TaskId::Phase11BPerformance,
             TaskId::Phase14Performance,
             TaskId::Phase14SearchPerformance,
+            TaskId::Phase19Performance,
         ] {
             assert!(ids.contains(&expected));
         }
@@ -2038,6 +2066,7 @@ mod tests {
                     | TaskId::Phase11BPerformance
                     | TaskId::Phase14Performance
                     | TaskId::Phase14SearchPerformance
+                    | TaskId::Phase19Performance
             )
         }));
         assert!(!performance.iter().any(|task| {

@@ -27,6 +27,8 @@ pub use note::{
     NoteReceipt, NoteStorage, PersistMode, PersistRequest, PersistResult, PreserveOutcome,
     TemporaryCleanup,
 };
-pub use preview::{PreviewCompletion, PreviewImages, PreviewJob, PreviewViewport};
+pub use preview::{
+    PreviewAlignment, PreviewCompletion, PreviewImages, PreviewJob, PreviewViewport,
+};
 pub use shell::{ExportTargetPicker, FatalNotice, ShellLauncher, TrayCommand, TrayView};
 pub use window::{FrameFact, TopmostFact, Visibility, WindowHost};

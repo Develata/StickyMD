@@ -26,12 +26,14 @@ impl<H: Host> DesktopShell<H> {
         self.with_session(|app, _, out| app.on_focus_changed(focused, out));
         self.sync_ime_allowed();
         self.refresh_window_guards();
-        self.after_presentation_change();
+        // No caret movement: the note stays where it was scrolled to (plan 06 #reading-position).
+        self.after_caret_move();
     }
 
     pub(super) fn end_view_focus(&mut self) {
         self.cancel_scrollbar_drag();
         self.end_selection_drags();
+        self.source_clicks.reset();
         self.scrollbars.hovered = None;
         if self.controls.opacity_input_focused {
             // The field loses focus with the window, which commits it (plan 09).

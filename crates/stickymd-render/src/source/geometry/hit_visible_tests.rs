@@ -89,3 +89,94 @@ fn below_a_row_that_ends_its_line_the_hit_is_that_end() {
         );
     }
 }
+
+/// The character under the pointer is the same over both its halves, on a wrapped row's last
+/// character too, and there is none past a line's end.
+#[test]
+fn the_character_under_the_pointer_covers_both_its_halves() {
+    let text = format!("ab 中文🙂 e\u{301}x\n{}", "word ".repeat(40));
+    let projection = projection(&text);
+    let first_end = text.find('\n').unwrap();
+    // The window point of a laid out one, from the first caret.
+    let origin = projection.caret_rect(0).unwrap();
+    let mut checked = 0;
+    for run in projection.buffer.layout_runs() {
+        let line = if run.line_i == 0 { 0 } else { first_end + 1 };
+        for glyph in run.glyphs {
+            // A wrapped row's trailing blank may hang past the pane.
+            if &run.text[glyph.start..glyph.end] == " " {
+                continue;
+            }
+            for part in [0.2, 0.8] {
+                let x = origin.x + glyph.x + glyph.w * part;
+                let y = origin.y + run.line_top + 4.0;
+                let hit = projection.hit_test(x, y);
+                let under = projection.character_under(hit, x, y);
+                assert_eq!(under, line + glyph.start, "{part} of {glyph:?}");
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 100, "{checked}");
+    // Above the first row the pointer is over no character: the boundary stays.
+    let above = projection.hit_test_visible(origin.x + 30.0, 0.0);
+    assert!(above > 0);
+    assert_eq!(
+        projection.character_under(above, origin.x + 30.0, 0.0),
+        above
+    );
+    let past = (WIDTH as f32 - 2.0, origin.y + 4.0);
+    let hit = projection.hit_test(past.0, past.1);
+    assert_eq!(hit, first_end);
+    assert_eq!(projection.character_under(hit, past.0, past.1), first_end);
+}
+
+/// In right-to-left text the character's trailing half is its left one.
+#[test]
+fn the_character_under_the_pointer_follows_right_to_left_text() {
+    let text = "אב גד abc דה";
+    let projection = projection(text);
+    let padding = projection.padding();
+    let run = projection.buffer.layout_runs().next().unwrap();
+    assert!(run.glyphs.iter().any(|glyph| glyph.level.is_rtl()));
+    assert!(run.glyphs.iter().any(|glyph| !glyph.level.is_rtl()));
+    for glyph in run.glyphs {
+        for part in [0.2, 0.8] {
+            let (x, y) = (padding + glyph.x + glyph.w * part, padding + 4.0);
+            let hit = projection.hit_test(x, y);
+            let under = projection.character_under(hit, x, y);
+            assert_eq!(under, glyph.start, "{part} of {glyph:?}");
+        }
+    }
+}
+
+#[test]
+fn the_character_under_each_part_of_a_lam_alef_ligature() {
+    let projection = projection("لا");
+    let run = projection.buffer.layout_runs().next().unwrap();
+    let Some(glyph) = run
+        .glyphs
+        .iter()
+        .find(|glyph| glyph.start == 0 && glyph.end == "لا".len())
+    else {
+        // The visual-slot test below also runs on systems without a lam-alef ligature.
+        return;
+    };
+    let padding = projection.padding();
+    for (part, expected) in [(0.125, 2), (0.375, 2), (0.625, 0), (0.875, 0)] {
+        let (x, y) = (padding + glyph.x + glyph.w * part, padding + 4.0);
+        assert_eq!(
+            projection.character_under(projection.hit_test(x, y), x, y),
+            expected,
+            "{part}"
+        );
+    }
+}
+
+#[test]
+fn visual_slots_in_a_ligature_follow_its_direction() {
+    for (fraction, ltr, rtl) in [(0.0, 0, 4), (0.45, 3, 3), (0.9, 4, 0)] {
+        assert_eq!(cluster_character("e\u{301}xy", fraction, false), ltr);
+        assert_eq!(cluster_character("e\u{301}xy", fraction, true), rtl);
+    }
+}

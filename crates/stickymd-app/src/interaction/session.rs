@@ -10,14 +10,8 @@ use stickymd_render::source::PreeditVisual;
 use super::navigation::{
     logical_line_end, logical_line_start, next_grapheme_boundary, previous_grapheme_boundary,
 };
+use super::words::{line_at, word_at, word_step};
 use crate::instruction::AppIntent;
-
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct ScrollState {
-    pub line: usize,
-    pub vertical_px: f32,
-    pub horizontal_px: f32,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImeCompositionState {
@@ -41,13 +35,25 @@ pub enum ImeSignal {
     Commit(String),
 }
 
+/// What a press selects and a drag from it extends by: one, two or three clicks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SelectionUnit {
+    #[default]
+    Character,
+    Word,
+    Line,
+}
+
 #[derive(Debug, Clone)]
 pub struct EditorSession {
     pub selection: Selection,
-    pub scroll: ScrollState,
-    pub preferred_x: Option<f32>,
+    /// The column the last vertical movement aimed for, in pixels; any other selection drops it.
+    preferred_x: Option<f32>,
     pub ime: ImeCompositionState,
     pub dragging_selection: bool,
+    /// The unit of the drag in progress, and what its press selected in that unit.
+    drag_unit: SelectionUnit,
+    drag_origin: Range<usize>,
     pub caret_visible: bool,
     pub focused: bool,
 }
@@ -56,10 +62,11 @@ impl Default for EditorSession {
     fn default() -> Self {
         Self {
             selection: Selection::caret(0),
-            scroll: ScrollState::default(),
             preferred_x: None,
             ime: ImeCompositionState::Inactive,
             dragging_selection: false,
+            drag_unit: SelectionUnit::Character,
+            drag_origin: 0..0,
             caret_visible: true,
             focused: false,
         }
@@ -172,29 +179,9 @@ impl EditorSession {
         generation: Generation,
         timestamp_ms: u64,
     ) -> Option<AppIntent> {
-        if self.is_composing() {
-            return None;
-        }
-        let selection = if self.selection.is_collapsed() {
-            let active = self.selection.active.byte;
-            if active == 0 {
-                return None;
-            }
-            Selection::new(previous_grapheme_boundary(text, active), active)
-        } else {
-            self.selection
-        };
-        Some(edit_intent(
-            generation,
-            selection,
-            String::new(),
-            if self.selection.is_collapsed() {
-                EditKind::Backspace
-            } else {
-                EditKind::SelectionReplace
-            },
-            timestamp_ms,
-        ))
+        self.delete(EditKind::Backspace, generation, timestamp_ms, |caret| {
+            previous_grapheme_boundary(text, caret)..caret
+        })
     }
 
     pub fn delete_forward(
@@ -203,30 +190,38 @@ impl EditorSession {
         generation: Generation,
         timestamp_ms: u64,
     ) -> Option<AppIntent> {
+        self.delete(EditKind::DeleteForward, generation, timestamp_ms, |caret| {
+            caret..next_grapheme_boundary(text, caret)
+        })
+    }
+
+    /// Every deletion key: the selection goes, or what `beside` finds next to a caret, which undo
+    /// then records as `kind`. Nothing to delete is no edit.
+    fn delete(
+        &self,
+        kind: EditKind,
+        expected_generation: Generation,
+        timestamp_ms: u64,
+        beside: impl FnOnce(usize) -> Range<usize>,
+    ) -> Option<AppIntent> {
         if self.is_composing() {
             return None;
         }
-        let selection = if self.selection.is_collapsed() {
-            let active = self.selection.active.byte;
-            let next = next_grapheme_boundary(text, active);
-            if next == active {
-                return None;
-            }
-            Selection::new(active, next)
+        let (range, kind) = if self.selection.is_collapsed() {
+            (beside(self.selection.active.byte), kind)
         } else {
-            self.selection
+            (
+                self.selection.normalized_range(),
+                EditKind::SelectionReplace,
+            )
         };
-        Some(edit_intent(
-            generation,
-            selection,
-            String::new(),
-            if self.selection.is_collapsed() {
-                EditKind::DeleteForward
-            } else {
-                EditKind::SelectionReplace
-            },
+        (!range.is_empty()).then_some(AppIntent::Delete {
+            expected_generation,
+            range,
+            selection: self.selection,
+            kind,
             timestamp_ms,
-        ))
+        })
     }
 
     pub fn move_horizontal(&mut self, text: &str, direction: i32, extend: bool) {
@@ -245,6 +240,71 @@ impl EditorSession {
             next_grapheme_boundary(text, self.selection.active.byte)
         };
         self.move_to(target, extend);
+    }
+
+    /// One word-wise step (plan 07 #common-editing), from the active end even with a selection.
+    pub fn move_word(&mut self, text: &str, forward: bool, extend: bool) {
+        if !self.is_composing() {
+            let step = word_step(text, self.selection.active.byte, forward);
+            if extend && self.selection.is_collapsed() {
+                self.select(Selection::caret(step.anchor.byte));
+            }
+            self.move_to(step.active.byte, extend);
+        }
+    }
+
+    /// Deletes the selection, or without one what a word-wise step would cross. Each is an undo
+    /// step of its own, hence not a groupable kind.
+    pub fn delete_word(
+        &self,
+        text: &str,
+        forward: bool,
+        generation: Generation,
+        timestamp_ms: u64,
+    ) -> Option<AppIntent> {
+        self.delete(EditKind::Other, generation, timestamp_ms, |caret| {
+            word_step(text, caret, forward).normalized_range()
+        })
+    }
+
+    /// A press on the note starts a selection drag. `hit` is the boundary nearest the pointer,
+    /// where a caret goes; `under` starts the character below it, which names the word or line.
+    /// `extend` (Shift) moves only the active end.
+    pub fn press_selection(
+        &mut self,
+        text: &str,
+        (hit, under): (usize, usize),
+        unit: SelectionUnit,
+        extend: bool,
+    ) {
+        self.drag_unit = if extend {
+            SelectionUnit::Character
+        } else {
+            unit
+        };
+        self.dragging_selection = true;
+        if self.drag_unit == SelectionUnit::Character {
+            self.move_to(hit, extend);
+            return;
+        }
+        self.drag_origin = unit_at(text, under, self.drag_unit);
+        self.select(Selection::new(self.drag_origin.start, self.drag_origin.end));
+    }
+
+    /// The drag reached `hit`/`under` (as in `press_selection`). By word or line, the selection
+    /// always holds what the press selected, so a pointer that trembles cannot shrink it.
+    pub fn drag_selection(&mut self, text: &str, (hit, under): (usize, usize)) {
+        if self.drag_unit == SelectionUnit::Character {
+            self.select(Selection::new(self.selection.anchor.byte, hit));
+            return;
+        }
+        let origin = self.drag_origin.clone();
+        let reached = unit_at(text, under, self.drag_unit);
+        self.select(if reached.start < origin.start {
+            Selection::new(origin.end, reached.start)
+        } else {
+            Selection::new(origin.start, reached.end.max(origin.end))
+        });
     }
 
     pub fn move_line_boundary(&mut self, text: &str, end: bool, extend: bool) {
@@ -267,11 +327,28 @@ impl EditorSession {
     }
 
     pub fn move_to(&mut self, byte: usize, extend: bool) {
-        self.selection = if extend {
+        self.select(if extend {
             Selection::new(self.selection.anchor.byte, byte)
         } else {
             Selection::caret(byte)
-        };
+        });
+    }
+
+    /// Up, Down and the page keys: to `byte`, still aiming for the column at `x`.
+    pub fn move_to_column(&mut self, byte: usize, x: f32, extend: bool) {
+        self.move_to(byte, extend);
+        self.preferred_x = Some(x);
+    }
+
+    /// The column a vertical movement started from; `None` aims for the caret's own.
+    pub const fn preferred_x(&self) -> Option<f32> {
+        self.preferred_x
+    }
+
+    /// Every product path that puts a selection somewhere comes through here, so that nothing of
+    /// the last one stays behind.
+    pub fn select(&mut self, selection: Selection) {
+        self.selection = selection;
         self.preferred_x = None;
         self.caret_visible = true;
     }
@@ -285,10 +362,24 @@ impl EditorSession {
         };
     }
 
+    /// The text changed. A word or line drag resumes from the new caret; a composition commits
+    /// there and replaces nothing, since what it stood for may be other text by now.
     pub fn accept_document_selection(&mut self, selection: Selection) {
-        self.selection = selection;
-        self.preferred_x = None;
-        self.caret_visible = true;
+        let caret = Selection::caret(selection.active.byte);
+        if let ImeCompositionState::Preediting { replacement, .. } = &mut self.ime {
+            *replacement = caret;
+        }
+        let by_unit = self.dragging_selection && self.drag_unit != SelectionUnit::Character;
+        self.drag_unit = SelectionUnit::Character;
+        self.select(if by_unit { caret } else { selection });
+    }
+}
+
+fn unit_at(text: &str, byte: usize, unit: SelectionUnit) -> Range<usize> {
+    match unit {
+        SelectionUnit::Character => byte..byte,
+        SelectionUnit::Word => word_at(text, byte),
+        SelectionUnit::Line => line_at(text, byte),
     }
 }
 
@@ -423,8 +514,9 @@ mod tests {
             .unwrap();
             assert!(matches!(
                 backspace,
-                AppIntent::Edit { selection, .. }
-                    if selection.normalized_range() == (0..grapheme.len())
+                AppIntent::Delete { range, selection, .. }
+                    if range == (0..grapheme.len())
+                        && selection == Selection::caret(grapheme.len())
             ));
 
             let delete = EditorSession::default()
@@ -432,8 +524,8 @@ mod tests {
                 .unwrap();
             assert!(matches!(
                 delete,
-                AppIntent::Edit { selection, .. }
-                    if selection.normalized_range() == (0..grapheme.len())
+                AppIntent::Delete { range, selection, .. }
+                    if range == (0..grapheme.len()) && selection == Selection::caret(0)
             ));
         }
     }

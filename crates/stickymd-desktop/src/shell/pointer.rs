@@ -3,7 +3,7 @@
 //!
 //! plan_ref: docs/plan/07_editor_and_ime.md#source-editor
 
-use stickymd_core::Selection;
+use stickymd_app::interaction::SelectionUnit;
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta};
 
@@ -25,6 +25,11 @@ impl<H: Host> DesktopShell<H> {
         {
             return;
         }
+        // Only presses on the note follow on each other: any other one in between starts them over.
+        let source_clicks = match state {
+            ElementState::Pressed => std::mem::take(&mut self.source_clicks),
+            ElementState::Released => Default::default(),
+        };
         // A press whose release never arrived is dropped, so no later release copies for it.
         if state == ElementState::Pressed && button == MouseButton::Left {
             self.copy_rail.press = None;
@@ -83,6 +88,7 @@ impl<H: Host> DesktopShell<H> {
                         }
                     );
                     self.preview_focused = true;
+                    self.yield_search_keyboard();
                     self.sync_ime_allowed();
                     if !self.press_copy_rail() {
                         self.press_preview_selection();
@@ -96,19 +102,14 @@ impl<H: Host> DesktopShell<H> {
                 };
                 press_probe!(self, PressRoute::Source);
                 self.preview_focused = false;
+                self.yield_search_keyboard();
                 self.sync_ime_allowed();
+                // A press that ends a composition is a single one, whatever came before it.
+                if !self.app.editor.is_composing() {
+                    self.source_clicks = source_clicks;
+                }
                 self.app.editor.cancel_preedit();
-                let Some(projection) = &self.projection else {
-                    return;
-                };
-                let hit = projection.hit_test(source_position.0, source_position.1);
-                self.app.editor.selection = if self.modifiers.shift_key() {
-                    Selection::new(self.app.editor.selection.anchor.byte, hit)
-                } else {
-                    Selection::caret(hit)
-                };
-                self.app.editor.dragging_selection = true;
-                self.after_presentation_change();
+                self.press_source_selection(source_position);
             }
             ElementState::Released => {
                 if self.preview_dragging {
@@ -158,6 +159,7 @@ impl<H: Host> DesktopShell<H> {
         self.track_cursor_moved(position);
         // After every other reaction to the move, so the hover reads the state they left.
         self.refresh_copy_rail_hover();
+        self.refresh_formula_hint();
     }
 
     fn track_cursor_moved(&mut self, position: PhysicalPosition<f64>) {
@@ -180,7 +182,7 @@ impl<H: Host> DesktopShell<H> {
             self.end_selection_drags();
             return;
         }
-        // The formula-error hover title is derived from the pointer and the current frame when
+        // The formula error the title and the hint show is derived from the pointer and the current frame when
         // the event pass ends (`update_window_title`), so it cannot outlive either.
         if self.preview_dragging {
             if let Some(start) = self.preview_press_position {
@@ -218,7 +220,7 @@ impl<H: Host> DesktopShell<H> {
             return;
         }
         let pixels = match delta {
-            MouseScrollDelta::LineDelta(_, lines) => -lines * 48.0,
+            MouseScrollDelta::LineDelta(_, lines) => -lines * WHEEL_LINE_PIXELS,
             MouseScrollDelta::PixelDelta(position) => -position.y as f32,
         };
         let pane = if self.preview_at_cursor().is_some()
@@ -231,6 +233,34 @@ impl<H: Host> DesktopShell<H> {
         self.scroll_pane_by(pane, pixels);
     }
 
+    /// One press puts the caret, two select the word and three the line under the pointer; the drag
+    /// that may follow extends by the same unit (plan 07 #common-editing). Shift extends the
+    /// selection there is and counts for nothing.
+    fn press_source_selection(&mut self, (x, y): (f32, f32)) {
+        let Some(projection) = &self.projection else {
+            return;
+        };
+        let hit = projection.hit_test(x, y);
+        let under = projection.character_under(hit, x, y);
+        let extend = self.modifiers.shift_key();
+        let unit = if extend {
+            self.source_clicks.reset();
+            SelectionUnit::Character
+        } else {
+            let (now, scale) = (self.timestamp_ms(), self.shell_dpi().unwrap_or(1.0));
+            self.source_clicks.press(now, self.cursor_position, scale)
+        };
+        let (editor, text) = self.app.editor_over_text();
+        editor.press_selection(text, (hit, under), unit, extend);
+        if unit == SelectionUnit::Character {
+            self.after_presentation_change();
+        } else {
+            // What was pressed is on screen; the selection's end may be the next line's start,
+            // and showing it would move the text from under the pointer.
+            self.after_caret_move();
+        }
+    }
+
     fn source_local_cursor(&self) -> Option<(f32, f32)> {
         self.source_local_position(self.cursor_position)
     }
@@ -239,6 +269,9 @@ impl<H: Host> DesktopShell<H> {
         pane_local(self.view_geometry()?.source?, position)
     }
 }
+
+/// How far one wheel line, or one arrow key in Preview, scrolls.
+pub(super) const WHEEL_LINE_PIXELS: f32 = 48.0;
 
 #[derive(Debug, Default)]
 pub(super) struct ZoomWheelAccumulator {

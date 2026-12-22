@@ -61,12 +61,13 @@ impl<H: Host> DesktopShell<H> {
                 self.with_session(|app, view, out| app.resume(turn, view, out));
             }
             ShellEffect::Projection(change) => self.apply_projection_change(change),
-            ShellEffect::PreviewDocumentChanged(generation) => {
-                self.on_preview_document_changed(generation);
+            ShellEffect::PreviewDocumentChanged(generation, caret) => {
+                self.on_preview_document_changed(generation, caret);
             }
             ShellEffect::SubmitPreview(action) => self.submit_preview_action(action),
             ShellEffect::PresentationChanged => self.after_presentation_change(),
-            ShellEffect::ViewModeChanged(mode) => self.lay_out_view(mode),
+            ShellEffect::ViewModeChanged { from, to } => self.lay_out_view(from, to),
+            ShellEffect::SelectionChanged => self.after_caret_move(),
             ShellEffect::KeyboardOwnerChanged => self.sync_ime_allowed(),
             ShellEffect::SourceFocused => self.preview_focused = false,
             ShellEffect::ImeAreaChanged => self.update_ime_area(),

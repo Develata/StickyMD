@@ -6,6 +6,7 @@ use stickymd_core::{EditKind, Generation, Selection};
 use stickymd_render::preview::SpanAction;
 
 use crate::config::{ContentZoomPercent, ThemeMode, ViewMode};
+use crate::line_shift::LineShift;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LiteralSearchOptions {
@@ -14,10 +15,20 @@ pub struct LiteralSearchOptions {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppIntent {
+    /// `inserted` replaces `selection`. What a deletion key takes away is `Delete`.
     Edit {
         expected_generation: Generation,
         selection: Selection,
         inserted: String,
+        kind: EditKind,
+        timestamp_ms: u64,
+    },
+    /// A deletion key: `range` goes. `selection` is the user's own, a caret when the key found what
+    /// to delete beside it: undo restores that, not the range, and one caret's deletions group.
+    Delete {
+        expected_generation: Generation,
+        range: std::ops::Range<usize>,
+        selection: Selection,
         kind: EditKind,
         timestamp_ms: u64,
     },
@@ -54,11 +65,27 @@ pub enum AppIntent {
         options: LiteralSearchOptions,
         timestamp_ms: u64,
     },
+    /// `selection` is the user's selection: the undo step restores it.
     ReplaceAllLiteral {
         expected_generation: Generation,
+        selection: Selection,
         query: String,
         replacement: String,
         options: LiteralSearchOptions,
+        timestamp_ms: u64,
+    },
+    /// Indents or outdents every line `selection` touches; the selected text stays selected.
+    ShiftLines {
+        expected_generation: Generation,
+        selection: Selection,
+        shift: LineShift,
+        timestamp_ms: u64,
+    },
+    /// Enter: a line break, the next marker in a list item, or the end of the list in an empty one
+    /// (plan 07 #common-editing).
+    InsertNewline {
+        expected_generation: Generation,
+        selection: Selection,
         timestamp_ms: u64,
     },
     /// Clipboard-only projection effect. It never reads or mutates canonical
@@ -66,6 +93,27 @@ pub enum AppIntent {
     WriteClipboard {
         text: String,
     },
+}
+
+impl AppIntent {
+    /// Whether carrying this out may change the note. A frozen note refuses these, whoever asks
+    /// (`AppSession::dispatch`).
+    pub const fn edits_note(&self) -> bool {
+        match self {
+            Self::Edit { .. }
+            | Self::Delete { .. }
+            | Self::Undo
+            | Self::Redo
+            | Self::CutSelection { .. }
+            | Self::PasteClipboard { .. }
+            | Self::ConvertLatexMathDelimiters { .. }
+            | Self::ReplaceLiteralMatch { .. }
+            | Self::ReplaceAllLiteral { .. }
+            | Self::ShiftLines { .. }
+            | Self::InsertNewline { .. } => true,
+            Self::CopySelection { .. } | Self::WriteClipboard { .. } => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -60,15 +60,17 @@ impl MathRaster {
     }
 }
 
+/// Why a formula shows its source instead. The text is shown after “公式错误：” (plan 06
+/// #math-error-hint).
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub(crate) enum MathError {
-    #[error("formula source exceeds the 64 KiB safety limit")]
+    #[error("超过 64 KiB，未渲染")]
     SourceTooLong,
-    #[error("document contains more than 2000 formulas")]
+    #[error("全文公式超过 2000 个，此处未渲染")]
     TooManyFormulas,
-    #[error("formula parse failed: {0}")]
+    #[error("无法解析（{0}）")]
     Parse(String),
-    #[error("formula geometry is not finite or non-negative")]
+    #[error("尺寸异常，未渲染")]
     InvalidGeometry,
     #[error(transparent)]
     Paint(#[from] MathPaintError),

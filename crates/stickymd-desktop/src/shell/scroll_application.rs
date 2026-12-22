@@ -1,4 +1,4 @@
-//! Apply pane scrolling to projections and session scroll coordinates only.
+//! Apply pane scrolling to the two projections only.
 //!
 //! plan_ref: docs/plan/09_windows_shell.md#vertical-scrollbars
 //! plan_ref: docs/plan/06_markdown_math_rendering.md#split-scroll-sync
@@ -8,12 +8,13 @@ use stickymd_render::source::SourceProjection;
 
 use crate::scroll::{ScrollPane, preview_offset_at, preview_offset_by};
 use stickymd_app::config::ViewMode;
-use stickymd_app::interaction::EditorSession;
 
 #[derive(Clone, Copy)]
 pub(super) enum ScrollRequest {
     Fraction(f64),
     Pixels(f32),
+    /// Source only: just far enough to show the caret at this byte, if it is not in view.
+    Reveal(usize),
 }
 
 /// Borrowed projections, never the canonical coordinator or a mutable frame.
@@ -22,7 +23,6 @@ pub(super) struct ScrollApplication<'a> {
     pub source: Option<&'a mut SourceProjection>,
     pub frame: Option<&'a PreviewFrame>,
     pub preview_y: &'a mut f32,
-    pub session: &'a mut EditorSession,
 }
 
 impl ScrollApplication<'_> {
@@ -50,22 +50,27 @@ impl ScrollApplication<'_> {
                         ScrollRequest::Pixels(pixels) => {
                             source.scroll_by(pixels);
                         }
+                        ScrollRequest::Reveal(caret) => {
+                            let _ = source.ensure_caret_visible(caret);
+                        }
                     }
                     source_moved = source.scroll() != before;
                 }
             }
-            ScrollPane::Preview => match request {
-                ScrollRequest::Fraction(fraction) => {
-                    if let Some(frame) = self.frame {
+            ScrollPane::Preview => {
+                let Some(frame) = self.frame else {
+                    return false;
+                };
+                match request {
+                    ScrollRequest::Fraction(fraction) => {
                         *self.preview_y = preview_offset_at(fraction, frame.end());
                     }
+                    ScrollRequest::Pixels(pixels) => {
+                        *self.preview_y = preview_offset_by(*self.preview_y, pixels, frame.end());
+                    }
+                    ScrollRequest::Reveal(_) => {}
                 }
-                ScrollRequest::Pixels(pixels) => {
-                    *self.preview_y = self.frame.map_or(0.0, |frame| {
-                        preview_offset_by(*self.preview_y, pixels, frame.end())
-                    });
-                }
-            },
+            }
         }
         let sync = mode == ViewMode::Split
             && sync_enabled
@@ -86,12 +91,6 @@ impl ScrollApplication<'_> {
                     }
                 }
             }
-        }
-        if let Some(source) = self.source {
-            let scroll = source.scroll();
-            self.session.scroll.line = scroll.line;
-            self.session.scroll.vertical_px = scroll.vertical;
-            self.session.scroll.horizontal_px = scroll.horizontal;
         }
         driver == ScrollPane::Preview || sync
     }

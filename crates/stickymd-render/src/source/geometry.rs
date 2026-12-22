@@ -2,7 +2,9 @@
 //!
 //! plan_ref: docs/plan/07_editor_and_ime.md#source-editor
 
-use cosmic_text::{Affinity, Align, Attrs, Buffer, Cursor, Family, Scroll, Shaping, Wrap};
+use cosmic_text::{
+    Affinity, Align, Attrs, Buffer, Cursor, Family, LayoutRun, Scroll, Shaping, Wrap,
+};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::scroll::ScrollAnchor;
@@ -16,6 +18,18 @@ use super::projection::{
 mod hit_visible_tests;
 #[cfg(test)]
 mod preedit_tests;
+
+fn cluster_character(cluster: &str, fraction: f32, rtl: bool) -> usize {
+    let mut graphemes = cluster.grapheme_indices(true);
+    let count = graphemes.clone().count();
+    let visual = ((fraction * count as f32) as usize).min(count.saturating_sub(1));
+    let character = if rtl {
+        graphemes.nth_back(visual)
+    } else {
+        graphemes.nth(visual)
+    };
+    character.map_or(0, |(index, _)| index)
+}
 
 pub(super) struct PreeditViewport {
     pub left: f32,
@@ -41,8 +55,20 @@ impl SourceProjection {
         self.buffer.scroll()
     }
 
+    /// Restores a saved viewport position, clamped to the current layout.
+    pub fn restore_scroll(&mut self, line: usize, vertical: f32, horizontal: f32) {
+        self.buffer
+            .set_scroll(Scroll::new(line, vertical, horizontal));
+        self.buffer.shape_until_scroll(&mut self.font_system, false);
+        self.clamp_scroll_to_end();
+    }
+
     /// Maps the viewport top to a generation-local canonical source byte.
     pub fn scroll_anchor(&self) -> ScrollAnchor {
+        let scroll = self.scroll();
+        if scroll.line == 0 && scroll.vertical == 0.0 {
+            return ScrollAnchor::point(0);
+        }
         let byte = self.hit_test(self.padding(), self.padding());
         ScrollAnchor::point(byte)
     }
@@ -83,6 +109,8 @@ impl SourceProjection {
             0.0,
         ));
         self.buffer.shape_until_scroll(&mut self.font_system, false);
+        // An anchor on the last screen cannot reach the top (plan 07 #source-editor).
+        self.clamp_scroll_to_end();
         Ok(self.buffer.scroll())
     }
 
@@ -94,6 +122,41 @@ impl SourceProjection {
             .hit(local_x, local_y)
             .map_or(self.canonical.len(), |cursor| self.global_byte(cursor));
         self.nearest_grapheme_boundary(byte)
+    }
+
+    /// Where the character under the point starts. `hit_test` answers the nearest boundary, which
+    /// on a character's trailing half is its end; a word or line pick needs the character itself.
+    /// The glyph under the point determines the character. Off the glyphs, use the hit boundary.
+    pub fn character_under(&self, boundary: usize, x_px: f32, y_px: f32) -> usize {
+        let (x, y) = (x_px - self.padding(), y_px - self.padding());
+        let row = |run: &LayoutRun<'_>| run.line_top..run.line_top + run.line_height;
+        // Above the first row and below the last one there is no character.
+        let Some(run) = self.buffer.layout_runs().find(|run| row(run).contains(&y)) else {
+            return boundary;
+        };
+        if let Some(glyph) = run
+            .glyphs
+            .iter()
+            .find(|glyph| (glyph.x..glyph.x + glyph.w).contains(&x))
+        {
+            let cluster = &run.text[glyph.start..glyph.end];
+            let fraction = (x - glyph.x) / glyph.w;
+            let index = glyph.start + cluster_character(cluster, fraction, glyph.level.is_rtl());
+            return self.global_byte(Cursor::new(run.line_i, index));
+        }
+        // Past a wrapped row, its end boundary is laid out at the start of the row below.
+        let before = &self.canonical[..boundary];
+        if !before.ends_with('\n')
+            && self
+                .caret_rect(boundary)
+                .is_some_and(|caret| caret.y > y_px)
+        {
+            return before
+                .grapheme_indices(true)
+                .next_back()
+                .map_or(boundary, |(start, _)| start);
+        }
+        boundary
     }
 
     /// `hit_test` for a point that may lie above or below the visible rows, as a pointer dragged

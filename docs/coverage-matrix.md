@@ -1,5 +1,70 @@
 # coverage-matrix.md - 契约覆盖矩阵
 
+2026-12-23 Phase 19 常用编辑操作及其相互影响（USER 2026-12-23 要求解耦、自动化验收矩阵与优化；在分支 `refactor/editing-modules`）：
+
+- **Plan：** `11` `phase-19-editing-operations`；`07` `source-editor`、`source-find-replace`、`ime-semantics`、`common-editing`、`undo-grouping` 与 `06`
+  `reading-position` 的新增规则（USER 批准 2026-12-23）。
+- **验收：** [Phase 19](acceptance-cases/phase-19.md) 79 行，全部 Automated；入口 `tools/smoke/phase-19.ps1` 与 `stickymd-smoke phase 19 --performance`。
+- **代码：** 选区唯一写入口与删除意图（`crates/stickymd-app/src/interaction/session.rs`、`instruction/intent.rs`）；面板何时影响正文（`session/search.rs`）；
+  正文自己的键（`crates/stickymd-desktop/src/shell/note_keys.rs`）；只排版一屏（`crates/stickymd-render/src/source/projection.rs` 的 `show_from`）；
+  预览排版只有一处（`preview/pipeline.rs` 的 `lay_out`）。
+- **测试：** 功能相遇的情形在 `shell::feature_seam_tests`；其余见矩阵。逐条改坏 57 处规则，对应测试都失败（[任务记录](tasks/phase-19-editing-operations.md)）。
+- **未覆盖：** Windows 实机按键与输入法；修正后的 macOS 真实应用。
+
+2026-12-22 常用编辑操作（USER 2026-12-22 同意补齐，细则 USER 2026-12-23 批准；在分支 `feat/common-editing`）：
+
+- **Plan：** `07` `common-editing`（选词选行、按词移动与删除、翻页、续列表）、`source-find-replace`（查找起点、整段待替换）、`macos-input`（键表）；
+  `06` `reading-position`（切换视图保留位置）、`split-scroll-sync`（打字时跟随）、`preview-keyboard-scroll`。
+- **功能投影：** 功能文档的编辑、三种视图与查找替换各条。
+- **验收：** [AC-002、AC-038、AC-042](acceptance-cases/00_v1_acceptance.md)。
+- **代码：** `crates/stickymd-app/src/interaction/words.rs`（分词，纯函数）、`interaction/session.rs`（按词移动、删除与按单位拖选）、
+  `interaction/search.rs`（起点与整段标记）、`flow/editor.rs`（`InsertNewline`）；`crates/stickymd-render/src/list_continuation.rs`（续列表，Comrak 判定）、
+  `source/geometry.rs`（`character_under`）、`source/rendering.rs`（`paint_ui_field_mark`）；`crates/stickymd-desktop/src/input/{clicks,keymap}.rs`、
+  `shell/{input,pointer,drag_autoscroll,preview_input}.rs`。视图保位与跟随：`flow/preview.rs` 与 `flow/preview_io.rs`
+  （绑定 generation 与视图的一次性对齐目标、回执接纳）、`crates/stickymd-render/src/preview/{pipeline,scroll}.rs`（排版后、绘制前换算）、
+  `crates/stickymd-desktop/src/shell/reading_position.rs`（往返的确切位置，窗口大小或缩放变化即作废）。
+- **测试：** `interaction::words::tests`、`list_continuation::tests`、`input::clicks::tests`、`input::keymap::tests`、`shell::common_editing_tests`、
+  `source::geometry::hit_visible_tests`、`source::rendering` 的整段标记一项。`shell::reading_position::tests`（真实 worker 回执）。
+- **虚拟机确认（2026-12-22，macOS）：** 选词选行、按词删除与撤销、续列表、查找起点与整段替换、切换视图保位、分栏跟随逐项试过，与合同一致。Windows 实机未测。
+  审查修复后以 `edb7322` 的 Release 构建复查同样各项，另加“空标记下一行有内容时回车不删标记”，均符合。
+- **跨模型审查（2026-12-22）：** Codex 审编辑操作两轮，第一轮 4 个 BLOCKER 与 5 个 SHOULD_FIX，修复复审 2 个 BLOCKER 与 4 个 SHOULD_FIX；
+  Opus 审 Codex 所写的视图对齐一轮，无 BLOCKER、6 个 SHOULD_FIX；以上均已修（`3176b5f`、`0750df1`、`5fe7a42`）。末轮由 Antigravity（Gemini）审后两个提交：无 BLOCKER，
+  4 个 SHOULD_FIX 中两个已修（`edb7322`，此提交未再送审），另两个不改：没有能填满窗格的帧时构建不等防抖（否则窗格空白，同时至多一个构建在途）；
+  防抖期间宽度改去又改回会多解析一次（结果正确）。
+
+2026-12-22 编辑安全与提示六处（USER 2026-12-22 批准；源于全局自查与模拟用户试用；在分支 `fix/editing-safety`）：
+
+- **Plan：** `07` `source-editor`（Tab 与 Shift+Tab 不替换选中文字、空历史的撤销重做无动作、内容变短后滚动位置不越过末端）、
+  `source-find-replace`（全部替换的撤销前选区、键盘归属）、`macos-input`（Ctrl 组合键不输入文字）；`06` `math-error-hint`（公式出错原因画在窗口内）；
+  `09` `notices`（提示用中文说明，不出现内部枚举名）。
+- **功能投影：** 功能文档的编辑、查找替换与公式各条。
+- **验收：** [AC-009、AC-038](acceptance-cases/00_v1_acceptance.md)；公式提示为 AC-015 的 hover 一项。
+- **代码：** `crates/stickymd-app/src/line_shift.rs`（缩进与反缩进，纯函数）、`source_search.rs`（全部替换时跟随 caret）、
+  `flow/editor.rs`（`ShiftLines`、全部替换的选区、空历史）、`interaction/search.rs` 与 `session/search.rs`（面板与正文之间的键盘归属）、
+  `flow/notice/catalog.rs`（中文提示）；`crates/stickymd-desktop/src/input/keymap.rs`（`unbound_held`）、`shell/{input,pointer,search_controller}.rs`、
+  `preview/formula_hint.rs` 与 `shell/preview_input.rs`（公式提示框）；`crates/stickymd-render/src/source/projection.rs`（编辑、重载与视口变化后夹住滚动位置）。
+- **测试：** `line_shift::tests`、`source_search::tests`、`flow::editor::tests`、`session::decision_tests`、`flow::notice::catalog::tests`；
+  `shell::keyboard_owner_tests`、`shell::formula_hint_tests`、`preview::formula_hint::tests`；`source::scrollbar::tests`。
+- **虚拟机确认（2026-12-22，macOS，`571fa09`）：** 六处逐项复现原步骤，结果与合同一致。Windows 实机（Tab、AltGr、输入法与查找面板的键盘归属）未测。
+- **跨模型审查（Codex，2026-12-22）两轮：** 第一轮 1 个 BLOCKER 与 6 个 SHOULD_FIX，SHOULD_FIX 已修并补测试（激活失败只改了提示文字）；修复复审无 BLOCKER。
+  退出已冻结编辑时查找面板的替换仍能改正文（`main` 上已有）：已复现并修复，见下一条；未修：
+  全部替换为相同文字时正文与选区都不变；Windows 拒绝激活已可见窗口时没有提示（未验证）。
+
+2026-12-22 编辑冻结对每个入口相同（修复 `main` 上已有的丢失更新；USER 2026-12-22 要求先修再推送）：
+
+- **Plan：** `09` `dock-auto-hide`（冻结状态与入口）与 `tray-lifecycle`（GC 与配置两步完成时重新核对 note）；`05` `#recovery` 第 7 条不变。
+- **原因：** 键盘与 IME 先问 `mutation_allowed`，查找面板的替换与全部替换没有判定，工具栏 `$` 只看输入是否停用。前者在退出、等待隐藏时仍改正文，
+  落在最后一次保存之后、等待设置保存期间的替换随进程退出丢失；后者在恢复待处理或资产对账期间仍改正文（随后的恢复选择会覆盖它，磁盘文件不受影响）。
+- **代码：** `crates/stickymd-app/src/instruction/intent.rs`（`AppIntent::edits_note`，穷举）、`session/{mod,document,search}.rs`（`takes_edits` 是唯一判定，
+  `dispatch` 与 `replace_current_match` 共用）、`flow/window/lifecycle.rs`（配置屏障重新核对 note；退出期间放弃的隐藏不再恢复输入）、
+  `flow/persistence.rs`（发现文件缺失之后开始的任何一次成功保存都履行重建，退出回到保存这一步后不会反复重写）；
+  `crates/stickymd-desktop/src/shell/search_controller.rs`（输入停用时面板不接受按下）。
+- **测试：** `session::decision_tests::a_frozen_note_refuses_every_edit`（四种冻结状态各试十种编辑与替换当前，另有不冻结的对照）、`flow::window::reducer` 一项与 `show_receipt_tests` 两项、
+  `flow::persistence` 与 `session::tests::a_note_owed_at_the_last_barrier_is_written_once_more`、`shell::frozen_note_tests`（真实按下路径，
+  三个按钮 × 退出、恢复、对账、输入停用的全部组合，以及退出三个阶段）；各处修改逐处还原时均有测试失败。
+- **跨模型审查（Gemini，经 `agy`，2026-12-22）：** 无 BLOCKER；2 个 SHOULD_FIX（重建失败后反复重写、隐藏保存失败时恢复输入）与测试缺口均已修（`ae6c9e5`），修复差异复审无发现。
+- **未做：** 没有在运行中的应用里点按确认，只有上述走真实按下处理的测试。退出或恢复期间 Ctrl/Cmd+滚轮仍能改缩放，按住透明度滑块时 Cmd+Q 仍会预览透明度，都不涉及正文，未改。
+
 2026-11-27 拖选自动滚动（USER 2026-11-27 批准；源于长选区拖出窗口后无法继续的反馈；在分支 `fix/drag-select-autoscroll`，0.3.0 之后合入）：
 
 - **Plan：** `09` `drag-selection-autoscroll`（活动端夹在窗格内、越过上下边缘按越界距离垂直滚动、事件循环唤醒驱动、四种结束方式与窗口不接受编辑）；

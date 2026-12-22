@@ -21,7 +21,7 @@ const VIEW: PhysicalSize<u32> = PhysicalSize::new(520, 400);
 
 /// A shown Preview window over `text` at DPI 1, with the pointer inside it and a Preview frame of
 /// the current document blitted into the pane.
-fn shown(text: &str) -> HeadlessApp {
+pub(super) fn shown(text: &str) -> HeadlessApp {
     shown_at(text, 1.0)
 }
 

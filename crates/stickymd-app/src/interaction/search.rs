@@ -23,10 +23,20 @@ pub struct SearchSession {
     pub replacement: String,
     pub case_sensitive: bool,
     pub preedit: String,
+    /// A press on the note or Preview gave the keyboard to them while the panel stays open.
+    yielded: bool,
     preedit_cursor: Option<(usize, usize)>,
     generation: Option<Generation>,
     matches: Vec<LiteralMatch>,
     active: Option<usize>,
+    /// Where the match for an edited query is looked for: the selection the panel opened on, then
+    /// each match navigated to or replaced. A place in the note, not a match.
+    origin: usize,
+    /// The text `origin` is a place in. Unlike `generation` it survives parking.
+    origin_generation: Option<Generation>,
+    /// The focused field's whole text is marked: what is typed next replaces it. Not a selection;
+    /// it is all of the text or nothing.
+    marked: bool,
     query_cursor: usize,
     replacement_cursor: usize,
     truncated: bool,
@@ -48,10 +58,14 @@ impl Default for SearchSession {
             replacement: String::new(),
             case_sensitive: false,
             preedit: String::new(),
+            yielded: false,
             preedit_cursor: None,
             generation: None,
             matches: Vec::new(),
             active: None,
+            origin: 0,
+            origin_generation: None,
+            marked: false,
             query_cursor: 0,
             replacement_cursor: 0,
             truncated: false,
@@ -68,6 +82,7 @@ impl SearchSession {
         generation: Generation,
     ) {
         self.open = true;
+        self.yielded = false;
         self.replace_visible = replace;
         self.focused = if replace {
             SearchField::Replacement
@@ -91,6 +106,7 @@ impl SearchSession {
         self.matches = Vec::new();
         self.active = None;
         self.truncated = false;
+        self.marked = false;
         self.preedit.clear();
         self.preedit_cursor = None;
     }
@@ -110,6 +126,7 @@ impl SearchSession {
         parked.generation = None;
         parked.matches = Vec::new();
         parked.truncated = false;
+        parked.marked = false;
         parked.preedit.clear();
         parked.preedit_cursor = None;
         Some(ParkedSearch(parked))
@@ -124,6 +141,30 @@ impl SearchSession {
         );
         *self = parked.0;
         self.refresh(text, generation);
+    }
+
+    /// Whether keys and the IME go to the panel's field. An open panel shares the window with the
+    /// note: exactly one of them has the keyboard (plan 07 #source-find-replace).
+    pub fn has_keyboard(&self) -> bool {
+        self.open && !self.yielded
+    }
+
+    /// Whether `field` is the one that takes keys, shown with the caret and the focus colour.
+    pub fn field_has_keyboard(&self, field: SearchField) -> bool {
+        self.has_keyboard() && self.focused == field
+    }
+
+    /// The keyboard goes to the panel; what is typed, matched and active does not change.
+    pub fn take_keyboard(&mut self) {
+        self.yielded = false;
+    }
+
+    /// The keyboard goes to the pane that was pressed. The shell drops presses while the field
+    /// composes, so no composition is ever left without its field.
+    pub fn yield_keyboard(&mut self) {
+        debug_assert!(!self.is_composing(), "a composing field keeps the keyboard");
+        self.marked = false;
+        self.yielded = true;
     }
 
     pub fn options(&self) -> LiteralSearchOptions {
@@ -141,6 +182,7 @@ impl SearchSession {
         }
         let result = find_literal_matches(text, &self.query, self.options());
         self.generation = Some(generation);
+        let note_changed = self.origin_generation.replace(generation) != Some(generation);
         self.matches = result.ranges;
         self.truncated = result.truncated;
         self.active = match (self.active, self.matches.is_empty()) {
@@ -148,6 +190,10 @@ impl SearchSession {
             (Some(active), false) => Some(active.min(self.matches.len() - 1)),
             (None, false) => Some(0),
         };
+        if note_changed {
+            // The old place means nothing in the new text.
+            self.origin = self.active_range().map_or(0, |range| range.start);
+        }
     }
 
     pub fn is_current(&self, generation: Generation) -> bool {
@@ -181,14 +227,17 @@ impl SearchSession {
             (None, false) => 0,
         };
         self.active = Some(next);
+        self.marked = false;
+        self.origin = self.active_range().map_or(self.origin, |range| range.start);
         self.active_range()
             .map(|range| Selection::new(range.start, range.end))
     }
 
     /// Makes the first match that starts at or after `byte` active, wrapping to the first match
-    /// as navigation does; no match leaves none active. Matches are ascending and disjoint, so
-    /// this is a binary search, O(log matches).
+    /// as navigation does; no match leaves none active. An edited query is looked for from there
+    /// too. Matches are ascending and disjoint, so this is a binary search, O(log matches).
     pub fn activate_from(&mut self, byte: usize) {
+        self.origin = byte;
         let next = self
             .matches
             .partition_point(|found| found.range().start < byte);
@@ -199,12 +248,78 @@ impl SearchSession {
         };
     }
 
-    pub fn toggle_case(&mut self, text: &str, generation: Generation) {
-        self.case_sensitive = !self.case_sensitive;
+    /// Opening on a selection that starts at `byte` (a caret there without one): the match that
+    /// holds it is active, or else the first after it, wrapping. O(log matches).
+    pub fn activate_at(&mut self, byte: usize) {
+        let at = self
+            .matches
+            .partition_point(|found| found.range().end <= byte);
+        let holding = self
+            .matches
+            .get(at)
+            .map_or(byte, |found| found.range().start.min(byte));
+        self.activate_from(holding);
+    }
+
+    /// The search itself changed, not the note: the active match is looked for again from where
+    /// the search started, so refining a query never jumps to the top of the note.
+    fn search_again(&mut self, text: &str, generation: Generation) {
         self.refresh(text, generation);
+        self.activate_from(self.origin);
+    }
+
+    /// The active match was replaced and the text it became ends at `end`: the first match from
+    /// there on is active, and an edited query is looked for from it.
+    pub fn activate_after_replaced(&mut self, end: usize) {
+        self.activate_from(end);
+        self.origin = self.active_range().map_or(end, |range| range.start);
+    }
+
+    /// An edited query is looked for from `byte` on; the active match stays.
+    pub fn start_from(&mut self, byte: usize) {
+        self.origin = byte;
+    }
+
+    /// Marks the focused field's whole text, if it has any, for what is typed next to replace.
+    pub fn mark_field(&mut self) {
+        self.marked = !self.field_value_and_cursor(self.focused).0.is_empty();
+    }
+
+    /// Whether `field` shows its text marked. Not while a composition stands in for it.
+    pub fn field_is_marked(&self, field: SearchField) -> bool {
+        self.marked && self.field_has_keyboard(field) && !self.is_composing()
+    }
+
+    /// Takes the mark, emptying the field it covered. Whether there was one.
+    fn take_marked_text(&mut self) -> bool {
+        let marked = std::mem::take(&mut self.marked);
+        if marked {
+            let (value, cursor) = self.focused_value_mut();
+            value.clear();
+            *cursor = 0;
+        }
+        marked
+    }
+
+    /// What edits the panel answers whether the search ran again, and with it a new active match
+    /// (`AppSession::edit_search`).
+    pub fn toggle_case(&mut self, text: &str, generation: Generation) -> bool {
+        self.case_sensitive = !self.case_sensitive;
+        self.search_again(text, generation);
+        true
+    }
+
+    /// The focused field's text changed: the search runs again if that is the query.
+    fn field_edited(&mut self, text: &str, generation: Generation) -> bool {
+        let query = self.focused == SearchField::Query;
+        if query {
+            self.search_again(text, generation);
+        }
+        query
     }
 
     pub fn focus_next(&mut self) {
+        self.marked = false;
         if self.replace_visible {
             self.focused = match self.focused {
                 SearchField::Query => SearchField::Replacement,
@@ -215,6 +330,7 @@ impl SearchSession {
 
     pub fn show_replace(&mut self) {
         self.replace_visible = true;
+        self.marked = false;
         self.focused = SearchField::Replacement;
     }
 
@@ -223,51 +339,66 @@ impl SearchSession {
         self.preedit_cursor = cursor;
     }
 
-    pub fn commit_preedit(&mut self, text: &str, source: &str, generation: Generation) {
+    pub fn commit_preedit(&mut self, text: &str, source: &str, generation: Generation) -> bool {
         self.preedit.clear();
         self.preedit_cursor = None;
-        self.insert(text, source, generation);
+        self.insert(text, source, generation)
     }
 
     pub fn is_composing(&self) -> bool {
         !self.preedit.is_empty()
     }
 
-    pub fn insert(&mut self, inserted: &str, text: &str, generation: Generation) {
-        if inserted.chars().any(char::is_control) {
-            return;
+    pub fn insert(&mut self, inserted: &str, text: &str, generation: Generation) -> bool {
+        if inserted.is_empty() || inserted.chars().any(char::is_control) {
+            return false;
         }
+        self.take_marked_text();
         let (value, cursor) = self.focused_value_mut();
         value.insert_str(*cursor, inserted);
         *cursor += inserted.len();
-        if self.focused == SearchField::Query {
-            self.refresh(text, generation);
-        }
+        self.field_edited(text, generation)
     }
 
-    pub fn backspace(&mut self, text: &str, generation: Generation) {
-        let focused = self.focused;
-        let (value, cursor) = self.focused_value_mut();
-        let previous = previous_grapheme_boundary(value, *cursor);
-        value.replace_range(previous..*cursor, "");
-        *cursor = previous;
-        if focused == SearchField::Query {
-            self.refresh(text, generation);
-        }
+    pub fn backspace(&mut self, text: &str, generation: Generation) -> bool {
+        self.erase(text, generation, |value, cursor| {
+            previous_grapheme_boundary(value, cursor)..cursor
+        })
     }
 
-    pub fn delete(&mut self, text: &str, generation: Generation) {
-        let focused = self.focused;
-        let (value, cursor) = self.focused_value_mut();
-        let next = next_grapheme_boundary(value, *cursor);
-        value.replace_range(*cursor..next, "");
-        if focused == SearchField::Query {
-            self.refresh(text, generation);
+    pub fn delete(&mut self, text: &str, generation: Generation) -> bool {
+        self.erase(text, generation, |value, cursor| {
+            cursor..next_grapheme_boundary(value, cursor)
+        })
+    }
+
+    /// Erases the marked text, or what `beside` finds next to the cursor. With nothing to erase
+    /// the search does not run again.
+    fn erase(
+        &mut self,
+        text: &str,
+        generation: Generation,
+        beside: impl FnOnce(&str, usize) -> std::ops::Range<usize>,
+    ) -> bool {
+        if !self.take_marked_text() {
+            let (value, cursor) = self.focused_value_mut();
+            let range = beside(value, *cursor);
+            if range.is_empty() {
+                return false;
+            }
+            *cursor = range.start;
+            value.replace_range(range, "");
         }
+        self.field_edited(text, generation)
     }
 
     pub fn move_cursor(&mut self, right: bool) {
+        let marked = std::mem::take(&mut self.marked);
         let (value, cursor) = self.focused_value_mut();
+        if marked {
+            *cursor = if right { value.len() } else { 0 };
+            return;
+        }
         *cursor = if right {
             next_grapheme_boundary(value, *cursor)
         } else {
@@ -281,6 +412,12 @@ impl SearchSession {
         if self.focused != field || self.preedit.is_empty() {
             return (display, committed_cursor);
         }
+        let mut committed_cursor = committed_cursor;
+        if self.marked {
+            // The commit replaces the marked text, so the composition stands in its place.
+            display.clear();
+            committed_cursor = 0;
+        }
         display.insert_str(committed_cursor, &self.preedit);
         let mut preedit_cursor = self
             .preedit_cursor
@@ -291,10 +428,21 @@ impl SearchSession {
         (display, committed_cursor + preedit_cursor)
     }
 
+    /// A press on `field`, its cursor at `cursor` when the pointer named a place in the text.
+    pub fn press_field(&mut self, field: SearchField, cursor: Option<usize>) {
+        self.marked = false;
+        self.focused = field;
+        if let Some(cursor) = cursor {
+            let committed = self.field_value_and_cursor(field).0.len();
+            self.set_focused_cursor(cursor.min(committed));
+        }
+    }
+
     pub fn set_focused_cursor(&mut self, cursor: usize) -> bool {
         if self.is_composing() {
             return false;
         }
+        self.marked = false;
         let (value, current) = self.focused_value_mut();
         if cursor > value.len() || !value.is_char_boundary(cursor) {
             return false;
@@ -485,6 +633,29 @@ mod tests {
         session.resume(parked, "kept", Generation::initial());
         assert!(!session.is_composing());
         assert_eq!(session.query, "kept");
+    }
+
+    #[test]
+    fn a_visit_to_preview_keeps_the_place_only_while_the_text_is_the_same() {
+        let text = "ab cd ab";
+        let opened = || {
+            let mut session = SearchSession::default();
+            session.open(false, Some("ab"), text, Generation::initial());
+            session.next(false);
+            session.insert("z", text, Generation::initial());
+            assert_eq!(session.active_range(), None, "abz is nowhere");
+            session.park().unwrap()
+        };
+        for (generation, expected) in [
+            (Generation::initial(), 6..8),
+            (Generation::initial().checked_next().unwrap(), 0..2),
+        ] {
+            let mut session = SearchSession::default();
+            session.resume(opened(), text, generation);
+            session.backspace(text, generation);
+            assert_eq!(session.query, "ab");
+            assert_eq!(session.active_range(), Some(expected));
+        }
     }
 
     #[test]

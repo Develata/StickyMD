@@ -205,6 +205,22 @@ fn wrapped_replacement_caret_remains_available() {
     assert!((aligned.y - projection.padding()).abs() < 0.01);
 }
 
+/// Aligning to the second row of a wrapped line in a note that fits keeps its first row shown.
+#[test]
+fn an_anchor_in_a_note_that_fits_scrolls_nothing() {
+    let text = "word ".repeat(20);
+    let document = DocumentState::loaded(&text, LineEnding::Lf, None);
+    let mut projection = SourceProjection::new(&document.snapshot(), 300, 900, 1.0);
+    let first = projection.caret_rect(0).unwrap();
+    let end = projection.caret_rect(text.len()).unwrap();
+    assert!(end.y > first.y, "the line wraps");
+    assert!(end.y + end.height < 900.0, "and the note fits");
+    projection
+        .scroll_to_anchor(ScrollAnchor::point(text.len()))
+        .unwrap();
+    assert_eq!(projection.caret_rect(0), Some(first));
+}
+
 #[test]
 fn preedit_reveal_paints_at_candidate_and_clips_without_mutating_source() {
     for (text, replacement) in [

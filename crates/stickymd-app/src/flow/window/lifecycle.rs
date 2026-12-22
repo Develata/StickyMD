@@ -285,10 +285,7 @@ impl WindowShellCoordinator {
         if !succeeded {
             self.state.visibility = VisibilityState::Presented(restore);
             self.state.hide_save_pending = false;
-            effects.push(WindowEffect::SetImeAllowed(
-                self.state.guards.window_focused,
-            ));
-            effects.push(WindowEffect::SetEditorInputEnabled(true));
+            self.return_hide_input(effects);
             effects.push(WindowEffect::HideCancelled);
             effects.push(WindowEffect::RequestRedraw);
             self.arm_auto_collapse(now_ms, effects);
@@ -372,8 +369,19 @@ impl WindowShellCoordinator {
         }
     }
 
+    /// Gives back the input a hide took when the hide is given up. A quit that began meanwhile
+    /// keeps it (as in `commit_show`); cancelling the quit restores it.
+    fn return_hide_input(&self, effects: &mut Vec<WindowEffect>) {
+        if !self.state.lifecycle.is_quitting() {
+            effects.push(WindowEffect::SetImeAllowed(
+                self.state.guards.window_focused,
+            ));
+            effects.push(WindowEffect::SetEditorInputEnabled(true));
+        }
+    }
+
     /// A hide commits only on its own success receipt; a rejected one leaves the window shown,
-    /// with its input back and every hidden-state cache still in place.
+    /// with its input back unless it is quitting, and every hidden-state cache still in place.
     fn complete_hide_action(
         &mut self,
         outcome: Result<(), FailureKind>,
@@ -390,10 +398,7 @@ impl WindowShellCoordinator {
             Err(kind) => {
                 self.state.visibility = VisibilityState::Presented(restore);
                 self.set_temporary_sensor_topmost(sensor_topmost, now_ms, effects);
-                effects.push(WindowEffect::SetImeAllowed(
-                    self.state.guards.window_focused,
-                ));
-                effects.push(WindowEffect::SetEditorInputEnabled(true));
+                self.return_hide_input(effects);
                 effects.push(WindowEffect::HideRejected(kind));
                 effects.push(WindowEffect::RequestRedraw);
                 self.arm_auto_collapse(now_ms, effects);
@@ -470,8 +475,15 @@ impl WindowShellCoordinator {
                 if !succeeded {
                     effects.push(WindowEffect::QuitWarning(QuitBarrier::Config));
                 }
-                self.state.lifecycle = LifecycleState::Quitting(QuitStage::ReadyToExit);
-                effects.push(WindowEffect::ExitProcess);
+                // Nothing edits a quitting note, but a watcher may have found its file gone since
+                // the save: the last step out never leaves an unsaved note behind. Images in
+                // transit alone do not hold it, as they do not after a deadline (`abandon_quit`).
+                if self.state.guards.requires_note_barrier() {
+                    self.advance_quit(effects);
+                } else {
+                    self.state.lifecycle = LifecycleState::Quitting(QuitStage::ReadyToExit);
+                    effects.push(WindowEffect::ExitProcess);
+                }
             }
         }
     }

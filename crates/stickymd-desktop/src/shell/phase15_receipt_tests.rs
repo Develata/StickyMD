@@ -749,8 +749,8 @@ fn closing_and_showing_reach_the_window_in_order() {
 #[test]
 fn a_rejected_hide_keeps_the_window_shown_through_the_shell() {
     let rejected = [
-        (FailureKind::Failed, "Failed"),
-        (FailureKind::Unavailable, "Unavailable"),
+        (FailureKind::Failed, "系统操作失败"),
+        (FailureKind::Unavailable, "暂时不可用"),
     ];
     for (outcome, kind) in rejected {
         let mut app = fixture("start");

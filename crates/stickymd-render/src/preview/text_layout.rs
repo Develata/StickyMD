@@ -64,6 +64,77 @@ struct HitBand {
 }
 
 impl TextLayout {
+    pub(super) fn logical_row(&self, line: usize) -> Option<(f32, f32)> {
+        let index = self
+            .shaped
+            .rows
+            .partition_point(|row| row.logical_line < line);
+        let row = self
+            .shaped
+            .rows
+            .get(index)
+            .filter(|row| row.logical_line == line)?;
+        Some((row.top, row.bottom()))
+    }
+
+    /// The shaped row of the nearest mapped text at or before the caret.
+    pub(super) fn source_row(
+        &self,
+        source: &str,
+        display: &str,
+        byte: usize,
+    ) -> Option<(usize, (f32, f32))> {
+        let (at, visual) = self
+            .segments
+            .iter()
+            .filter_map(|segment| {
+                let range = segment.source_range?;
+                if segment.object || byte < range.start {
+                    return None;
+                }
+                let original = range.text(source)?;
+                let rendered = display.get(segment.selection_range.clone())?;
+                if segment.visual_range.len() != rendered.len() {
+                    return None;
+                }
+                // An escape can follow literal text within the same parser span.
+                let rendered = rendered.trim_end();
+                let mapped = if original.starts_with(rendered) {
+                    rendered.len()
+                } else {
+                    let prefix = original
+                        .bytes()
+                        .zip(rendered.bytes())
+                        .take_while(|(source, display)| source == display)
+                        .count();
+                    rendered.floor_char_boundary(prefix)
+                };
+                if mapped == 0 {
+                    return None;
+                }
+                let relative = (byte - range.start).min(mapped);
+                Some((
+                    range.start + relative,
+                    segment.visual_range.start + relative.saturating_sub(1),
+                ))
+            })
+            .rev()
+            .max_by_key(|(at, _)| *at)?;
+        let index = self.shaped.rows.partition_point(|row| {
+            self.shaped.run(row).is_some_and(|run| {
+                let end = run.glyphs.iter().map(|glyph| glyph.end).max().unwrap_or(0);
+                row.logical_byte_start + end <= visual
+            })
+        });
+        let row = self
+            .shaped
+            .rows
+            .get(index)
+            .or_else(|| self.shaped.rows.last())?;
+        let band = self.hit_band.map(|band| (band.top, band.top + band.height));
+        Some((at, band.unwrap_or((row.top, row.bottom()))))
+    }
+
     #[cfg(test)]
     fn new(buffer: Buffer, segments: Vec<TextSegment>) -> Self {
         Self {

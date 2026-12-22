@@ -53,6 +53,7 @@ pub use render_tree::{
     RenderBlock, RenderBlockKind, RenderSpan, RenderStyle, RenderTable, RenderTableRow, RenderTree,
     RenderTreeBuilder, SpanAction,
 };
+pub use scroll::PreviewScrollTarget;
 pub use selection::{PreviewRect, PreviewSelection, PreviewTextBox, PreviewTextIndex};
 pub use semantic_conversion::{
     MathDelimiterConversion, SemanticConversionError, convert_latex_math_delimiters,

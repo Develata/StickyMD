@@ -71,6 +71,23 @@ impl NoticeState {
         self.timed.expire(id, now_ms)
     }
 
+    fn timed_view<'a>(&'a self, fault_text: Option<&'a str>) -> Option<(&'a str, NoticeTone)> {
+        let top = self.timed.top()?;
+        match (top.class(), top.text()) {
+            (TimedClass::FaultDisplay, _) => fault_text.map(|text| (text, NoticeTone::Fault)),
+            (TimedClass::Success, Some(text)) => Some((text, NoticeTone::Success)),
+            (TimedClass::Reminder, Some(text)) => Some((text, NoticeTone::Reminder)),
+            (TimedClass::Important, Some(text)) => Some((text, NoticeTone::Important)),
+            (_, None) => None,
+        }
+    }
+
+    pub(crate) fn is_visible(&self, derived: &DerivedFacts, fault_text: Option<&str>) -> bool {
+        self.timed_view(fault_text).is_some()
+            || derived.pending().is_some()
+            || derived.in_progress().is_some()
+    }
+
     /// What to show over `derived`; `fault_text` is the text of the unresolved save failure.
     pub fn view<'a>(
         &'a self,
@@ -79,21 +96,12 @@ impl NoticeState {
     ) -> Option<NoticeView<'a>> {
         let pending = derived.pending();
         let choices = pending.as_ref().map(|decision| decision.choices());
-        if let Some(top) = self.timed.top() {
-            let shown = match (top.class(), top.text()) {
-                (TimedClass::FaultDisplay, _) => fault_text.map(|text| (text, NoticeTone::Fault)),
-                (TimedClass::Success, Some(text)) => Some((text, NoticeTone::Success)),
-                (TimedClass::Reminder, Some(text)) => Some((text, NoticeTone::Reminder)),
-                (TimedClass::Important, Some(text)) => Some((text, NoticeTone::Important)),
-                (_, None) => None,
-            };
-            if let Some((text, tone)) = shown {
-                return Some(NoticeView {
-                    text: Cow::Borrowed(text),
-                    tone,
-                    choices,
-                });
-            }
+        if let Some((text, tone)) = self.timed_view(fault_text) {
+            return Some(NoticeView {
+                text: Cow::Borrowed(text),
+                tone,
+                choices,
+            });
         }
         if let Some(decision) = pending {
             return Some(NoticeView {

@@ -90,6 +90,24 @@ impl CopyMap {
         &self.source
     }
 
+    /// The displayed line containing a source caret in a code or literal block.
+    pub(super) fn literal_line(&self, text: &str, block: usize, byte: usize) -> Option<usize> {
+        let leaf = self.leaves.get(block)?;
+        let piece = self.piece_at(leaf.content as usize)?;
+        let owner = self.outline.owner(block)?;
+        if piece.kind != display::PieceKind::Block || !self.trusted(text, piece, owner) {
+            return None;
+        }
+        let range = piece.source();
+        let prefix = self.source.get(range.start..byte.min(range.end))?;
+        let line = prefix.bytes().filter(|&byte| byte == b'\n').count();
+        let last = text.get(piece.display())?.lines().count().checked_sub(1)?;
+        Some(
+            line.saturating_sub(usize::from(self.fenced(owner)))
+                .min(last),
+        )
+    }
+
     /// Resolves the display-text `selection` of `text`, the display text this map was built with.
     pub(crate) fn resolve<'a>(
         &'a self,

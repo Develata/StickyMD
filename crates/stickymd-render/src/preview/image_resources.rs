@@ -223,8 +223,10 @@ impl ImageSlots {
         cache: &mut DecodedImageCache,
         band: (f32, f32),
         horizontal: &super::PreviewHorizontalOffsets,
+        fresh_layout: bool,
     ) -> bool {
-        if !self.complete {
+        // A fresh layout already checked images that fell back to text.
+        if !self.complete && !fresh_layout {
             return false;
         }
         let mut source = ImageRequests::new(source);

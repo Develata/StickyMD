@@ -103,6 +103,31 @@ pub(super) struct PreviewDocumentProjection {
 }
 
 impl PreviewDocumentProjection {
+    pub(super) fn aligned_scroll(
+        &self,
+        layout: &super::layout::LaidOutDocument,
+        target: super::PreviewScrollTarget,
+        scroll: f32,
+        visible_height: f32,
+    ) -> f32 {
+        match target {
+            super::PreviewScrollTarget::Top(anchor) => {
+                self.scroll.y_for_anchor(anchor).unwrap_or(scroll)
+            }
+            super::PreviewScrollTarget::Reveal { source_byte } => self
+                .scroll
+                .reveal_band(layout, &self.copy, &self.text, source_byte)
+                .map_or(scroll, |(top, bottom)| {
+                    let bottom = if bottom - top > visible_height {
+                        top
+                    } else {
+                        bottom
+                    };
+                    scroll.clamp((bottom - visible_height).min(top), top)
+                }),
+        }
+    }
+
     pub(super) fn new(
         generation: Generation,
         (text, copy): (String, CopyMap),
@@ -303,11 +328,12 @@ impl PreviewTextIndex {
             .and_then(|item| item.action.as_deref())
     }
 
-    pub fn tooltip_at(&self, x: f32, y: f32) -> Option<&str> {
+    /// The diagnostic of the object at this point and the object's rectangle.
+    pub fn tooltip_at(&self, x: f32, y: f32) -> Option<(&str, PreviewRect)> {
         self.row_at_y(y)
             .and_then(|row| self.nearest_box_in_row(row, x, y))
             .filter(|item| item.rect.contains(x, y))
-            .and_then(|item| item.tooltip.as_deref())
+            .and_then(|item| Some((item.tooltip.as_deref()?, item.rect)))
     }
 
     pub fn selection_rects(&self, selection: PreviewSelection) -> Vec<PreviewRect> {
@@ -725,6 +751,9 @@ mod tests {
             }),
             vec![index.boxes()[0].rect]
         );
-        assert_eq!(index.tooltip_at(20.0, 20.0), Some("formula parse failed"));
+        assert_eq!(
+            index.tooltip_at(20.0, 20.0),
+            Some(("formula parse failed", index.boxes()[0].rect))
+        );
     }
 }

@@ -33,7 +33,7 @@ fn show_frame(app: &mut HeadlessApp, selection: impl Fn(usize) -> PreviewSelecti
 }
 
 fn press_copy(app: &mut HeadlessApp) {
-    app.handle_preview_key(Some(KeyCode::KeyC), true, false);
+    app.handle_preview_key(Some(KeyCode::KeyC), None, true, false);
 }
 
 /// P17-C07: a frame that lags the document copies its own snapshot's source.

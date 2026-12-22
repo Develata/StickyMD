@@ -11,18 +11,28 @@ use crate::instruction::{AppIntent, LiteralSearchOptions};
 #[test]
 fn ctrl_f_toggles_and_ctrl_h_expands_one_search_session() {
     assert_eq!(
-        search_open_action(false, false),
+        search_open_action(false, false, false),
         SearchOpenAction::Open { replace: false }
     );
-    assert_eq!(search_open_action(true, false), SearchOpenAction::Close);
     assert_eq!(
-        search_open_action(false, true),
+        search_open_action(true, true, false),
+        SearchOpenAction::Close
+    );
+    // With the keyboard in the note, the shortcut first gives it back to the panel.
+    assert_eq!(
+        search_open_action(true, false, false),
+        SearchOpenAction::TakeKeyboard
+    );
+    assert_eq!(
+        search_open_action(false, false, true),
         SearchOpenAction::Open { replace: true }
     );
-    assert_eq!(
-        search_open_action(true, true),
-        SearchOpenAction::ExpandReplace
-    );
+    for has_keyboard in [false, true] {
+        assert_eq!(
+            search_open_action(true, has_keyboard, true),
+            SearchOpenAction::ExpandReplace
+        );
+    }
 }
 
 #[test]

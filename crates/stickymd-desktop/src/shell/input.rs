@@ -1,18 +1,16 @@
-//! Keyboard and IME input translation for the interaction shell; the pointer is `pointer.rs`.
+//! Who gets a key or an IME event, in one order; the pointer is `pointer.rs`, and what the note
+//! does with a key of its own is `note_keys.rs`.
 //!
 //! plan_ref: docs/plan/07_editor_and_ime.md#source-editor
 
-use stickymd_core::{EditKind, Selection};
 use winit::event::{ElementState, Ime, KeyEvent};
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 
 use super::DesktopShell;
 use crate::host::Host;
-use crate::input::{ClipboardAlias, KeyCommand, WindowKey, ZoomCommand, is_escape};
+use crate::input::{KeyCommand, WindowKey, ZoomCommand, is_escape};
 use stickymd_app::config::ContentZoomPercent;
-use stickymd_app::instruction::{
-    AppIntent, PersistenceIntent, PreviewIntent, WindowPreferenceIntent,
-};
+use stickymd_app::instruction::{PersistenceIntent, PreviewIntent, WindowPreferenceIntent};
 use stickymd_app::interaction::ImeSignal;
 use stickymd_app::ports::TrayCommand;
 use stickymd_app::session::ZoomInput;
@@ -70,8 +68,12 @@ impl<H: Host> DesktopShell<H> {
         self.sync_preedit();
         if let Some(intent) = intent {
             self.dispatch(intent);
-        } else {
+        } else if self.app.editor.is_composing() {
             self.after_presentation_change();
+        } else {
+            // The IME going on or off, with the focus for one, is no caret movement: the viewport
+            // stays (plan 06 #reading-position).
+            self.after_caret_move();
         }
     }
 
@@ -128,11 +130,6 @@ impl<H: Host> DesktopShell<H> {
             self.handle_escape();
             return;
         }
-        let (generation, text_len) = {
-            let view = self.app.coordinator().view();
-            (view.generation, view.text.len())
-        };
-        let timestamp_ms = self.timestamp_ms();
         let shift = self.modifiers.shift_key();
         let shortcut = (self.host.keymap().shortcut_held)(self.modifiers);
         let command = (self.host.keymap().command_key)(code, self.modifiers);
@@ -161,6 +158,10 @@ impl<H: Host> DesktopShell<H> {
             self.dispatch_persistence_intent(intent);
             return;
         }
+        // A modifier this desktop leaves unbound types nothing, in a field or in the note.
+        if (self.host.keymap().unbound_held)(self.modifiers) {
+            return;
+        }
         // The edited opacity field takes every key past this point, before Search and the note.
         if self.controls.takes_keys() {
             self.handle_opacity_key(event.physical_key, event.text, code);
@@ -181,162 +182,22 @@ impl<H: Host> DesktopShell<H> {
             }
             None => {}
         }
-        if self.app.search.open && self.handle_search_key(event.text, code, shortcut, shift) {
+        if self.handle_search_key(event.text, code, shortcut, shift) {
+            return;
+        }
+        // An open panel is navigated from the note and Preview too.
+        if self.app.search.open && code == Some(KeyCode::F3) {
+            if !self.app.editor.is_composing() {
+                self.navigate_search(shift);
+            }
             return;
         }
 
         if self.preview_focused {
-            self.handle_preview_key(code, shortcut, shift);
+            self.handle_preview_key(code, command, shortcut, shift);
             return;
         }
-
-        if let Some(command) = (self.host.keymap().clipboard_alias)(code, shortcut, shift) {
-            self.dispatch_clipboard_alias(command, generation, timestamp_ms);
-            return;
-        }
-
-        match command {
-            Some(KeyCommand::Undo) => {
-                self.undo_or_cancel(true);
-                return;
-            }
-            Some(KeyCommand::Redo) => {
-                self.undo_or_cancel(false);
-                return;
-            }
-            Some(KeyCommand::DocumentBoundary { end }) => {
-                self.app.editor.move_document_boundary(text_len, end, shift);
-                self.after_presentation_change();
-                return;
-            }
-            Some(KeyCommand::LineBoundary { end }) => {
-                let (editor, text) = self.app.editor_over_text();
-                editor.move_line_boundary(text, end, shift);
-                self.after_presentation_change();
-                return;
-            }
-            _ => {}
-        }
-
-        if shortcut && self.handle_shortcut(code, generation, text_len, timestamp_ms) {
-            return;
-        }
-
-        match code {
-            Some(KeyCode::Backspace) => {
-                let intent = self.app.editor.backspace(
-                    self.app.coordinator().view().text,
-                    generation,
-                    timestamp_ms,
-                );
-                if let Some(intent) = intent {
-                    self.dispatch(intent);
-                }
-                return;
-            }
-            Some(KeyCode::Delete) => {
-                let intent = self.app.editor.delete_forward(
-                    self.app.coordinator().view().text,
-                    generation,
-                    timestamp_ms,
-                );
-                if let Some(intent) = intent {
-                    self.dispatch(intent);
-                }
-                return;
-            }
-            Some(KeyCode::ArrowLeft) | Some(KeyCode::ArrowRight) => {
-                let direction = if code == Some(KeyCode::ArrowLeft) {
-                    -1
-                } else {
-                    1
-                };
-                let (editor, text) = self.app.editor_over_text();
-                editor.move_horizontal(text, direction, shift);
-                self.after_presentation_change();
-                return;
-            }
-            Some(KeyCode::ArrowUp) | Some(KeyCode::ArrowDown) => {
-                let direction = if code == Some(KeyCode::ArrowUp) {
-                    -1
-                } else {
-                    1
-                };
-                self.move_vertical(direction, shift);
-                return;
-            }
-            Some(KeyCode::Home) | Some(KeyCode::End) => {
-                let (editor, text) = self.app.editor_over_text();
-                editor.move_line_boundary(text, code == Some(KeyCode::End), shift);
-                self.after_presentation_change();
-                return;
-            }
-            Some(KeyCode::Enter) | Some(KeyCode::NumpadEnter) => {
-                if !self.app.editor.is_composing() {
-                    self.dispatch(self.app.editor.insert(
-                        generation,
-                        "\n",
-                        EditKind::Newline,
-                        timestamp_ms,
-                    ));
-                }
-                return;
-            }
-            Some(KeyCode::Tab) => {
-                if !self.app.editor.is_composing() {
-                    self.dispatch(self.app.editor.insert(
-                        generation,
-                        "    ",
-                        EditKind::Typing,
-                        timestamp_ms,
-                    ));
-                }
-                return;
-            }
-            _ => {}
-        }
-
-        if !shortcut
-            && !self.modifiers.super_key()
-            && let Some(text) = event.text
-            && !text.chars().any(char::is_control)
-            && let Some(intent) =
-                self.app
-                    .editor
-                    .handle_keyboard_text(text, generation, timestamp_ms)
-        {
-            self.dispatch(intent);
-        }
-    }
-
-    fn dispatch_clipboard_alias(
-        &mut self,
-        command: ClipboardAlias,
-        generation: stickymd_core::Generation,
-        timestamp_ms: u64,
-    ) {
-        match command {
-            ClipboardAlias::Copy => self.dispatch(AppIntent::CopySelection {
-                expected_generation: generation,
-                selection: self.app.editor.selection,
-            }),
-            ClipboardAlias::Cut => {
-                self.app.editor.cancel_preedit();
-                self.dispatch(AppIntent::CutSelection {
-                    expected_generation: generation,
-                    selection: self.app.editor.selection,
-                    timestamp_ms,
-                });
-            }
-            ClipboardAlias::Paste => {
-                self.app.editor.cancel_preedit();
-                self.dispatch(AppIntent::PasteClipboard {
-                    expected_generation: generation,
-                    selection: self.app.editor.selection,
-                    timestamp_ms,
-                });
-            }
-        }
+        self.handle_note_key(code, command, shortcut, event.text);
     }
 
     pub(super) fn apply_zoom_command(&mut self, command: ZoomCommand, input: ZoomInput) {
@@ -347,79 +208,5 @@ impl<H: Host> DesktopShell<H> {
         };
         self.dispatch_window_preference_intent(WindowPreferenceIntent::SetContentZoom(next));
         self.app.finish_zoom_input(input);
-    }
-
-    fn handle_shortcut(
-        &mut self,
-        code: Option<KeyCode>,
-        generation: stickymd_core::Generation,
-        text_len: usize,
-        timestamp_ms: u64,
-    ) -> bool {
-        match code {
-            Some(KeyCode::KeyA) => {
-                self.app.editor.selection = Selection::new(0, text_len);
-                self.after_presentation_change();
-            }
-            Some(KeyCode::KeyC) => self.dispatch(AppIntent::CopySelection {
-                expected_generation: generation,
-                selection: self.app.editor.selection,
-            }),
-            Some(KeyCode::KeyX) => {
-                self.app.editor.cancel_preedit();
-                self.dispatch(AppIntent::CutSelection {
-                    expected_generation: generation,
-                    selection: self.app.editor.selection,
-                    timestamp_ms,
-                });
-            }
-            Some(KeyCode::KeyV) => {
-                self.app.editor.cancel_preedit();
-                self.dispatch(AppIntent::PasteClipboard {
-                    expected_generation: generation,
-                    selection: self.app.editor.selection,
-                    timestamp_ms,
-                });
-            }
-            _ => return false,
-        }
-        true
-    }
-
-    fn undo_or_cancel(&mut self, undo: bool) {
-        if self.app.editor.is_composing() {
-            self.app.editor.cancel_preedit();
-            self.after_presentation_change();
-        } else {
-            self.dispatch(if undo {
-                AppIntent::Undo
-            } else {
-                AppIntent::Redo
-            });
-        }
-    }
-
-    fn move_vertical(&mut self, direction: i32, extend: bool) {
-        if self.app.editor.is_composing() {
-            return;
-        }
-        let Some(projection) = &self.projection else {
-            return;
-        };
-        let active = self.app.editor.selection.active.byte;
-        let preferred_x = self
-            .app
-            .editor
-            .preferred_x
-            .or_else(|| projection.caret_rect(active).map(|rect| rect.x))
-            .unwrap_or(0.0);
-        let target = projection.vertical_neighbor(active, direction, preferred_x);
-        self.app.editor.selection = if extend {
-            Selection::new(self.app.editor.selection.anchor.byte, target)
-        } else {
-            Selection::caret(target)
-        };
-        self.app.editor.preferred_x = Some(preferred_x);
-        self.after_presentation_change();
     }
 }

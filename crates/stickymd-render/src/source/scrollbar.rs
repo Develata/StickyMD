@@ -101,7 +101,7 @@ impl SourceProjection {
         extent
     }
 
-    fn scroll_line_height(&mut self, line: usize) -> f32 {
+    pub(super) fn scroll_line_height(&mut self, line: usize) -> f32 {
         // Source uses one fixed line height, including script-specific fonts;
         // no per-span height overrides. Cached wrap count is O(1) to query.
         let line_height = self.buffer.metrics().line_height;
@@ -245,6 +245,69 @@ mod tests {
         assert_ne!(
             source.scroll_extent.map(|extent| extent.key),
             key.map(|(key, _)| key)
+        );
+    }
+
+    /// A viewport left past the end by a shorter text, by a reload or by a taller pane comes back
+    /// to the last screen; a text that fits shows its first line.
+    #[test]
+    fn the_viewport_stays_inside_a_document_that_got_shorter() {
+        use stickymd_core::{
+            CursorSnapshot, DocumentState, EditKind, EditMeta, EditRequest, Selection,
+        };
+        let long = "行 text\n".repeat(400);
+        let at_end = || {
+            let mut source = projection(&long, 300, 220);
+            source.scroll_to_fraction(1.0);
+            assert!(source.scroll().line > 0);
+            source
+        };
+        let shown = |source: &SourceProjection| (source.scroll().line, source.scroll().vertical);
+        // One paste over the whole note, with and without a line break in it.
+        for replacement in ["一\n二\n三", "一"] {
+            let mut document = DocumentState::empty(LineEnding::Lf);
+            let mut replace = |text: &str| {
+                let end = document.text().len();
+                let request = EditRequest::new(
+                    document.generation(),
+                    0..end,
+                    text.to_owned(),
+                    CursorSnapshot::new(Selection::new(0, end)),
+                    CursorSnapshot::caret(text.len()),
+                    EditMeta::new(EditKind::Paste, 1),
+                );
+                let outcome = document.edit(request).unwrap();
+                (document.snapshot(), outcome)
+            };
+            let (snapshot, _) = replace(&long);
+            let mut source = SourceProjection::new(&snapshot, 300, 220, 1.0);
+            source.scroll_to_fraction(1.0);
+            let (_, outcome) = replace(replacement);
+            source
+                .apply_delta(outcome.generation, outcome.delta.as_ref().unwrap())
+                .unwrap();
+            assert_eq!(shown(&source), (0, 0.0), "{replacement:?}");
+            assert!(source.caret_rect(0).is_some(), "the first line is visible");
+        }
+
+        let mut source = at_end();
+        source
+            .resync(&DocumentSnapshot {
+                text: Arc::from("短"),
+                generation: Generation::initial().checked_next().unwrap(),
+                line_ending: LineEnding::Lf,
+            })
+            .unwrap();
+        assert_eq!(shown(&source), (0, 0.0));
+
+        let mut source = at_end();
+        source.set_viewport(300, 660, 1.0);
+        let metrics = source.scroll_metrics();
+        assert!((metrics.fraction - 1.0).abs() < 1e-5);
+        let end = source.caret_rect(long.len()).expect("the end is laid out");
+        assert!(
+            end.y + end.height * 2.0 >= 660.0 - 2.0 * source.padding(),
+            "the taller pane is filled up to its bottom, not left blank: {end:?}"
         );
     }
 

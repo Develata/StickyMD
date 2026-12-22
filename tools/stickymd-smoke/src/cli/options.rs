@@ -86,7 +86,7 @@ impl Options {
             Some("phase") => {
                 let phase = args
                     .next()
-                    .ok_or_else(|| "`phase` requires a number (00..14 or 11-b)".to_owned())?;
+                    .ok_or_else(|| "`phase` requires a number (00..19 or 11-b)".to_owned())?;
                 Selection::Phase(Phase::parse(&phase)?)
             }
             Some("all") => Selection::All,
@@ -212,7 +212,14 @@ impl Options {
             && matches!(
                 selection,
                 Selection::Phase(
-                    Phase::P00 | Phase::P01 | Phase::P02 | Phase::P15 | Phase::P16 | Phase::P18
+                    Phase::P00
+                        | Phase::P01
+                        | Phase::P02
+                        | Phase::P15
+                        | Phase::P16
+                        | Phase::P17
+                        | Phase::P18
+                        | Phase::P19
                 )
             )
         {
@@ -266,7 +273,7 @@ impl Options {
     }
 
     pub(crate) const fn usage() -> &'static str {
-        "usage: stickymd-smoke phase <00..18|11-b> [--performance|--runtime|--resources [--resource-module=<source-preview|math|images|window|zoom>] [--resource-resume [--resource-plan] [--resource-failure-first]]|--release|--package] [--json] [--evidence-file=<path>]\n       stickymd-smoke all [--ci [--ci-shard=<tests|performance>]|--performance|--runtime|--resources [--resource-module=<source-preview|math|images|window|zoom>]|--release|--package] [--json] [--evidence-file=<path>]\n       stickymd-smoke modules list | modules run <module[,module...]|all> [--mode=tests|performance|all] [--plan]\n       stickymd-smoke package-path --directory <directory>\n       stickymd-smoke dev-check [--plan] [--mode=tests|performance|all]\n       stickymd-smoke timings --input <json-or-log> [--input <path> ...] [--json]\n       stickymd-smoke startup-details --trace <v2-path> --details <sidecar-path> [--json]\n       stickymd-smoke phase-entry[-plan] <00..16|18|11-b|all> [--Parameter=value]\n       stickymd-smoke release <workspace-version|verify-promoted|verify-package|verify-workflow|verify-attachments|verify-release-set|verify-remote-state|platform-inputs|verify-reuse|macos-verify-package|macos-verify-artifact|macos-promote|macos-candidate|macos-source-tests|macos-ready> [options]; see tools/stickymd-smoke/README.md
+        "usage: stickymd-smoke phase <00..19|11-b> [--performance|--runtime|--resources [--resource-module=<source-preview|math|images|window|zoom>] [--resource-resume [--resource-plan] [--resource-failure-first]]|--release|--package] [--json] [--evidence-file=<path>]\n       stickymd-smoke all [--ci [--ci-shard=<tests|performance>]|--performance|--runtime|--resources [--resource-module=<source-preview|math|images|window|zoom>]|--release|--package] [--json] [--evidence-file=<path>]\n       stickymd-smoke modules list | modules run <module[,module...]|all> [--mode=tests|performance|all] [--plan]\n       stickymd-smoke package-path --directory <directory>\n       stickymd-smoke dev-check [--plan] [--mode=tests|performance|all]\n       stickymd-smoke timings --input <json-or-log> [--input <path> ...] [--json]\n       stickymd-smoke startup-details --trace <v2-path> --details <sidecar-path> [--json]\n       stickymd-smoke phase-entry[-plan] <00..19|11-b|all> [--Parameter=value]\n       stickymd-smoke release <workspace-version|verify-promoted|verify-package|verify-workflow|verify-attachments|verify-release-set|verify-remote-state|platform-inputs|verify-reuse|macos-verify-package|macos-verify-artifact|macos-promote|macos-candidate|macos-source-tests|macos-ready> [options]; see tools/stickymd-smoke/README.md
        (building release bytes: stickymd-package; see tools/stickymd-package/README.md)"
     }
 }

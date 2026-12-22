@@ -634,6 +634,20 @@ R03 与资源行的生产者改动按同一 Resolution 另开分支落地（#pha
   普通 `mac-gui` 行与资源行在一组身份下 `FAIL`、另一组干净时 PASS（已批准的分组
   规则）；人工行与 R03 的 `FAIL` 不被另一组的 PASS 盖住。
 
+<a id="phase-19-editing-operations"></a>
+### Phase 19：常用编辑操作及其相互影响（下一版本；归入本 Phase，USER 批准 2026-12-23）
+
+- **依据：** USER 2026-12-22 同意补齐常用操作，细则 USER 批准 2026-12-23；USER 2026-12-23 要求新功能各自独立、
+  互不造成意外，并写好对应的自动化验收矩阵与优化。
+- **范围：** `07` #common-editing、#source-editor 的 Tab 与撤销、#source-find-replace 的键盘归属、查找起点与整段待替换、#macos-input；
+  `06` #reading-position、#split-scroll-sync 的打字跟随、#preview-keyboard-scroll、#math-error-hint；`09` #dock-auto-hide 与 #tray-lifecycle 的冻结正文。
+- **验收：** 见 `docs/acceptance-cases/phase-19.md`；自动化由 Rust CLI 持有，`tools/smoke/phase-19.ps1` 是稳定入口。每行都由程序断言判定，
+  矩阵末尾写明程序判定不了、因此没有列成通过的部分。
+- **互不影响：** 两个功能相遇的情形单列一组（X 行）。新增或修改编辑、查找、视图位置、冻结中的任何一项时，先看它会遇到 X 组里的哪些行。
+- **性能：** 列表回车与按词操作以同一次运行内的比值为门（列表回车不超过同一文档一次解析的 2 倍，且只解析到该行为止；
+  按词操作的耗时随所在片段线性增长），绝对时间只作宽松的流畅上限，`10` 的输入延迟失败线在本机核对。整篇编辑只排版一屏，由确定性的行数断言判定，不计时。
+- **引用的测试必须存在：** 各 Phase 矩阵以 `路径:行号` 加测试名引用测试时，治理检查要求该文件中有同名测试；行号只供阅读。
+
 <a id="qualification-process-isolation"></a>
 ### GUI qualification process isolation
 

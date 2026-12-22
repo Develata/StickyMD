@@ -8,7 +8,9 @@
 use std::fmt;
 
 use super::timed::MessageClass;
+use crate::flow::window::state::QuitBarrier;
 use crate::flow::{ClipboardError, EditorFlowError};
+use crate::ports::FailureKind;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Notice {
@@ -43,17 +45,18 @@ pub enum Notice {
     // Reminder, a failure the user can retry at once.
     MoveResizeFailed(String),
     OpacityPreviewFailed(String),
-    PlacementMissed(String),
-    TopmostFailed(String),
+    PlacementMissed(FailureKind),
+    TopmostFailed(FailureKind),
     TopmostRefused(String),
-    HideFailed(String),
-    ShowFailed(String),
+    HideFailed(FailureKind),
+    ShowFailed(FailureKind),
     OpenTargetFailed(String),
     ExportPickerFailed(String),
     ClipboardFailed(String),
     /// A Preview selection that does not map onto its source (plan 06 rule 6): nothing copied.
     CopyUnmapped,
-    SearchReplaceFailed(String),
+    /// The match changed before Replace Current ran; nothing was replaced.
+    SearchReplaceFailed,
 
     // Reminder, information: something changed that the user should know of.
     ExternalLoaded,
@@ -90,8 +93,8 @@ pub enum Notice {
     TrayUnavailable,
     HideCancelledSaveFailed,
     QuitTimedOut,
-    QuitCancelled(String),
-    QuitBarrierUnfinished(String),
+    QuitCancelled(QuitBarrier),
+    QuitBarrierUnfinished(QuitBarrier),
     ToolWindowFailed(String),
     /// Painting, presenting, the surface, the caret overlay or the projection failed.
     RenderFailed(String),
@@ -136,7 +139,7 @@ impl Notice {
             | Self::ExportPickerFailed(_)
             | Self::ClipboardFailed(_)
             | Self::CopyUnmapped
-            | Self::SearchReplaceFailed(_)
+            | Self::SearchReplaceFailed
             | Self::ExternalLoaded
             | Self::ExternalReloadedHistoryCleared
             | Self::AssetCleanupDeferred
@@ -182,7 +185,7 @@ impl Notice {
     pub fn editor_failure(error: &EditorFlowError) -> Self {
         match error {
             EditorFlowError::Clipboard(error) => Self::clipboard_failure(error),
-            EditorFlowError::SearchRangeMismatch => Self::SearchReplaceFailed(error.to_string()),
+            EditorFlowError::SearchRangeMismatch => Self::SearchReplaceFailed,
             EditorFlowError::Document(_) | EditorFlowError::SemanticConversion(_) => {
                 Self::EditFailed(error.to_string())
             }
@@ -191,6 +194,25 @@ impl Notice {
 
     pub fn clipboard_failure(error: &ClipboardError) -> Self {
         Self::ClipboardFailed(error.to_string())
+    }
+}
+
+/// A failure kind in a notice's words; the Rust names never reach the user.
+const fn failure_text(kind: FailureKind) -> &'static str {
+    match kind {
+        FailureKind::Failed => "系统操作失败",
+        FailureKind::Unavailable => "暂时不可用",
+        FailureKind::Unsupported => "系统不支持",
+    }
+}
+
+/// What quitting waited for, in a notice's words.
+const fn barrier_text(barrier: QuitBarrier) -> &'static str {
+    match barrier {
+        QuitBarrier::Paste => "图片粘贴",
+        QuitBarrier::NoteSave => "便签保存",
+        QuitBarrier::AssetGc => "图片整理",
+        QuitBarrier::Config => "设置保存",
     }
 }
 
@@ -222,26 +244,34 @@ impl fmt::Display for Notice {
             ),
             Self::HideNeedsDecision => f.write_str("恢复或外部冲突未解决，窗口不会隐藏。"),
             Self::QuitNeedsDecision => f.write_str("退出前必须先解决恢复或外部修改冲突。"),
-            Self::BlockedLinkScheme => f.write_str("preview destination uses a blocked URI scheme"),
+            Self::BlockedLinkScheme => f.write_str("链接使用了不支持的协议，未打开。"),
 
             Self::MoveResizeFailed(error) => write!(f, "无法开始窗口拖动或缩放：{error}"),
             Self::OpacityPreviewFailed(error) => write!(f, "无法预览透明度：{error}"),
-            Self::PlacementMissed(kind) => write!(f, "窗口未能到达目标位置（{kind}）。"),
-            Self::TopmostFailed(reason) => write!(f, "无法应用窗口置顶状态（{reason}）。"),
+            Self::PlacementMissed(kind) => {
+                write!(f, "窗口未能到达目标位置（{}）。", failure_text(*kind))
+            }
+            Self::TopmostFailed(kind) => {
+                write!(f, "无法应用窗口置顶状态（{}）。", failure_text(*kind))
+            }
             Self::TopmostRefused(error) => write!(f, "无法应用窗口置顶状态：{error}"),
-            Self::HideFailed(kind) => write!(f, "窗口未能隐藏，保持显示（{kind}）。"),
-            Self::ShowFailed(kind) => write!(f, "窗口未能显示（{kind}）。"),
+            Self::HideFailed(kind) => {
+                write!(f, "窗口未能隐藏，保持显示（{}）。", failure_text(*kind))
+            }
+            Self::ShowFailed(kind) => write!(f, "窗口未能显示或激活（{}）。", failure_text(*kind)),
             Self::ExportPickerFailed(error) => write!(f, "无法打开导出位置选择器：{error}"),
             Self::CopyUnmapped => f.write_str("复制失败：选区无法对应到源码，剪贴板未改动。"),
-            Self::OpenTargetFailed(error)
-            | Self::ClipboardFailed(error)
-            | Self::SearchReplaceFailed(error)
-            | Self::ConfigFailed(error)
-            | Self::EditFailed(error)
-            | Self::StartupWarning(error)
-            | Self::StartupDegraded(error)
-            | Self::RenderFailed(error)
-            | Self::PreviewFailed(error) => f.write_str(error),
+            Self::OpenTargetFailed(error) => write!(f, "无法打开链接：{error}"),
+            Self::ClipboardFailed(error) => {
+                write!(f, "剪贴板暂时不可用，便签未改动：{error}")
+            }
+            Self::SearchReplaceFailed => f.write_str("未替换：便签内容已变化，请再试一次。"),
+            Self::ConfigFailed(error) => write!(f, "设置未能更改，便签不受影响：{error}"),
+            Self::EditFailed(error) => write!(f, "编辑未执行，便签未改动：{error}"),
+            Self::RenderFailed(error) => write!(f, "界面绘制出错，便签不受影响：{error}"),
+            Self::PreviewFailed(error) => write!(f, "预览未能更新，便签不受影响：{error}"),
+            // The host and the startup write these as whole Chinese sentences.
+            Self::StartupWarning(text) | Self::StartupDegraded(text) => f.write_str(text),
 
             Self::ExternalLoaded => f.write_str("已载入外部修改。"),
             Self::ExternalReloadedHistoryCleared => {
@@ -298,7 +328,7 @@ impl fmt::Display for Notice {
                 write!(f, "配置保存失败；笔记保存不受影响：{error}")
             }
             Self::PreviewWorkerUnavailable(error) => {
-                write!(f, "Preview worker unavailable: {error}")
+                write!(f, "预览不可用，便签不受影响：{error}")
             }
             Self::WatcherUnavailable(error) => write!(
                 f,
@@ -313,9 +343,11 @@ impl fmt::Display for Notice {
                 f.write_str("保存失败，窗口保持显示，内存文本仍保留。")
             }
             Self::QuitTimedOut => f.write_str("退出等待超时，已取消；保存可能仍在进行。"),
-            Self::QuitCancelled(barrier) => write!(f, "退出已取消：{barrier} 未安全完成。"),
+            Self::QuitCancelled(barrier) => {
+                write!(f, "退出已取消：{}未安全完成。", barrier_text(*barrier))
+            }
             Self::QuitBarrierUnfinished(barrier) => {
-                write!(f, "退出前的 {barrier} 未完成；证据已保留。")
+                write!(f, "退出前的{}未完成；证据已保留。", barrier_text(*barrier))
             }
             Self::ToolWindowFailed(error) => write!(
                 f,

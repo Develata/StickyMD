@@ -3,9 +3,9 @@
 //! plan_ref: docs/plan/09_windows_shell.md#vertical-scrollbars
 
 use super::*;
-use stickymd_app::interaction::ImeSignal;
 use stickymd_core::{DocumentState, LineEnding, Selection};
 use stickymd_render::preview::{PreviewPipeline, PreviewSelection, PreviewTheme};
+use stickymd_render::source::PreeditVisual;
 
 fn fixture() -> (SourceProjection, PreviewFrame) {
     // Heading and paragraph layout heights differ from Source, so synchronization
@@ -33,7 +33,6 @@ fn fixture() -> (SourceProjection, PreviewFrame) {
 #[test]
 fn split_sync_uses_only_the_current_driver_and_requires_the_switch_and_current_frame() {
     let (mut source, frame) = fixture();
-    let mut session = EditorSession::default();
     for mode in [ViewMode::Source, ViewMode::Preview, ViewMode::Split] {
         for enabled in [false, true] {
             for current in [false, true] {
@@ -43,7 +42,6 @@ fn split_sync_uses_only_the_current_driver_and_requires_the_switch_and_current_f
                     source: Some(&mut source),
                     frame: Some(&frame),
                     preview_y: &mut preview_y,
-                    session: &mut session,
                 }
                 .apply(
                     ScrollPane::Source,
@@ -70,7 +68,6 @@ fn split_sync_uses_only_the_current_driver_and_requires_the_switch_and_current_f
                     source: Some(&mut source),
                     frame: Some(&frame),
                     preview_y: &mut preview_y,
-                    session: &mut session,
                 }
                 .apply(
                     ScrollPane::Preview,
@@ -94,7 +91,6 @@ fn split_sync_uses_only_the_current_driver_and_requires_the_switch_and_current_f
                 } else {
                     assert_eq!(source.scroll(), before);
                 }
-                assert_eq!(session.scroll.line, source.scroll().line);
             }
         }
     }
@@ -105,23 +101,11 @@ fn pane_scroll_preserves_text_generation_selection_caret_and_preedit() {
     let (mut source, frame) = fixture();
     let original = source.projected_text().to_owned();
     let generation = source.projected_generation();
-    let mut session = EditorSession {
-        selection: Selection::caret(7),
-        preferred_x: Some(31.0),
-        focused: true,
-        ..EditorSession::default()
-    };
-    session.handle_ime(ImeSignal::Enabled, generation, 0);
-    session.handle_ime(
-        ImeSignal::Preedit {
-            text: "组合中".to_owned(),
-            cursor: Some(0..6),
-        },
-        generation,
-        1,
-    );
-    source.set_preedit(session.preedit_visual());
-    let before = session.clone();
+    source.set_preedit(Some(PreeditVisual {
+        text: "组合中".to_owned(),
+        cursor: Some(0..6),
+        replacement: Selection::caret(7),
+    }));
     let preedit = format!("{:?}", source.preedit());
     let mut preview_y = 0.0;
     for pane in [ScrollPane::Source, ScrollPane::Preview] {
@@ -136,22 +120,15 @@ fn pane_scroll_preserves_text_generation_selection_caret_and_preedit() {
                 source: Some(&mut source),
                 frame: Some(&frame),
                 preview_y: &mut preview_y,
-                session: &mut session,
             }
             .apply(pane, request, ViewMode::Split, true, true);
             assert_eq!(source.projected_text(), original);
             assert_eq!(source.projected_generation(), generation);
-            assert_eq!(session.selection, before.selection);
-            assert_eq!(session.ime, before.ime);
-            assert_eq!(session.preferred_x, before.preferred_x);
-            assert_eq!(session.dragging_selection, before.dragging_selection);
-            assert_eq!(session.caret_visible, before.caret_visible);
-            assert_eq!(session.focused, before.focused);
             assert_eq!(format!("{:?}", source.preedit()), preedit);
         }
     }
-    // Canonical text/generation/dirty have no mutable route through this helper:
-    // only the render projections and session scroll coordinates are borrowed.
+    // The caret, the selection, the composition and the canonical text have no route through this
+    // helper: it borrows the two projections and Preview's offset only.
 }
 
 /// P17-E02: the wheel and the thumb end where the frame's end is, half a viewport past the last
@@ -159,7 +136,6 @@ fn pane_scroll_preserves_text_generation_selection_caret_and_preedit() {
 #[test]
 fn preview_scroll_uses_the_frames_end_and_missing_frames_keep_existing_rules() {
     let (mut source, frame) = fixture();
-    let mut session = EditorSession::default();
     let mut preview_y = 0.0;
     let max = frame.end().max_scroll;
     assert_eq!(
@@ -176,7 +152,6 @@ fn preview_scroll_uses_the_frames_end_and_missing_frames_keep_existing_rules() {
             source: Some(&mut source),
             frame: Some(&frame),
             preview_y: &mut preview_y,
-            session: &mut session,
         }
         .apply(ScrollPane::Preview, request, ViewMode::Preview, false, true);
         assert_eq!(preview_y, expected);
@@ -186,7 +161,6 @@ fn preview_scroll_uses_the_frames_end_and_missing_frames_keep_existing_rules() {
         source: None,
         frame: None,
         preview_y: &mut preview_y,
-        session: &mut session,
     }
     .apply(
         ScrollPane::Preview,
@@ -200,7 +174,6 @@ fn preview_scroll_uses_the_frames_end_and_missing_frames_keep_existing_rules() {
         source: None,
         frame: None,
         preview_y: &mut preview_y,
-        session: &mut session,
     }
     .apply(
         ScrollPane::Preview,
@@ -209,7 +182,7 @@ fn preview_scroll_uses_the_frames_end_and_missing_frames_keep_existing_rules() {
         false,
         false,
     );
-    assert_eq!(preview_y, 0.0);
+    assert_eq!(preview_y, 42.0);
 }
 
 /// P17-E03: in a Split, the Preview driven into its end room stays there and brings the Source
@@ -218,19 +191,17 @@ fn preview_scroll_uses_the_frames_end_and_missing_frames_keep_existing_rules() {
 #[test]
 fn split_sync_keeps_the_end_room_and_the_source_within_its_end() {
     let (mut source, frame) = fixture();
-    let mut session = EditorSession::default();
     let end = frame.end();
     assert!(end.max_scroll > frame.document_height() - frame.height() as f32);
     let mut preview_y = 0.0;
-    let mut apply = |source: &mut SourceProjection,
-                     preview_y: &mut f32,
-                     driver: ScrollPane,
-                     request: ScrollRequest| {
+    let apply = |source: &mut SourceProjection,
+                 preview_y: &mut f32,
+                 driver: ScrollPane,
+                 request: ScrollRequest| {
         ScrollApplication {
             source: Some(source),
             frame: Some(&frame),
             preview_y,
-            session: &mut session,
         }
         .apply(driver, request, ViewMode::Split, true, true)
     };

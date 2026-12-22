@@ -6,18 +6,22 @@
 use crate::config::{
     ContentZoomPercent, DockEdge as ConfigDockEdge, RuntimeConfig, ThemeMode, ViewMode,
 };
-use crate::flow::window::geometry::{MonitorGeometry, MonitorIdentity, PhysicalRect};
+use crate::flow::window::geometry::{
+    MonitorGeometry, MonitorIdentity, PhysicalRect, WindowPlacement,
+};
+use crate::flow::window::reducer::WindowShellCoordinator;
 use crate::flow::window::state::{
     DockEdge, StableVisibility, VisibilityState, WindowGuardSnapshot, WindowIntent,
 };
-use crate::instruction::WindowPreferenceIntent;
+use crate::flow::{ClipboardError, ClipboardPort, RecoveryCoordinator};
+use crate::instruction::{AppIntent, LineShift, LiteralSearchOptions, WindowPreferenceIntent};
 use crate::interaction::ImeSignal;
 use crate::interaction::rules::{SEARCH_COMPOSING, SearchViewChange};
 use crate::ports::{FailureKind, FrameFact};
-use stickymd_core::Selection;
+use stickymd_core::{EditKind, LineEnding, LoadedDocument, RecoveryCandidate, Selection};
 
-use super::tests::{run, session};
-use super::{AppSession, PreparedViewChange, SearchOpenStep, ZoomInput};
+use super::tests::{run, session, session_with};
+use super::{AppSession, PreparedViewChange, SearchOpenStep, ViewFacts, ZoomInput};
 
 /// Search open on the first "a" of "a b a".
 fn searching() -> AppSession {
@@ -122,7 +126,7 @@ fn a_view_without_a_source_pane_parks_search_and_the_way_back_resumes_it() {
         seen,
         [
             "ViewModeChanged(Source)",
-            "PresentationChanged",
+            "SelectionChanged",
             "ImeAreaChanged",
             "RedrawNeeded",
             "KeyboardOwnerChanged",
@@ -279,8 +283,8 @@ fn a_topmost_before_the_window_flow_goes_straight_to_the_configuration() {
 fn a_sensor_receipt_writes_no_configuration() {
     let mut session = session("text");
     session.config_persistence_allowed = true;
-    session.window_flow = Some(crate::flow::window::reducer::WindowShellCoordinator::new(
-        crate::flow::window::geometry::WindowPlacement::new(900.0, 600.0, None, 0.0, 0.5, 0.5),
+    session.window_flow = Some(WindowShellCoordinator::new(
+        WindowPlacement::new(900.0, 600.0, None, 0.0, 0.5, 0.5),
         StableVisibility::DockedExpanded(DockEdge::Left),
         display("primary", true),
         true,
@@ -507,6 +511,52 @@ fn the_shortcut_closes_an_open_search_or_shows_its_replacement_row() {
     assert!(session.search.replace_visible);
 }
 
+/// While the note has the keyboard, Ctrl+F and Ctrl+H give it back to the open Search and move
+/// nothing; only then does Ctrl+F close it.
+#[test]
+fn an_open_search_takes_the_keyboard_back_before_it_closes() {
+    for replace in [false, true] {
+        let mut session = searching();
+        session.search.yield_keyboard();
+        session.editor.selection = Selection::caret(3);
+        let before = (session.search.query.clone(), session.search.active_range());
+        let effects = [
+            "SourceFocused",
+            "KeyboardOwnerChanged",
+            "ImeAreaChanged",
+            "RedrawNeeded",
+        ];
+        assert_eq!(
+            open(&mut session, replace),
+            (SearchOpenStep::Done, effects.map(str::to_owned).to_vec())
+        );
+        assert!(session.search.has_keyboard());
+        assert_eq!(session.search.replace_visible, replace);
+        assert_eq!(
+            (session.search.query.clone(), session.search.active_range()),
+            before
+        );
+        assert_eq!(session.editor.selection, Selection::caret(3));
+        assert_eq!(open(&mut session, false).0, SearchOpenStep::Close);
+    }
+}
+
+/// A Search parked while the note had the keyboard comes back the same way: the note's selection
+/// stays the user's own, and nothing takes the keyboard from the note.
+#[test]
+fn a_parked_search_comes_back_with_the_keyboard_where_it_was() {
+    let mut session = searching();
+    session.search.yield_keyboard();
+    session.editor.selection = Selection::caret(3);
+    for mode in [ViewMode::Preview, ViewMode::Source] {
+        let (prepared, _) = begin(&mut session, mode);
+        commit(&mut session, prepared);
+    }
+    assert!(session.search.open);
+    assert!(!session.search.has_keyboard());
+    assert_eq!(session.editor.selection, Selection::caret(3));
+}
+
 /// A composition refuses opening Search: in Search the status line says so, as it does in the note.
 #[test]
 fn a_composition_refuses_opening_search() {
@@ -595,6 +645,226 @@ fn replacing_is_refused_while_it_is_not_allowed() {
         });
         assert!(seen.is_empty());
         assert_eq!(text(&session), "a b a");
+    }
+}
+
+const NOTE: &str = "a \\(b\\) a";
+
+/// Every edit a key or a button can ask for, with the text it makes of `NOTE` when the last
+/// "a" was typed and the first one is selected.
+fn edits(session: &AppSession) -> [(AppIntent, &'static str); 11] {
+    let expected_generation = session.coordinator.view().generation;
+    let selection = Selection::new(0, 1);
+    let options = LiteralSearchOptions::default();
+    let timestamp_ms = 1;
+    [
+        (
+            AppIntent::Edit {
+                expected_generation,
+                selection,
+                inserted: "x".into(),
+                kind: EditKind::Typing,
+                timestamp_ms,
+            },
+            "x \\(b\\) a",
+        ),
+        (
+            AppIntent::Delete {
+                expected_generation,
+                range: 0..1,
+                selection: Selection::caret(1),
+                kind: EditKind::Backspace,
+                timestamp_ms,
+            },
+            " \\(b\\) a",
+        ),
+        (AppIntent::Undo, "a \\(b\\) "),
+        (AppIntent::Redo, "a \\(b\\) a!"),
+        (
+            AppIntent::CutSelection {
+                expected_generation,
+                selection,
+                timestamp_ms,
+            },
+            " \\(b\\) a",
+        ),
+        (
+            AppIntent::PasteClipboard {
+                expected_generation,
+                selection,
+                timestamp_ms,
+            },
+            "x \\(b\\) a",
+        ),
+        (
+            AppIntent::ConvertLatexMathDelimiters {
+                expected_generation,
+                selection,
+                scope_to_selection: false,
+                timestamp_ms,
+            },
+            "a $b$ a",
+        ),
+        (
+            AppIntent::ReplaceLiteralMatch {
+                expected_generation,
+                range: 0..1,
+                query: "a".into(),
+                replacement: "x".into(),
+                options,
+                timestamp_ms,
+            },
+            "x \\(b\\) a",
+        ),
+        (
+            AppIntent::ReplaceAllLiteral {
+                expected_generation,
+                selection,
+                query: "a".into(),
+                replacement: "x".into(),
+                options,
+                timestamp_ms,
+            },
+            "x \\(b\\) x",
+        ),
+        (
+            AppIntent::ShiftLines {
+                expected_generation,
+                selection,
+                shift: LineShift::Indent,
+                timestamp_ms,
+            },
+            "    a \\(b\\) a",
+        ),
+        (
+            AppIntent::InsertNewline {
+                expected_generation,
+                selection,
+                timestamp_ms,
+            },
+            "\n \\(b\\) a",
+        ),
+    ]
+}
+
+/// `NOTE` with its last "a" typed and a "!" after it undone, so there is something to undo, to redo
+/// and to save.
+fn typed() -> AppSession {
+    let mut session = session("a \\(b\\) ");
+    for (at, inserted) in [(8, "a"), (9, "!")] {
+        let intent = AppIntent::Edit {
+            expected_generation: session.coordinator.view().generation,
+            selection: Selection::caret(at),
+            inserted: inserted.into(),
+            kind: EditKind::Other,
+            timestamp_ms: 0,
+        };
+        run(&mut session, |session, out| session.dispatch(intent, out));
+    }
+    run(&mut session, |session, out| {
+        session.dispatch(AppIntent::Undo, out)
+    });
+    assert_eq!(text(&session), NOTE);
+    session
+}
+
+/// Hides the window to the tray, whatever its note still owes.
+fn hide(session: &mut AppSession) {
+    tray_toggle(session, WindowGuardSnapshot::default());
+    let state = session.window_flow.as_ref().unwrap().state();
+    let VisibilityState::HidePending { id, .. } = state.visibility() else {
+        panic!("the hide is on its way: {:?}", state.visibility());
+    };
+    run(session, |session, out| {
+        let done = WindowIntent::ActionCompleted {
+            id,
+            outcome: Ok(()),
+            now_ms: 8,
+        };
+        session.dispatch_window_intent(done, out);
+    });
+    assert!(session.hidden_to_tray());
+}
+
+/// One gate for every edit: a frozen note refuses each of them without a word, whoever asks, and
+/// takes it when nothing freezes it. Copying is no edit.
+#[test]
+fn a_frozen_note_refuses_every_edit() {
+    type Freeze = fn(&mut AppSession);
+    let freezes: [(&str, Freeze); 7] = [
+        ("open", |_| {}),
+        ("recovery choice", |session| {
+            let temporary =
+                LoadedDocument::from_durable_bytes(b"temporary", LineEnding::Lf).unwrap();
+            session.recovery = RecoveryCoordinator::new(
+                Some(RecoveryCandidate {
+                    canonical: None,
+                    temporary,
+                    temporary_is_newer: true,
+                    new_note: LineEnding::Lf,
+                }),
+                None,
+            );
+            assert!(session.recovery.is_pending());
+        }),
+        ("image check", |session| {
+            session.assets.reconcile_pending = true;
+        }),
+        ("quit", |session| {
+            let guards = session.guards(ViewFacts::default());
+            run(session, |session, out| {
+                session.dispatch_window_intent(WindowIntent::TrayQuitRequested { guards }, out);
+            });
+        }),
+        ("hide waiting for the save", |session| {
+            let guards = session.guards(ViewFacts::default());
+            let close = WindowIntent::CloseRequested { now_ms: 0, guards };
+            run(session, |session, out| {
+                session.dispatch_window_intent(close, out);
+            });
+        }),
+        ("collapsed at the edge", |session| {
+            session.window_flow = Some(WindowShellCoordinator::new(
+                WindowPlacement::new(900.0, 600.0, None, 0.0, 0.5, 0.5),
+                StableVisibility::DockedCollapsed(DockEdge::Left),
+                display("primary", true),
+                true,
+            ));
+        }),
+        ("hidden in the tray", hide),
+    ];
+    for (name, freeze) in freezes {
+        let open = name == "open";
+        for index in 0..edits(&typed()).len() {
+            let mut session = typed();
+            freeze(&mut session);
+            let (intent, edited) = edits(&session)[index].clone();
+            assert!(intent.edits_note());
+            let label = format!("{name}: {intent:?}");
+            let seen = run(&mut session, |session, out| session.dispatch(intent, out));
+            assert_eq!(text(&session), if open { edited } else { NOTE }, "{label}");
+            assert_ne!(edited, NOTE);
+            assert!(open || seen.is_empty(), "{label}: {seen:?}");
+        }
+
+        // Replace Current does not come through `dispatch`.
+        let mut session = typed();
+        let view = session.coordinator.view();
+        session
+            .search
+            .open(true, Some("a"), view.text, view.generation);
+        session.search.replacement = "x".into();
+        session.editor.selection = Selection::new(0, 1);
+        freeze(&mut session);
+        replace_current(&mut session);
+        let expected = if open { "x \\(b\\) a" } else { NOTE };
+        assert_eq!(text(&session), expected, "{name}: replace current");
+
+        let copy = AppIntent::CopySelection {
+            expected_generation: session.coordinator.view().generation,
+            selection: Selection::new(0, 1),
+        };
+        assert!(!copy.edits_note());
     }
 }
 
@@ -729,4 +999,168 @@ fn the_tray_toggles_a_shown_window_and_shows_a_hidden_one() {
         state.visibility(),
         VisibilityState::Presented(StableVisibility::Floating)
     );
+}
+
+/// After a replacement an edited query is looked for from the next match, not from the text put in.
+#[test]
+fn an_edited_query_looks_on_from_the_match_after_a_replacement() {
+    let mut session = session("cat xx cat xx cat");
+    let view = session.coordinator.view();
+    session
+        .search
+        .open(true, Some("cat"), view.text, view.generation);
+    session.search.replacement = "dog".to_owned();
+    session.editor.selection = Selection::new(0, 3);
+    run(&mut session, |session, out| {
+        session.replace_current_match(out);
+    });
+    let view = session.coordinator.view();
+    assert_eq!(view.text, "dog xx cat xx cat");
+    assert_eq!(session.search.active_range(), Some(7..10));
+    session.search.query = "x".to_owned();
+    session.search.toggle_case(view.text, view.generation);
+    assert_eq!(session.search.active_range(), Some(11..12));
+}
+
+/// An edited query is looked for from where the search is by then: the match navigated to, the
+/// active match after the note changed, the user's selection once the panel took the keyboard back.
+#[test]
+fn an_edited_query_looks_on_from_where_the_search_is() {
+    type Step = fn(&mut AppSession);
+    let steps: [(&str, Step, std::ops::Range<usize>); 3] = [
+        (
+            "navigated to the second",
+            |session| {
+                run(session, |session, out| session.navigate_search(false, out));
+            },
+            9..10,
+        ),
+        (
+            "the note changed before the first",
+            |session| {
+                let intent = AppIntent::Edit {
+                    expected_generation: session.coordinator.view().generation,
+                    selection: Selection::caret(0),
+                    inserted: "x ".into(),
+                    kind: EditKind::Typing,
+                    timestamp_ms: 0,
+                };
+                run(session, |session, out| session.dispatch(intent, out));
+            },
+            6..7,
+        ),
+        (
+            "the user went to the end",
+            |session| {
+                session.search.yield_keyboard();
+                session.editor.selection = Selection::caret(11);
+                run(session, |session, out| session.focus_search(out));
+            },
+            14..15,
+        ),
+    ];
+    for (name, step, expected) in steps {
+        let mut session = session("cat xcat xcat x");
+        let view = session.coordinator.view();
+        session
+            .search
+            .open(false, Some("cat"), view.text, view.generation);
+        step(&mut session);
+        session.search.mark_field();
+        run(&mut session, |session, out| {
+            session.edit_search(|search, text, at| search.insert("x", text, at), out);
+        });
+        assert_eq!(session.search.query, "x", "{name}");
+        assert_eq!(
+            session.search.active_range(),
+            Some(expected.clone()),
+            "{name}"
+        );
+        assert_eq!(
+            session.editor.selection.normalized_range(),
+            expected,
+            "{name}"
+        );
+    }
+}
+
+/// With nothing to undo or redo the key does nothing, and says nothing.
+#[test]
+fn undo_and_redo_without_history_ask_nothing_of_the_shell() {
+    let mut session = session("text");
+    for intent in [AppIntent::Undo, AppIntent::Redo] {
+        let seen = run(&mut session, |session, out| session.dispatch(intent, out));
+        assert!(seen.is_empty(), "{seen:?}");
+        assert_eq!(notice_text(&session), None);
+    }
+}
+
+/// Counts what reaches the clipboard.
+struct CountingClipboard(std::rc::Rc<std::cell::Cell<u32>>);
+
+impl ClipboardPort for CountingClipboard {
+    fn read_text(&mut self) -> Result<Option<String>, ClipboardError> {
+        self.0.set(self.0.get() + 1);
+        Ok(Some("x".into()))
+    }
+
+    fn write_text(&mut self, _text: &str) -> Result<(), ClipboardError> {
+        self.0.set(self.0.get() + 1);
+        Ok(())
+    }
+}
+
+/// A refused cut leaves the clipboard as it was, and a refused paste does not even read it.
+#[test]
+fn a_frozen_note_touches_no_clipboard() {
+    for frozen in [false, true] {
+        let touched = std::rc::Rc::default();
+        let clipboard = CountingClipboard(std::rc::Rc::clone(&touched));
+        let mut session = session_with("a b", Box::new(clipboard));
+        session.assets.reconcile_pending = frozen;
+        for cut in [true, false] {
+            let expected_generation = session.coordinator.view().generation;
+            let selection = Selection::new(0, 1);
+            let timestamp_ms = 1;
+            let intent = if cut {
+                AppIntent::CutSelection {
+                    expected_generation,
+                    selection,
+                    timestamp_ms,
+                }
+            } else {
+                AppIntent::PasteClipboard {
+                    expected_generation,
+                    selection,
+                    timestamp_ms,
+                }
+            };
+            run(&mut session, |session, out| session.dispatch(intent, out));
+        }
+        assert_eq!(touched.get(), if frozen { 0 } else { 2 });
+    }
+}
+
+/// The choice that ends a freeze is no edit: it is taken while the note refuses every other change.
+#[test]
+fn a_recovery_choice_is_taken_while_the_note_is_frozen() {
+    for image_check in [false, true] {
+        let mut session = session("canonical");
+        let temporary = LoadedDocument::from_durable_bytes(b"temporary", LineEnding::Lf).unwrap();
+        session.recovery = RecoveryCoordinator::new(
+            Some(RecoveryCandidate {
+                canonical: None,
+                temporary,
+                temporary_is_newer: true,
+                new_note: LineEnding::Lf,
+            }),
+            None,
+        );
+        session.assets.reconcile_pending = image_check;
+        assert!(!session.takes_edits());
+        run(&mut session, |session, out| {
+            assert!(session.resolve(true, out));
+        });
+        assert_eq!(text(&session), "temporary", "image check {image_check}");
+    }
 }

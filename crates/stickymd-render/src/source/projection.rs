@@ -149,6 +149,7 @@ impl SourceProjection {
         self.rebuild_buffer(snapshot);
         self.buffer.set_scroll(scroll);
         self.buffer.shape_until_scroll(&mut self.font_system, false);
+        self.clamp_scroll_to_end();
         Ok(())
     }
 
@@ -156,7 +157,20 @@ impl SourceProjection {
     ///
     /// Missed generations or inconsistent deltas require an explicit canonical
     /// snapshot resync. A mismatch never writes back to canonical state.
+    ///
+    /// The viewport stays inside the document when the edit shortens it. Finding the end lays out
+    /// only the last screen, once per generation, and the next scrollbar frame reuses it.
     pub fn apply_delta(
+        &mut self,
+        generation: Generation,
+        delta: &TextDelta,
+    ) -> Result<(), SourceProjectionError> {
+        self.apply_delta_to_lines(generation, delta)?;
+        self.clamp_scroll_to_end();
+        Ok(())
+    }
+
+    fn apply_delta_to_lines(
         &mut self,
         generation: Generation,
         delta: &TextDelta,
@@ -248,8 +262,8 @@ impl SourceProjection {
         };
         buffer_line.set_text(updated_line, ending, attrs);
         buffer_line.set_align(Some(Align::Left));
-        self.buffer.set_redraw(true);
         self.buffer.line_layout(&mut self.font_system, line);
+        self.show_from(self.buffer.scroll());
 
         if delta.inserted().len() >= delta.deleted().len() {
             let added = delta.inserted().len() - delta.deleted().len();
@@ -265,6 +279,29 @@ impl SourceProjection {
         self.canonical.replace_range(range, delta.inserted());
         self.generation = generation;
         Ok(())
+    }
+
+    /// Scrolls to `scroll` and lays out what the viewport shows from there, O(shown lines): a long
+    /// edit leaves the rest of its lines for when they come into view.
+    ///
+    /// An edit can also bring lines into view that were never laid out, and the layout iterator
+    /// ends at the first of those. cosmic-text looks for them only once the scroll or a line it
+    /// had laid out changes, so a scroll that stays the same is set through another one.
+    ///
+    /// `scroll.vertical` counts from the top of its line. When the edit left that line fewer rows,
+    /// its last row is shown rather than the lines below it.
+    fn show_from(&mut self, mut scroll: Scroll) {
+        let height = self.scroll_line_height(scroll.line);
+        if scroll.vertical >= height {
+            scroll.vertical = height - self.buffer.metrics().line_height;
+        }
+        self.buffer.set_scroll(Scroll::new(
+            scroll.line.wrapping_add(1),
+            scroll.vertical,
+            scroll.horizontal,
+        ));
+        self.buffer.set_scroll(scroll);
+        self.buffer.shape_until_scroll(&mut self.font_system, false);
     }
 
     fn apply_line_structure_delta(
@@ -367,7 +404,7 @@ impl SourceProjection {
             return Err(SourceProjectionError::DeltaMismatch);
         }
 
-        let scroll = self.buffer.scroll();
+        let mut scroll = self.buffer.scroll();
         let scroll_line = if scroll.line > end_line {
             if new_line_count >= old_logical_count {
                 scroll
@@ -381,7 +418,13 @@ impl SourceProjection {
                     .ok_or(SourceProjectionError::DeltaMismatch)?
             }
         } else if scroll.line >= start_line {
-            start_line
+            // The line at the top stays there; a line that is gone gives way to the last new one,
+            // shown from its start.
+            let last_new = start_line + new_line_count - 1;
+            if scroll.line > last_new {
+                scroll.vertical = 0.0;
+            }
+            scroll.line.min(last_new)
         } else {
             scroll.line
         }
@@ -412,19 +455,7 @@ impl SourceProjection {
         self.buffer
             .lines
             .splice(start_line..remove_end, replacement_lines);
-        // `Buffer::lines` is public, but freshly constructed `BufferLine`s
-        // start with empty caches. cosmic-text's `shape_until_scroll` only
-        // notices invalidated (previously populated) line caches when the
-        // buffer-level dirty flags are otherwise clear. Lay out exactly the
-        // replacement range so every new logical line becomes immediately
-        // visible without forcing an O(document) rebuild for an ordinary
-        // newline edit.
-        for line in start_line..start_line + new_line_count {
-            let _ = self.buffer.line_layout(&mut self.font_system, line);
-        }
-        self.buffer
-            .set_scroll(Scroll::new(scroll_line, scroll.vertical, scroll.horizontal));
-        self.buffer.set_redraw(true);
+        self.show_from(Scroll::new(scroll_line, scroll.vertical, scroll.horizontal));
         self.canonical.replace_range(range, delta.inserted());
         self.line_starts
             .splice(start_line..=end_line, replacement_starts);
@@ -465,6 +496,7 @@ impl SourceProjection {
             Some(self.content_height()),
         );
         self.buffer.shape_until_scroll(&mut self.font_system, false);
+        self.clamp_scroll_to_end();
         true
     }
 
@@ -1087,6 +1119,192 @@ mod tests {
         assert_eq!(after.line, before.line + 1);
         assert_eq!(after.vertical, before.vertical);
         assert_eq!(after.horizontal, before.horizontal);
+    }
+
+    fn numbered(lines: usize) -> String {
+        (0..lines).map(|line| format!("line {line}\n")).collect()
+    }
+
+    /// Replaces `range` as an edit does and brings the projection along.
+    fn replace(
+        document: &mut DocumentState,
+        projection: &mut SourceProjection,
+        range: std::ops::Range<usize>,
+        text: &str,
+    ) {
+        let request = EditRequest::new(
+            document.generation(),
+            range.clone(),
+            text,
+            CursorSnapshot::caret(range.end),
+            CursorSnapshot::caret(range.start + text.len()),
+            EditMeta::new(EditKind::Other, 10),
+        );
+        let outcome = document.edit(request).unwrap();
+        projection
+            .apply_delta(document.generation(), outcome.delta.as_ref().unwrap())
+            .unwrap();
+    }
+
+    impl SourceProjection {
+        fn scroll_to_line_for_test(&mut self, line: usize, vertical: f32) {
+            self.buffer.set_scroll(Scroll::new(line, vertical, 0.0));
+            self.buffer.shape_until_scroll(&mut self.font_system, false);
+        }
+    }
+
+    /// The lines the viewport shows, as `paint` finds them.
+    fn shown_lines(projection: &mut SourceProjection) -> Vec<usize> {
+        projection
+            .buffer
+            .shape_until_scroll(&mut projection.font_system, false);
+        projection
+            .buffer
+            .layout_runs()
+            .map(|run| run.line_i)
+            .collect()
+    }
+
+    /// Lines that move into view when the ones above them go are drawn at once.
+    #[test]
+    fn a_deletion_leaves_no_blank_screen_below_it() {
+        let text = numbered(500);
+        let mut document = DocumentState::loaded(&text, LineEnding::Lf, None);
+        let mut projection = SourceProjection::new(&document.snapshot(), 500, 400, 1.0);
+        let before = shown_lines(&mut projection).len();
+        let end = text.find("line 15\n").unwrap();
+        replace(&mut document, &mut projection, 0..end, "");
+        let shown = shown_lines(&mut projection);
+        assert!(
+            shown.len() >= before,
+            "{} of {before}: {shown:?}",
+            shown.len()
+        );
+        // One long wrapped line that becomes short takes the same path without a line break.
+        let text = format!("{}\n{}", "word ".repeat(400), numbered(500));
+        let mut document = DocumentState::loaded(&text, LineEnding::Lf, None);
+        let mut projection = SourceProjection::new(&document.snapshot(), 500, 400, 1.0);
+        replace(&mut document, &mut projection, 4..1_999, "");
+        let shown = shown_lines(&mut projection);
+        assert!(
+            shown.len() >= before,
+            "{} of {before}: {shown:?}",
+            shown.len()
+        );
+    }
+
+    /// An edit of many lines around the viewport (indent, Replace All) keeps the line at its top
+    /// there; only a line that is gone gives way to the last one the edit left.
+    #[test]
+    fn an_edit_around_the_viewport_keeps_its_top_line() {
+        let text = numbered(200);
+        let mut document = DocumentState::loaded(&text, LineEnding::Lf, None);
+        let mut projection = SourceProjection::new(&document.snapshot(), 500, 200, 1.0);
+        projection.scroll_by(1_000.0);
+        let before = projection.scroll();
+        assert!(before.line > 10 && before.line < 150);
+        let from = text.find("line 5\n").unwrap();
+        let to = text.find("line 150\n").unwrap();
+        let indented = text[from..to].replace("line", "    line");
+        replace(&mut document, &mut projection, from..to, &indented);
+        assert_eq!(projection.scroll(), before);
+        // The same lines joined into three.
+        let to = from + indented.len();
+        replace(&mut document, &mut projection, from..to, "a\nb\nc\n");
+        assert_eq!(projection.scroll().line, 8);
+    }
+
+    /// Scrolled into a long wrapped line, the pixels past its top mean nothing once the edit takes
+    /// its rows or the line itself away: the line shown is still the one the edit left there.
+    #[test]
+    fn an_edit_of_a_wrapped_top_line_does_not_run_past_it() {
+        let long = "word ".repeat(120);
+        let text = format!("{}{long}\n{}", numbered(50), numbered(100));
+        let start = text.find(&long).unwrap();
+        let end = start + long.len();
+        let before = text.find("line 45\n").unwrap();
+        let joined = format!("a\nb\n{long}");
+        for (range, new, line) in [
+            // One key's worth of change, in the line alone.
+            (start..end, "short", 50),
+            // The line keeps its place among as many lines, and has one row.
+            (before..end, "a\nb\nc\nd\ne\nf", 50),
+            // It is gone: the last line of the edit is shown whole.
+            (before..end, "a\nb\nc", 47),
+            // Also when that last line has rows enough for the old pixels.
+            (before..end, joined.as_str(), 47),
+        ] {
+            let mut document = DocumentState::loaded(&text, LineEnding::Lf, None);
+            let mut projection = SourceProjection::new(&document.snapshot(), 500, 200, 1.0);
+            projection.scroll_to_line_for_test(50, 100.0);
+            assert_eq!(projection.scroll().line, 50);
+            assert!(projection.scroll().vertical > 50.0);
+            replace(&mut document, &mut projection, range, new);
+            let scroll = projection.scroll();
+            assert_eq!((scroll.line, scroll.vertical), (line, 0.0), "{new:?}");
+        }
+        // Left with fewer rows, though more than one: its last row is at the top.
+        let mut document = DocumentState::loaded(&text, LineEnding::Lf, None);
+        let mut projection = SourceProjection::new(&document.snapshot(), 500, 200, 1.0);
+        projection.scroll_to_line_for_test(50, 100.0);
+        replace(&mut document, &mut projection, start + 150..end, "");
+        let height = projection.scroll_line_height(50);
+        let row = projection.buffer.metrics().line_height;
+        assert!(height > row * 1.5 && height <= 100.0, "{height}");
+        let scroll = projection.scroll();
+        assert_eq!((scroll.line, scroll.vertical), (50, height - row));
+    }
+
+    /// Laying out is what an edit costs (all of a 1 MiB note took 465 ms, one screen 25 ms): one
+    /// key or an edit of every line lays out one screen, wherever the caret is, and the rest when
+    /// it shows.
+    #[test]
+    fn an_edit_of_the_whole_note_lays_out_only_what_shows() {
+        let text = numbered(5_000);
+        let indented = text.replace("line", "    line");
+        for (range, new) in [(0..0, "x"), (0..text.len(), indented.as_str())] {
+            for caret_at_end in [false, true] {
+                let mut document = DocumentState::loaded(&text, LineEnding::Lf, None);
+                let mut projection = SourceProjection::new(&document.snapshot(), 500, 400, 1.0);
+                replace(&mut document, &mut projection, range.clone(), new);
+                let caret = if caret_at_end {
+                    document.text().len()
+                } else {
+                    0
+                };
+                projection.ensure_caret_visible(caret).unwrap();
+                assert!(shown_lines(&mut projection).len() >= 15);
+                assert!(projection.caret_rect(caret).is_some());
+                let lines = projection.buffer.lines.iter();
+                let laid_out = lines.filter(|line| line.layout_opt().is_some()).count();
+                assert!(
+                    laid_out < 80,
+                    "{laid_out} lines, caret at end {caret_at_end}"
+                );
+            }
+        }
+    }
+
+    /// A reload that shortens the paragraph in view shows it from where it still fills the window.
+    #[test]
+    fn a_reload_of_one_paragraph_leaves_no_space_below_it() {
+        let text = "word ".repeat(3_000);
+        let mut document = DocumentState::loaded(&text, LineEnding::Lf, None);
+        let mut projection = SourceProjection::new(&document.snapshot(), 500, 400, 1.0);
+        projection.scroll_by(100.0);
+        assert!(projection.scroll().vertical > 50.0);
+        document
+            .edit(EditRequest::new(
+                document.generation(),
+                300..text.len(),
+                "",
+                CursorSnapshot::caret(0),
+                CursorSnapshot::caret(0),
+                EditMeta::new(EditKind::Other, 10),
+            ))
+            .unwrap();
+        projection.resync(&document.snapshot()).unwrap();
+        assert_eq!(projection.scroll().vertical, 0.0);
     }
 
     #[test]

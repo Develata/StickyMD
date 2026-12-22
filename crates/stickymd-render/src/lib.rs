@@ -10,6 +10,7 @@
 
 mod glyph_cache;
 pub mod image;
+pub mod list_continuation;
 mod math;
 pub mod math_action;
 pub mod math_text;
