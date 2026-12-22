@@ -5,6 +5,7 @@
 
 use stickymd_app::config::ViewMode;
 use stickymd_app::flow::window::state::{ShowReason, WindowIntent};
+use stickymd_app::instruction::PreviewIntent;
 use stickymd_app::ports::{FailureKind, Visibility};
 use stickymd_render::source::SourceProjection;
 use winit::dpi::PhysicalSize;
@@ -208,4 +209,86 @@ fn a_failed_focus_keeps_the_frames_of_a_shown_window() {
             HostCall::Show,
         ]
     );
+}
+
+/// What the host was told of Preview's frames since the last look.
+fn wanted(app: &mut HeadlessApp) -> Vec<bool> {
+    let calls = app.host.take_calls();
+    let told = calls.into_iter().filter_map(|call| match call {
+        HostCall::PreviewFramesWanted(wanted) => Some(wanted),
+        _ => None,
+    });
+    told.collect()
+}
+
+fn view(app: &mut HeadlessApp, mode: ViewMode) {
+    app.dispatch_preview_intent(PreviewIntent::SetViewMode(mode));
+}
+
+/// The host keeps a freed frame for the next one only while Preview is shown: told at the first
+/// layout, then once for each change, whatever else is laid out meanwhile.
+#[test]
+fn preview_frames_are_wanted_only_in_a_view_that_shows_them() {
+    for (start, first) in [
+        (ViewMode::Source, false),
+        (ViewMode::Split, true),
+        (ViewMode::Preview, true),
+    ] {
+        let mut app = shown_in(start, true);
+        assert_eq!(wanted(&mut app), [first], "{start:?}");
+        app.configure_viewports();
+        app.headless_view = Some((PhysicalSize::new(800, 500), 1.0));
+        app.resize(PhysicalSize::new(800, 500));
+        assert!(
+            wanted(&mut app).is_empty(),
+            "{start:?}: a resize changes nothing"
+        );
+    }
+    let mut app = shown_in(ViewMode::Source, true);
+    wanted(&mut app);
+    for (mode, told) in [
+        (ViewMode::Preview, vec![true]),
+        (ViewMode::Split, vec![]),
+        (ViewMode::Source, vec![false]),
+        (ViewMode::Split, vec![true]),
+        (ViewMode::Source, vec![false]),
+    ] {
+        view(&mut app, mode);
+        assert_eq!(wanted(&mut app), told, "to {mode:?}");
+    }
+}
+
+/// A hidden window wants none whatever its view; the show asks for them again, and one that fails
+/// takes that back.
+#[test]
+fn a_hidden_window_wants_no_preview_frames() {
+    for (mode, shows) in [
+        (ViewMode::Source, false),
+        (ViewMode::Split, true),
+        (ViewMode::Preview, true),
+    ] {
+        let mut app = shown_in(mode, true);
+        wanted(&mut app);
+        let changes = |told: &[bool]| if shows { told.to_vec() } else { vec![] };
+        hide(&mut app);
+        assert_eq!(wanted(&mut app), changes(&[false]), "{mode:?}: hidden");
+        app.configure_viewports();
+        assert!(
+            wanted(&mut app).is_empty(),
+            "{mode:?}: a layout while hidden"
+        );
+        app.host.show_answers.push_back(Err(FailureKind::Failed));
+        show(&mut app);
+        assert_eq!(
+            wanted(&mut app),
+            changes(&[true, false]),
+            "{mode:?}: refused"
+        );
+        show(&mut app);
+        assert_eq!(wanted(&mut app), changes(&[true]), "{mode:?}: shown");
+        // A failed focus is a rejected show too, of a window that stays shown.
+        app.host.focus_answers.push_back(Err(FailureKind::Failed));
+        show(&mut app);
+        assert!(wanted(&mut app).is_empty(), "{mode:?}: a failed focus");
+    }
 }

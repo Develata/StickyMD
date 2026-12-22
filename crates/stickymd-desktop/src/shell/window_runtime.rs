@@ -398,6 +398,7 @@ impl<H: Host> DesktopShell<H> {
             self.app.notify(Notice::RenderFailed(error.to_string()));
         }
         self.host.hidden_frames_released(true);
+        self.tell_preview_frames_wanted(false);
     }
 
     /// Before the window shows, the released storage comes back at the window's size and one full

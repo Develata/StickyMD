@@ -127,6 +127,8 @@ pub struct DesktopShell<H: Host> {
     frames_released: bool,
     pending_redraw: presentation::PendingRedraw,
     preview_frame: Option<PreviewFrame>,
+    /// What the host was last told (`Host::preview_frames_wanted`); nothing before the first layout.
+    preview_frames_wanted: Option<bool>,
     preview_frame_viewport: Option<PreviewViewport>,
     reading_positions: reading_position::ReadingPositions,
     preview_selection: PreviewSelection,
@@ -231,6 +233,7 @@ impl<H: Host> DesktopShell<H> {
             present_retry_at: None,
             pending_redraw: presentation::PendingRedraw::None,
             preview_frame: None,
+            preview_frames_wanted: None,
             preview_frame_viewport: None,
             reading_positions: Default::default(),
             preview_selection: PreviewSelection::default(),

@@ -197,6 +197,12 @@ pub trait Host:
     /// The shell has just released (`true`) or is about to rebuild (`false`) its frame storage.
     fn hidden_frames_released(&mut self, _released: bool) {}
 
+    /// Whether the shell now paints Preview frames, each a new pane-sized block that replaces the
+    /// one before. A host whose allocator keeps a freed block for the next frame does so only
+    /// meanwhile. Told at the first layout and when it changes: with the view, and with the frame
+    /// storage of a hidden window (`releases_hidden_frames`). Blocks are still freed after the end.
+    fn preview_frames_wanted(&mut self, _wanted: bool) {}
+
     /// Whether this host shows finished frames itself (`present_frame`) rather than through the
     /// software surface's own presenter (`06` frame presentation). Asked once, before the surface
     /// exists; Windows keeps the software surface.

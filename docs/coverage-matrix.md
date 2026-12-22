@@ -713,3 +713,8 @@ G4-06 在两种真实输入法下检查数字框 Enter/失焦提交、正文/Sea
 补充物理输入无法稳定构造的合成键、恢复与忙碌状态。当前测试用词采用数学/中文等中性内容。
 三个原生义务已有实测并绑定完整 owner，当前具名 Gap 为零；固定源码、失败尝试与验证结果见
 [本批桌面报告](report/2026-10-22-desktop-coverage-gaps.md)。本地预检不产生正式候选收据，人工仍为 `NOT TESTED`。
+
+2026-12-23 macOS 备用块：Plan 10 `macos-gates` 的“何时保留”与 Plan 09 `macos-adapter-mapping` 的隐藏帧存储 →
+`Host::preview_frames_wanted`（共享壳在布局与隐藏处给出状态，Windows 不使用）→ `stickymd-posix` 的 `set_block_reuse`。
+`shell::hidden_frames_tests` 两项钉住何时通知；分配器自己的测试证明关闭复用即归还。测量与未测项见
+[报告](report/2026-12-23-macos-spare-block.md)。

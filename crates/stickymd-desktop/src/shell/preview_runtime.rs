@@ -178,6 +178,7 @@ impl<H: Host> DesktopShell<H> {
         let Some(geometry) = self.view_geometry() else {
             return;
         };
+        self.tell_preview_frames_wanted(geometry.preview.is_some());
         let scale = self.document_scale_factor();
         self.preview_horizontal.offsets = geometry.preview.map_or_else(Default::default, |pane| {
             self.preview_horizontal.offsets.for_layout(
@@ -196,6 +197,16 @@ impl<H: Host> DesktopShell<H> {
                 self.source_frame = Pixmap::new(source.width.max(1), source.height.max(1));
                 self.source_paint_key = None;
             }
+        }
+    }
+
+    /// Tells the host when Preview frames begin or stop: with the view, and with the frame storage
+    /// of a hidden window. The worker frees its own blocks later, so this is a state, not an event.
+    pub(super) fn tell_preview_frames_wanted(&mut self, preview_shown: bool) {
+        let wanted = preview_shown && !self.frames_released;
+        if self.preview_frames_wanted != Some(wanted) {
+            self.preview_frames_wanted = Some(wanted);
+            self.host.preview_frames_wanted(wanted);
         }
     }
 

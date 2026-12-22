@@ -258,13 +258,18 @@ impl Host for MacHost {
         true
     }
 
-    /// While the frames are released the presenter keeps no surface and the allocator no spare
-    /// block, so what the shell and the compositor free leaves the footprint at once.
+    /// While the frames are released the presenter keeps no surface.
     fn hidden_frames_released(&mut self, released: bool) {
         if released {
             self.presenter.release();
         }
-        stickymd_posix::allocator::set_block_reuse(!released);
+    }
+
+    /// The allocator keeps a spare block only for Preview's frames. Without one, and so while the
+    /// window is hidden, every large block that is freed leaves the footprint at once, the
+    /// Preview worker's late ones included.
+    fn preview_frames_wanted(&mut self, wanted: bool) {
+        stickymd_posix::allocator::set_block_reuse(wanted);
     }
 
     /// Frames go through IOSurfaces, not softbuffer's CGImage, which Core Animation copies on

@@ -6,11 +6,12 @@
 //! (plan 10, macOS gates). A frame buffer freed when the window hides must leave the footprint at
 //! once.
 //!
-//! The spare: a presenter that allocates a new frame for every present and frees the previous one
-//! (softbuffer 0.4.8 on macOS) would pay fresh page faults on every frame. So the most recently
-//! freed mapped block is kept as the one spare (a newer one replaces it) and handed to the next
-//! allocation of the same page count; zeroing a resident frame costs about what the system allocator's reuse costs. The host
-//! turns reuse off while its window is hidden ([`set_block_reuse`]), which also unmaps the spare.
+//! The spare: a painter that allocates a new frame for every change and frees the previous one
+//! (Preview's worker) would pay fresh page faults on every frame. So the most recently freed
+//! mapped block is kept as the one spare (a newer one replaces it) and handed to the next
+//! allocation of the same page count; zeroing a resident frame costs about what the system
+//! allocator's reuse costs. The host turns reuse on only while such frames are painted
+//! ([`set_block_reuse`]); turning it off also unmaps the spare.
 //!
 //! Invariant of a mapped block: a block of layout size `s` is exactly the pages that cover
 //! `[ptr, ptr + s)`, starting at the page-aligned `ptr`. `munmap(ptr, s)` therefore unmaps all of
@@ -31,8 +32,8 @@ const MAX_MAPPED_ALIGN: usize = 4096;
 
 /// The one freed mapped block kept for reuse, or null. Its first word holds its page count.
 static SPARE: AtomicPtr<u8> = AtomicPtr::new(ptr::null_mut());
-/// Whether a freed mapped block may become the spare.
-static REUSE: AtomicBool = AtomicBool::new(true);
+/// Whether a freed mapped block may become the spare. Off until the host asks for it.
+static REUSE: AtomicBool = AtomicBool::new(false);
 
 /// Turns keeping a spare block on or off. Turning it off unmaps the current spare, so every
 /// mapped block freed from then on leaves the footprint at once.
@@ -424,6 +425,40 @@ mod tests {
             ALLOCATOR.dealloc(third, other);
         }
         set_block_reuse(false);
+    }
+
+    /// Preview's worker allocates and frees while the shell turns reuse on and off: no block is lost
+    /// or handed to two holders, and once reuse is off and the frees are done no spare is left.
+    #[test]
+    fn turning_reuse_off_while_another_thread_frees_leaves_no_spare() {
+        let _serial = serial();
+        let frame = layout(THRESHOLD, 8);
+        let painters: Vec<_> = (0..3_u8)
+            .map(|seed| {
+                std::thread::spawn(move || {
+                    for _ in 0..400 {
+                        // SAFETY: each block is written, read and freed by this thread alone.
+                        unsafe {
+                            let block = ALLOCATOR.alloc(frame);
+                            assert!(!block.is_null());
+                            fill(block, 4096, seed);
+                            std::thread::yield_now();
+                            assert!(holds(block, 4096, seed), "a block has one holder");
+                            ALLOCATOR.dealloc(block, frame);
+                        }
+                    }
+                })
+            })
+            .collect();
+        for turn in 0..2_000 {
+            set_block_reuse(turn % 2 == 0);
+            std::thread::yield_now();
+        }
+        set_block_reuse(false);
+        for painter in painters {
+            painter.join().unwrap();
+        }
+        assert!(SPARE.load(Ordering::SeqCst).is_null());
     }
 
     #[test]
