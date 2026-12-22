@@ -83,6 +83,7 @@ impl<H: Host> DesktopShell<H> {
                         }
                     );
                     self.preview_focused = true;
+                    self.yield_search_keyboard();
                     self.sync_ime_allowed();
                     if !self.press_copy_rail() {
                         self.press_preview_selection();
@@ -96,6 +97,7 @@ impl<H: Host> DesktopShell<H> {
                 };
                 press_probe!(self, PressRoute::Source);
                 self.preview_focused = false;
+                self.yield_search_keyboard();
                 self.sync_ime_allowed();
                 self.app.editor.cancel_preedit();
                 let Some(projection) = &self.projection else {
@@ -158,6 +160,7 @@ impl<H: Host> DesktopShell<H> {
         self.track_cursor_moved(position);
         // After every other reaction to the move, so the hover reads the state they left.
         self.refresh_copy_rail_hover();
+        self.refresh_formula_hint();
     }
 
     fn track_cursor_moved(&mut self, position: PhysicalPosition<f64>) {
@@ -180,7 +183,7 @@ impl<H: Host> DesktopShell<H> {
             self.end_selection_drags();
             return;
         }
-        // The formula-error hover title is derived from the pointer and the current frame when
+        // The formula error the title and the hint show is derived from the pointer and the current frame when
         // the event pass ends (`update_window_title`), so it cannot outlive either.
         if self.preview_dragging {
             if let Some(start) = self.preview_press_position {

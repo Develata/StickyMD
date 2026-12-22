@@ -9,11 +9,13 @@ use winit::keyboard::{KeyCode, ModifiersState};
 
 /// What each key means, as data a Platform Host chooses (plan 03, rule 9). `shortcut_held` says
 /// whether the held modifiers make a key a shortcut; `command_key` names the commands whose keys
-/// differ between desktops. `window_key` decides zoom and view keys through `zoom_key_command` and
+/// differ between desktops; while `unbound_held`, a key types, edits and commands nothing.
+/// `window_key` decides zoom and view keys through `zoom_key_command` and
 /// `view_key_mode`, so a table that changes either supplies its own `window_key` too.
 #[derive(Clone, Copy)]
 pub struct Keymap {
     pub shortcut_held: fn(ModifiersState) -> bool,
+    pub unbound_held: fn(ModifiersState) -> bool,
     pub command_key: fn(Option<KeyCode>, ModifiersState) -> Option<KeyCommand>,
     pub clipboard_alias: fn(Option<KeyCode>, bool, bool) -> Option<ClipboardAlias>,
     pub window_key: fn(Option<KeyCode>, bool, bool) -> Option<WindowKey>,
@@ -27,6 +29,7 @@ impl Keymap {
     pub const fn ctrl_standard() -> Self {
         Self {
             shortcut_held: ctrl_shortcut_held,
+            unbound_held: |_| false,
             command_key: ctrl_command_key,
             clipboard_alias,
             window_key,
@@ -40,6 +43,8 @@ impl Keymap {
     pub const fn cmd_standard() -> Self {
         Self {
             shortcut_held: cmd_shortcut_held,
+            // Without this Ctrl+A would type `a`.
+            unbound_held: |modifiers| modifiers.control_key(),
             command_key: cmd_command_key,
             clipboard_alias: no_clipboard_alias,
             window_key,
@@ -327,6 +332,8 @@ mod tests {
                 None
             );
         }
+        // AltGr is Ctrl+Alt and types text.
+        assert!(!(table.unbound_held)(ctrl | ModifiersState::ALT));
         assert!((table.shortcut_held)(ctrl));
         assert!(!(table.shortcut_held)(ctrl | ModifiersState::ALT));
         assert!(!(table.shortcut_held)(ModifiersState::SUPER));
@@ -361,6 +368,14 @@ mod tests {
         // Cmd+H belongs to macOS, Ctrl is not a shortcut, and there is no Insert key.
         assert_eq!(key(KeyCode::KeyH, cmd), None);
         assert_eq!(key(KeyCode::KeyZ, ModifiersState::CONTROL), None);
+        assert!((table.unbound_held)(ModifiersState::CONTROL));
+        assert!((table.unbound_held)(
+            ModifiersState::CONTROL | ModifiersState::ALT
+        ));
+        // Option types characters such as `å`.
+        for held in [cmd, ModifiersState::ALT, ModifiersState::SHIFT] {
+            assert!(!(table.unbound_held)(held));
+        }
         assert!((table.shortcut_held)(cmd));
         assert!(!(table.shortcut_held)(ModifiersState::CONTROL));
         assert_eq!(

@@ -1,5 +1,19 @@
 # coverage-matrix.md - 契约覆盖矩阵
 
+2026-12-22 编辑安全与提示六处（USER 2026-12-22 批准；源于全局自查与模拟用户试用；在分支 `fix/editing-safety`）：
+
+- **Plan：** `07` `source-editor`（Tab 与 Shift+Tab 不替换选中文字、空历史的撤销重做无动作、内容变短后滚动位置不越过末端）、
+  `source-find-replace`（全部替换的撤销前选区、键盘归属）、`macos-input`（Ctrl 组合键不输入文字）；`06` `math-error-hint`（公式出错原因画在窗口内）；
+  `09` `notices`（提示用中文说明，不出现内部枚举名）。
+- **功能投影：** 功能文档的编辑、查找替换与公式各条。
+- **验收：** [AC-009、AC-038](acceptance-cases/00_v1_acceptance.md)；公式提示为 AC-015 的 hover 一项。
+- **代码：** `crates/stickymd-app/src/line_shift.rs`（缩进与反缩进，纯函数）、`source_search.rs`（全部替换时跟随 caret）、
+  `flow/editor.rs`（`ShiftLines`、全部替换的选区、空历史）、`interaction/search.rs` 与 `session/search.rs`（面板与正文之间的键盘归属）、
+  `flow/notice/catalog.rs`（中文提示）；`crates/stickymd-desktop/src/input/keymap.rs`（`unbound_held`）、`shell/{input,pointer,search_controller}.rs`、
+  `preview/formula_hint.rs` 与 `shell/preview_input.rs`（公式提示框）；`crates/stickymd-render/src/source/projection.rs`（编辑、重载与视口变化后夹住滚动位置）。
+- **测试：** `line_shift::tests`、`source_search::tests`、`flow::editor::tests`、`session::decision_tests`、`flow::notice::catalog::tests`；
+  `shell::keyboard_owner_tests`、`shell::formula_hint_tests`、`preview::formula_hint::tests`；`source::scrollbar::tests`。
+
 2026-11-27 拖选自动滚动（USER 2026-11-27 批准；源于长选区拖出窗口后无法继续的反馈；在分支 `fix/drag-select-autoscroll`，0.3.0 之后合入）：
 
 - **Plan：** `09` `drag-selection-autoscroll`（活动端夹在窗格内、越过上下边缘按越界距离垂直滚动、事件循环唤醒驱动、四种结束方式与窗口不接受编辑）；

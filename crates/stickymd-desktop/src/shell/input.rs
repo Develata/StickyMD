@@ -11,7 +11,7 @@ use crate::host::Host;
 use crate::input::{ClipboardAlias, KeyCommand, WindowKey, ZoomCommand, is_escape};
 use stickymd_app::config::ContentZoomPercent;
 use stickymd_app::instruction::{
-    AppIntent, PersistenceIntent, PreviewIntent, WindowPreferenceIntent,
+    AppIntent, INDENT, LineShift, PersistenceIntent, PreviewIntent, WindowPreferenceIntent,
 };
 use stickymd_app::interaction::ImeSignal;
 use stickymd_app::ports::TrayCommand;
@@ -161,6 +161,10 @@ impl<H: Host> DesktopShell<H> {
             self.dispatch_persistence_intent(intent);
             return;
         }
+        // A modifier this desktop leaves unbound types nothing, in a field or in the note.
+        if (self.host.keymap().unbound_held)(self.modifiers) {
+            return;
+        }
         // The edited opacity field takes every key past this point, before Search and the note.
         if self.controls.takes_keys() {
             self.handle_opacity_key(event.physical_key, event.text, code);
@@ -181,7 +185,14 @@ impl<H: Host> DesktopShell<H> {
             }
             None => {}
         }
-        if self.app.search.open && self.handle_search_key(event.text, code, shortcut, shift) {
+        if self.handle_search_key(event.text, code, shortcut, shift) {
+            return;
+        }
+        // An open panel is navigated from the note and Preview too.
+        if self.app.search.open && code == Some(KeyCode::F3) {
+            if !self.app.editor.is_composing() {
+                self.navigate_search(shift);
+            }
             return;
         }
 
@@ -284,12 +295,24 @@ impl<H: Host> DesktopShell<H> {
             }
             Some(KeyCode::Tab) => {
                 if !self.app.editor.is_composing() {
-                    self.dispatch(self.app.editor.insert(
-                        generation,
-                        "    ",
-                        EditKind::Typing,
-                        timestamp_ms,
-                    ));
+                    let selection = self.app.editor.selection;
+                    self.dispatch(if shift || selection.anchor != selection.active {
+                        AppIntent::ShiftLines {
+                            expected_generation: generation,
+                            selection,
+                            shift: if shift {
+                                LineShift::Outdent
+                            } else {
+                                LineShift::Indent
+                            },
+                            timestamp_ms,
+                        }
+                    } else {
+                        // Not typing: Tab is an undo step of its own.
+                        self.app
+                            .editor
+                            .insert(generation, INDENT, EditKind::Other, timestamp_ms)
+                    });
                 }
                 return;
             }

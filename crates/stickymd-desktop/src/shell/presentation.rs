@@ -39,7 +39,7 @@ impl<H: Host> DesktopShell<H> {
     pub(super) fn caret_animation_active(&self) -> bool {
         self.app.editor.focused
             && !self.preview_focused
-            && !self.app.search.open
+            && !self.app.search.has_keyboard()
             && !self.app.editor.is_composing()
             && self.app.window_accepts_mutation()
     }
@@ -54,7 +54,7 @@ impl<H: Host> DesktopShell<H> {
         let Some(window) = self.window.as_ref().cloned() else {
             return;
         };
-        if self.app.search.open
+        if self.app.search.has_keyboard()
             && let Some(layout) = self.search_layout()
         {
             let scale = window.scale_factor() as f32;

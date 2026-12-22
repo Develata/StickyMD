@@ -59,7 +59,7 @@ impl<H: Host> DesktopShell<H> {
         shortcut: bool,
         shift: bool,
     ) -> bool {
-        if !self.app.search.open {
+        if !self.app.search.has_keyboard() {
             return false;
         }
         // An active IME owns keyboard interpretation until commit/cancel.
@@ -75,7 +75,12 @@ impl<H: Host> DesktopShell<H> {
             Some(KeyCode::Enter | KeyCode::NumpadEnter)
                 if shortcut && shift && replacement_allowed(&self.app.search) =>
             {
-                self.replace_all_search()
+                // The caret stays where the edit left it, as after a press on the button: selecting
+                // the active match here would select a replacement that holds the query.
+                self.replace_all_search();
+                self.update_ime_area();
+                self.request_redraw();
+                return true;
             }
             Some(KeyCode::Enter | KeyCode::NumpadEnter)
                 if shortcut && replacement_allowed(&self.app.search) =>
@@ -129,7 +134,7 @@ impl<H: Host> DesktopShell<H> {
     }
 
     pub(super) fn handle_search_ime(&mut self, event: &Ime) -> bool {
-        if !self.app.search.open {
+        if !self.app.search.has_keyboard() {
             return false;
         }
         let generation = self.app.coordinator().view().generation;
@@ -166,6 +171,11 @@ impl<H: Host> DesktopShell<H> {
             return false;
         };
         press_probe!(self, PressRoute::Search(hit), true);
+        // The panel takes the keyboard with the press, which a composition in the note keeps.
+        if hit != SearchHit::Close && self.app.editor.is_composing() {
+            self.notify(Notice::ImeComposingBeforeSearch);
+            return true;
+        }
         match hit {
             SearchHit::Query => self.focus_search_field_at_pointer(SearchField::Query, layout),
             SearchHit::Replacement => {
@@ -184,12 +194,21 @@ impl<H: Host> DesktopShell<H> {
             SearchHit::Replace => self.replace_current_search(),
             SearchHit::ReplaceAll => self.replace_all_search(),
         }
-        self.update_ime_area();
-        self.request_redraw();
+        if self.app.search.open {
+            self.with_session(|app, _, out| app.focus_search(out));
+        }
         true
     }
 
-    fn navigate_search(&mut self, reverse: bool) {
+    /// The keyboard goes from an open panel to the pane under the press; the panel stays.
+    pub(super) fn yield_search_keyboard(&mut self) {
+        if self.app.search.has_keyboard() {
+            self.app.search.yield_keyboard();
+            self.request_redraw();
+        }
+    }
+
+    pub(super) fn navigate_search(&mut self, reverse: bool) {
         let generation = self.app.coordinator().view().generation;
         if !self.app.search.is_current(generation) {
             let (search, text) = self.app.search_over_text();
@@ -204,7 +223,7 @@ impl<H: Host> DesktopShell<H> {
     fn focus_search_field_at_pointer(&mut self, field: SearchField, layout: SearchLayout) {
         // The press lands on the field as it was painted before it: from the start when it was
         // not focused, scrolled to its cursor when it was.
-        let was_focused = self.app.search.focused == field;
+        let was_focused = self.app.search.field_has_keyboard(field);
         let (display, cursor) = search_field_display(&self.app.search, field);
         self.app.search.focused = field;
         let scale = self

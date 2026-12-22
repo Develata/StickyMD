@@ -4,7 +4,7 @@
 //! plan_ref: docs/plan/06_markdown_math_rendering.md#preview-link-safety
 //! plan_ref: docs/plan/06_markdown_math_rendering.md#preview-copy-semantics
 
-use stickymd_render::preview::PreviewSelection;
+use stickymd_render::preview::{PreviewRect, PreviewSelection};
 use winit::dpi::PhysicalPosition;
 use winit::keyboard::KeyCode;
 use winit::window::CursorIcon;
@@ -72,10 +72,10 @@ impl<H: Host> DesktopShell<H> {
         pane_local(self.view_geometry()?.preview?, self.cursor_position)
     }
 
-    /// The formula error under the pointer, read from the current Preview frame. Derived on
-    /// demand rather than cached, so a frame, layout, mode or document change cannot leave a
-    /// stale error in the title.
-    pub(super) fn formula_error_under_pointer(&self) -> Option<&str> {
+    /// The formula error under the pointer and its formula's place in the window, read from the
+    /// current Preview frame. Derived on demand rather than cached, so a frame, layout, mode or
+    /// document change cannot leave a stale error in the title or beside the formula.
+    pub(super) fn formula_error_under_pointer(&self) -> Option<(&str, PreviewRect)> {
         if !self.pointer_inside_window || !self.preview_hit_geometry_is_current() {
             return None;
         }
@@ -88,9 +88,35 @@ impl<H: Host> DesktopShell<H> {
         {
             return None;
         }
-        let (x, y) = self.preview_at_cursor()?;
+        let pane = self.view_geometry()?.preview?;
+        let (x, y) = pane_local(pane, self.cursor_position)?;
         let frame = self.preview_frame.as_ref()?;
-        frame.tooltip_at(x, y + frame.scroll_y())
+        let (reason, formula) = frame.tooltip_at(x, y + frame.scroll_y())?;
+        // The notice bar is drawn over the pane and takes the pointer.
+        self.notice_bar_cursor().is_none().then_some((
+            reason,
+            PreviewRect {
+                x: formula.x + pane.x as f32,
+                y: formula.y - frame.scroll_y() + pane.y as f32,
+                ..formula
+            },
+        ))
+    }
+
+    /// The formula whose error the window shows beside it: the one under the pointer, unless a
+    /// selection drag runs over it.
+    pub(super) fn formula_hint(&self) -> Option<(&str, PreviewRect)> {
+        if self.preview_dragging || self.app.editor.dragging_selection {
+            return None;
+        }
+        self.formula_error_under_pointer()
+    }
+
+    /// Asks for one redraw when the formula to explain is not the one the last frame explained.
+    pub(super) fn refresh_formula_hint(&mut self) {
+        if self.formula_hint().map(|(_, formula)| formula) != self.formula_hint_shown {
+            self.request_redraw();
+        }
     }
 
     pub(super) fn press_preview_selection(&mut self) {
@@ -154,6 +180,8 @@ impl<H: Host> DesktopShell<H> {
     pub(super) fn release_preview_selection(&mut self) {
         self.preview_dragging = false;
         self.preview_press_position = None;
+        // The drag took the formula's reason away; the pointer may still be on the formula.
+        self.refresh_formula_hint();
         let action = self.preview_press_action.take();
         if self.preview_drag_moved || !self.preview_hit_geometry_is_current() {
             return;

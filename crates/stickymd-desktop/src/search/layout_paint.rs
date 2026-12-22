@@ -326,7 +326,7 @@ pub fn paint_search_overlay(
     };
     if let Some(projection) = projection {
         let query_spec = layout.field_spec(SearchField::Query, scale);
-        if search.focused == SearchField::Query {
+        if search.field_has_keyboard(SearchField::Query) {
             projection.paint_ui_text_field(
                 pixmap,
                 &query_display,
@@ -339,7 +339,7 @@ pub fn paint_search_overlay(
         }
         if search.replace_visible {
             let replacement_spec = layout.field_spec(SearchField::Replacement, scale);
-            if search.focused == SearchField::Replacement {
+            if search.field_has_keyboard(SearchField::Replacement) {
                 projection.paint_ui_text_field(
                     pixmap,
                     &replacement,
@@ -440,7 +440,7 @@ fn paint_panel_surface(
         active,
     } = panel_colors(dark);
     let field_color = |which: SearchField| {
-        opaque(if search.focused == which {
+        opaque(if search.field_has_keyboard(which) {
             active
         } else {
             field

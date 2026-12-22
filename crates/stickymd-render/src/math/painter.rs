@@ -58,15 +58,15 @@ impl MathPainter {
 
 #[derive(Debug, thiserror::Error, Clone, PartialEq, Eq)]
 pub(crate) enum MathPaintError {
-    #[error("formula raster geometry is invalid")]
+    #[error("尺寸异常，未渲染")]
     InvalidGeometry,
-    #[error("formula raster exceeds the 8 MiB safety budget")]
+    #[error("超过 8 MiB 绘制上限，未渲染")]
     RasterTooLarge,
-    #[error("formula raster allocation failed for {width}x{height}")]
+    #[error("内存不足，无法绘制 {width}×{height}")]
     Allocation { width: u32, height: u32 },
-    #[error("formula font loading failed: {0}")]
+    #[error("公式字体无法载入（{0}）")]
     FontLoad(String),
-    #[error("formula font data is invalid: {0}")]
+    #[error("公式字体无效（{0}）")]
     InvalidFont(String),
 }
 

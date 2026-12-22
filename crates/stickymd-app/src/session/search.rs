@@ -28,27 +28,36 @@ pub enum SearchOpenStep {
 }
 
 impl AppSession {
-    /// Ctrl+F (`replace` false) or Ctrl+H. It opens a closed Search on the selected text, closes
-    /// an open one or shows its replacement row; a composition in the note or in Search refuses it.
+    /// Ctrl+F (`replace` false) or Ctrl+H. It opens a closed Search on the selected text; an open
+    /// one takes the keyboard back, closes if it already had it, or shows its replacement row. A
+    /// composition in the note or in Search refuses it.
     pub fn open_search(&mut self, replace: bool, out: &mut ShellEffects) -> SearchOpenStep {
         if self.search.open && self.search.is_composing() {
             self.show_notice(Notice::ImeComposingInSearch, out);
             return SearchOpenStep::Done;
         }
-        let replace = match search_open_action(self.search.open, replace) {
-            SearchOpenAction::Close => return SearchOpenStep::Close,
-            SearchOpenAction::ExpandReplace => {
-                self.search.show_replace();
-                out.push(ShellEffect::ImeAreaChanged);
-                out.push(ShellEffect::RedrawNeeded);
-                return SearchOpenStep::Done;
-            }
-            SearchOpenAction::Open { replace } => replace,
-        };
+        let action = search_open_action(self.search.open, self.search.has_keyboard(), replace);
+        if action == SearchOpenAction::Close {
+            return SearchOpenStep::Close;
+        }
+        // Everything else gives Search the keyboard, which a composition in the note keeps.
         if self.editor.is_composing() {
             self.show_notice(Notice::ImeComposingBeforeSearch, out);
             return SearchOpenStep::Done;
         }
+        let replace = match action {
+            SearchOpenAction::Close => return SearchOpenStep::Close,
+            SearchOpenAction::TakeKeyboard => {
+                self.focus_search(out);
+                return SearchOpenStep::Done;
+            }
+            SearchOpenAction::ExpandReplace => {
+                self.search.show_replace();
+                self.focus_search(out);
+                return SearchOpenStep::Done;
+            }
+            SearchOpenAction::Open { replace } => replace,
+        };
         if self.config.current().view_mode == ViewMode::Preview {
             return SearchOpenStep::SourceViewFirst;
         }
@@ -68,11 +77,23 @@ impl AppSession {
             if replace {
                 self.search.show_replace();
             }
-            out.push(ShellEffect::ImeAreaChanged);
-            out.push(ShellEffect::RedrawNeeded);
+            self.focus_search(out);
             return;
         }
         self.open_search_on_selection(replace, out);
+    }
+
+    /// Gives the open panel the keyboard; its query, its active match and the note's selection
+    /// stay as they are. The caller has refused while the note composes.
+    pub fn focus_search(&mut self, out: &mut ShellEffects) {
+        if !self.search.has_keyboard() {
+            self.search.take_keyboard();
+            // Closing the panel then returns the keyboard to the note, as after opening it.
+            out.push(ShellEffect::SourceFocused);
+            out.push(ShellEffect::KeyboardOwnerChanged);
+        }
+        out.push(ShellEffect::ImeAreaChanged);
+        out.push(ShellEffect::RedrawNeeded);
     }
 
     /// Opens Search with the note's selected text as its query, and the keyboard goes to it.
@@ -182,6 +203,7 @@ impl AppSession {
         self.dispatch(
             AppIntent::ReplaceAllLiteral {
                 expected_generation: self.coordinator.view().generation,
+                selection: self.editor.selection,
                 query: self.search.query.clone(),
                 replacement: self.search.replacement.clone(),
                 options: self.search.options(),
@@ -201,16 +223,19 @@ impl AppSession {
     }
 
     /// Puts the parked Search back as it was once the view has a Source pane again, rescanned
-    /// against the current document. The note's selection follows the active match, as it does
-    /// on opening and navigating, so what is selected is what Replace Current replaces even when
-    /// the document changed while Search was parked.
+    /// against the current document. While Search has the keyboard the note's selection follows the
+    /// active match, as it does on opening and navigating, so what is selected is what Replace
+    /// Current replaces even when the document changed while Search was parked; while the note has
+    /// it, the selection is the user's own and stays.
     pub(super) fn resume_search(&mut self, out: &mut ShellEffects) {
         let Some(parked) = self.parked_search.take() else {
             return;
         };
         let view = self.coordinator.view();
         self.search.resume(parked, view.text, view.generation);
-        self.select_active_match(out);
+        if self.search.has_keyboard() {
+            self.select_active_match(out);
+        }
         out.push(ShellEffect::ImeAreaChanged);
         out.push(ShellEffect::RedrawNeeded);
     }

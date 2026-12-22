@@ -403,6 +403,7 @@ fn a_replace_all_and_a_conversion_say_how_many_places_changed() {
         session.dispatch(
             AppIntent::ReplaceAllLiteral {
                 expected_generation,
+                selection: Selection::caret(0),
                 query: "a".into(),
                 replacement: "b".into(),
                 options: LiteralSearchOptions::default(),

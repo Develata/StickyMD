@@ -145,11 +145,11 @@ buffer 脏（有未保存修改）。
 若干编辑操作已完成。
 
 ### Action
-连续 Ctrl+Z / Ctrl+Y；触发 256 条与 4 MiB 上限。
+连续 Ctrl+Z / Ctrl+Y，直到没有可撤销、可重做的内容；选中几行后按 Tab、Shift+Tab 再撤销；触发 256 条与 4 MiB 上限。
 
 ### Expected
 文本 roundtrip 正确；分组规则正确（IME commit/粘贴/Enter 独立成条）；
-超限时淘汰最老条目而非崩溃；重启后历史为空。
+超限时淘汰最老条目而非崩溃；重启后历史为空；历史为空时按键无动作、无提示；Tab 缩进、Shift+Tab 减少缩进，选中的文字不被替换。
 
 ### Failure Signals
 撤销丢失中间状态；超限崩溃；undo 被写入磁盘。
@@ -252,7 +252,7 @@ Ctrl+Z，再 Ctrl+Y。
 渲染预览。
 
 ### Expected
-不 panic；显示原始文本 + 轻微错误边框 + 图标；hover 有简化错误信息；
+不 panic；显示原始文本 + 轻微错误边框 + 图标；hover 时窗口内、公式旁显示简化错误信息；
 `note.md` 不被修改。
 
 ### Failure Signals
@@ -644,13 +644,15 @@ Source/Split 文本包含 ASCII、中文、Unicode 大小写差异、重复与�
 用 Ctrl+F 打开/再次关闭，用 Ctrl+H 展开同一 session 的替换行；测试大小写敏感/不敏感、
 Left/Right 输入 caret、Up/Down 与 Enter/Shift+Enter wrap、替换当前、全部替换、Undo/Redo；用鼠标
 点击长 query 中部并验证 caret/水平裁剪/候选框位置。在查找后修改文档制造 stale generation，并在
-IME preedit 中使用方向键、Backspace、commit/cancel 后尝试替换。
+IME preedit 中使用方向键、Backspace、commit/cancel 后尝试替换。面板开着时点回正文输入、复制、撤销，再按 F3、
+Ctrl+F、Ctrl+F；全部替换后撤销并继续输入。
 
 ### Expected
 只搜索当前 canonical Source；无正则；所有 range 都是 UTF-8 char boundary；文档变化后重算匹配；
 Ctrl+F toggle 与 Ctrl+H expand 不创建第二份 session；Find-only 的任何隐藏快捷键都不能替换；
 字段文本、mouse hit、caret 与 IME area 共用真实 layout，源码 caret 不穿透面板；替换当前与全部替换
-分别只产生一个 canonical transaction/Undo entry；preedit 期间不替换且不污染组合。
+分别只产生一个 canonical transaction/Undo entry；preedit 期间不替换且不污染组合。点回正文后按键与 IME 归正文，
+Ctrl+F 先交还键盘、再关闭；全部替换撤销后选区是替换前的选区，不是全文。
 
 ### Failure Signals
 搜索 Preview display text 或其他文件；大小写开关错误；stale range 改错文本；全部替换逐项生成

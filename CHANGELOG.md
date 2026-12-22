@@ -10,6 +10,15 @@ All notable changes are recorded here.
   restart.
 - A `config.toml` written by a newer version stays in place even when it holds values this version cannot read; before, such
   a file was renamed to `config.invalid-<timestamp>.toml` and replaced by the defaults.
+- Undoing Replace All restores the selection from before it. It used to select the whole note, so the next key replaced
+  everything.
+- Tab with text selected indents the selected lines instead of replacing them with spaces; Shift+Tab outdents.
+- macOS: a key held with Ctrl no longer types its letter into the note.
+- With the Find panel open, clicking the note gives it the keyboard. Ctrl+F (Cmd+F) returns to the panel, and pressing it
+  again closes the panel.
+- The source view no longer stays scrolled past the end when a long note becomes short.
+- Notices that were only in English now say in Chinese what happened, undo and redo with nothing left do nothing, and the
+  reason a formula failed shows beside it on hover; it used to be only in the title of a window without a title bar.
 
 ## 0.3.0 - 2026-12-20
 

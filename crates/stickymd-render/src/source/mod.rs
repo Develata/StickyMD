@@ -14,5 +14,5 @@ pub use projection::{
     EditorRect, PreeditVisual, SourceInitializationMilestone, SourceProjection,
     SourceProjectionError,
 };
-pub use rendering::{SourceTheme, UiTextSpec};
+pub use rendering::{SourceTheme, UiTextBlock, UiTextSpec};
 pub use scrollbar::SourceScrollMetrics;

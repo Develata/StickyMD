@@ -14,6 +14,7 @@ use thiserror::Error;
 
 use super::{ClipboardError, ClipboardPaste, ClipboardPort, PendingAssetPaste};
 use crate::instruction::AppIntent;
+use crate::line_shift::shift_lines;
 use crate::source_search::{literal_range_matches, replace_all_literal};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,8 +201,12 @@ impl<C: ClipboardPort> EditorCoordinator<C> {
                 kind,
                 timestamp_ms,
             } => self.replace(expected_generation, selection, inserted, kind, timestamp_ms),
+            // With nothing to undo or redo the key does nothing (plan 07 #source-editor).
             AppIntent::Undo => {
-                let outcome = self.document.undo()?;
+                let outcome = match self.document.undo() {
+                    Err(DocumentError::UndoUnavailable) => return Ok(AppEffect::NoOp),
+                    outcome => outcome?,
+                };
                 Ok(AppEffect::DocumentChanged {
                     generation: outcome.generation,
                     selection: outcome.cursor.selection,
@@ -211,7 +216,10 @@ impl<C: ClipboardPort> EditorCoordinator<C> {
                 })
             }
             AppIntent::Redo => {
-                let outcome = self.document.redo()?;
+                let outcome = match self.document.redo() {
+                    Err(DocumentError::RedoUnavailable) => return Ok(AppEffect::NoOp),
+                    outcome => outcome?,
+                };
                 Ok(AppEffect::DocumentChanged {
                     generation: outcome.generation,
                     selection: outcome.cursor.selection,
@@ -267,25 +275,53 @@ impl<C: ClipboardPort> EditorCoordinator<C> {
             }
             AppIntent::ReplaceAllLiteral {
                 expected_generation,
+                selection,
                 query,
                 replacement,
                 options,
                 timestamp_ms,
             } => {
                 self.require_generation(expected_generation)?;
-                let Some((output, count)) =
-                    replace_all_literal(self.document.text(), &query, &replacement, options)
-                else {
+                // One delta covers every match, but the undo step keeps the user's own selection:
+                // restoring the replaced range would leave it all selected, and the next key would
+                // replace it.
+                let Some(replaced) = replace_all_literal(
+                    self.document.text(),
+                    &query,
+                    &normalize_runtime_newlines(replacement),
+                    options,
+                    selection.normalized_range().end,
+                ) else {
                     return Ok(AppEffect::NoOp);
                 };
-                self.replace(
+                self.commit(EditRequest::new(
                     expected_generation,
-                    Selection::new(0, self.document.text().len()),
-                    output,
-                    EditKind::Other,
-                    timestamp_ms,
-                )
-                .map(|effect| effect.counted(ChangeCount::Replaced(count)))
+                    replaced.range,
+                    replaced.text,
+                    CursorSnapshot::new(selection),
+                    CursorSnapshot::caret(replaced.caret),
+                    EditMeta::new(EditKind::Other, timestamp_ms),
+                ))
+                .map(|effect| effect.counted(ChangeCount::Replaced(replaced.count)))
+            }
+            AppIntent::ShiftLines {
+                expected_generation,
+                selection,
+                shift,
+                timestamp_ms,
+            } => {
+                self.require_generation(expected_generation)?;
+                let Some(shifted) = shift_lines(self.document.text(), selection, shift) else {
+                    return Ok(AppEffect::NoOp);
+                };
+                self.commit(EditRequest::new(
+                    expected_generation,
+                    shifted.range,
+                    shifted.text,
+                    CursorSnapshot::new(selection),
+                    CursorSnapshot::new(shifted.selection),
+                    EditMeta::new(EditKind::Other, timestamp_ms),
+                ))
             }
             AppIntent::WriteClipboard { text } => {
                 if text.is_empty() {
@@ -334,14 +370,19 @@ impl<C: ClipboardPort> EditorCoordinator<C> {
             kind
         };
         let cursor_after = CursorSnapshot::caret(range.start + inserted.len());
-        let request = EditRequest::new(
+        self.commit(EditRequest::new(
             expected_generation,
             range,
             inserted,
             CursorSnapshot::new(selection),
             cursor_after,
             EditMeta::new(effective_kind, timestamp_ms),
-        );
+        ))
+    }
+
+    /// Applies one edit; the selection after it is the request's `cursor_after`.
+    fn commit(&mut self, request: EditRequest) -> Result<AppEffect, EditorFlowError> {
+        let cursor_after = request.cursor_after;
         let outcome = self.document.edit(request)?;
         let Some(delta) = outcome.delta else {
             return Ok(AppEffect::NoOp);
@@ -520,6 +561,7 @@ fn normalize_runtime_newlines(text: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::line_shift::LineShift;
 
     #[derive(Default)]
     struct MockClipboard {
@@ -1207,6 +1249,7 @@ mod tests {
         coordinator
             .dispatch(AppIntent::ReplaceAllLiteral {
                 expected_generation: before,
+                selection: Selection::new(5, 9),
                 query: "rust".into(),
                 replacement: "R".into(),
                 options: crate::instruction::LiteralSearchOptions {
@@ -1217,7 +1260,82 @@ mod tests {
             .unwrap();
         assert_eq!(coordinator.view().generation.value(), before.value() + 1);
         assert_eq!(&*coordinator.snapshot().text, "R R R");
-        coordinator.dispatch(AppIntent::Undo).unwrap();
+        let undone = coordinator.dispatch(AppIntent::Undo).unwrap();
         assert_eq!(&*coordinator.snapshot().text, "Rust rust RUST");
+        // Undo gives back the user's selection, not the whole replaced text, so the next key
+        // cannot replace the note.
+        assert!(matches!(
+            undone,
+            AppEffect::DocumentChanged { selection, .. } if selection == Selection::new(5, 9)
+        ));
+        let redone = coordinator.dispatch(AppIntent::Redo).unwrap();
+        // The caret follows the end of the selection: after the second `R`.
+        assert!(matches!(
+            redone,
+            AppEffect::DocumentChanged { selection, .. } if selection == Selection::caret(3)
+        ));
+    }
+
+    /// The undo budget counts the replaced span, not the note: one match in a note larger than
+    /// half the budget keeps the steps before it.
+    #[test]
+    fn replacing_one_match_in_a_large_note_keeps_the_undo_history() {
+        let body = format!("{}q", "line\n".repeat(500_000));
+        let mut coordinator = EditorCoordinator::new(
+            DocumentState::loaded(&body, stickymd_core::LineEnding::Lf, None),
+            MockClipboard::default(),
+        );
+        edit(&mut coordinator, "x");
+        coordinator
+            .dispatch(AppIntent::ReplaceAllLiteral {
+                expected_generation: coordinator.view().generation,
+                selection: Selection::caret(1),
+                query: "q".into(),
+                replacement: "r".into(),
+                options: crate::instruction::LiteralSearchOptions::default(),
+                timestamp_ms: 10,
+            })
+            .unwrap();
+        assert!(coordinator.view().text.ends_with("\nr"));
+        coordinator.dispatch(AppIntent::Undo).unwrap();
+        coordinator.dispatch(AppIntent::Undo).unwrap();
+        assert!(coordinator.view().text == body, "both steps are undone");
+    }
+
+    #[test]
+    fn undo_and_redo_with_no_history_do_nothing_and_report_nothing() {
+        let mut coordinator = EditorCoordinator::empty(MockClipboard::default());
+        assert_eq!(coordinator.dispatch(AppIntent::Undo), Ok(AppEffect::NoOp));
+        assert_eq!(coordinator.dispatch(AppIntent::Redo), Ok(AppEffect::NoOp));
+        edit(&mut coordinator, "a");
+        assert_eq!(coordinator.dispatch(AppIntent::Redo), Ok(AppEffect::NoOp));
+    }
+
+    #[test]
+    fn shifting_lines_is_one_undo_step_that_restores_the_selection() {
+        let mut coordinator = EditorCoordinator::empty(MockClipboard::default());
+        edit(&mut coordinator, "one\ntwo\nthree");
+        let before = coordinator.view().generation;
+        let selection = Selection::new(1, 6);
+        let shifted = coordinator
+            .dispatch(AppIntent::ShiftLines {
+                expected_generation: before,
+                selection,
+                shift: LineShift::Indent,
+                timestamp_ms: 40,
+            })
+            .unwrap();
+        assert_eq!(coordinator.view().text, "    one\n    two\nthree");
+        assert_eq!(coordinator.view().generation.value(), before.value() + 1);
+        assert!(matches!(
+            shifted,
+            AppEffect::DocumentChanged { selection, .. } if selection == Selection::new(5, 14)
+        ));
+        let undone = coordinator.dispatch(AppIntent::Undo).unwrap();
+        assert_eq!(coordinator.view().text, "one\ntwo\nthree");
+        assert!(matches!(
+            undone,
+            AppEffect::DocumentChanged { selection: restored, .. } if restored == selection
+        ));
     }
 }

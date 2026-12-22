@@ -26,7 +26,7 @@ impl<H: Host> DesktopShell<H> {
             quit_cancelled: self.quit_notice.active(),
             conflict: self.app.persistence().conflict().is_some(),
             dirty: self.app.coordinator().view().dirty,
-            formula_error: self.formula_error_under_pointer(),
+            formula_error: self.formula_error_under_pointer().map(|(reason, _)| reason),
         });
         if title != self.shown_title {
             window.set_title(&title);

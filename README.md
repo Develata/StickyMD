@@ -247,6 +247,7 @@ Get-FileHash .\StickyMD-0.3.0-windows-x64-portable.zip -Algorithm SHA256
 | --- | --- |
 | `Ctrl+S` | 立即保存 |
 | `Ctrl+Z` / `Ctrl+Y` | 撤销 / 重做 |
+| `Tab` / `Shift+Tab` | 选中的各行缩进 / 减少缩进 |
 | `Ctrl+F` | 打开或关闭查找 |
 | `Ctrl+H` | 展开查找与替换 |
 | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | 放大 / 缩小 / 恢复 100% |

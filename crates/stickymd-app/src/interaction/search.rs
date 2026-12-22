@@ -23,6 +23,8 @@ pub struct SearchSession {
     pub replacement: String,
     pub case_sensitive: bool,
     pub preedit: String,
+    /// A press on the note or Preview gave the keyboard to them while the panel stays open.
+    yielded: bool,
     preedit_cursor: Option<(usize, usize)>,
     generation: Option<Generation>,
     matches: Vec<LiteralMatch>,
@@ -48,6 +50,7 @@ impl Default for SearchSession {
             replacement: String::new(),
             case_sensitive: false,
             preedit: String::new(),
+            yielded: false,
             preedit_cursor: None,
             generation: None,
             matches: Vec::new(),
@@ -68,6 +71,7 @@ impl SearchSession {
         generation: Generation,
     ) {
         self.open = true;
+        self.yielded = false;
         self.replace_visible = replace;
         self.focused = if replace {
             SearchField::Replacement
@@ -124,6 +128,29 @@ impl SearchSession {
         );
         *self = parked.0;
         self.refresh(text, generation);
+    }
+
+    /// Whether keys and the IME go to the panel's field. An open panel shares the window with the
+    /// note: exactly one of them has the keyboard (plan 07 #source-find-replace).
+    pub fn has_keyboard(&self) -> bool {
+        self.open && !self.yielded
+    }
+
+    /// Whether `field` is the one that takes keys, shown with the caret and the focus colour.
+    pub fn field_has_keyboard(&self, field: SearchField) -> bool {
+        self.has_keyboard() && self.focused == field
+    }
+
+    /// The keyboard goes to the panel; what is typed, matched and active does not change.
+    pub fn take_keyboard(&mut self) {
+        self.yielded = false;
+    }
+
+    /// The keyboard goes to the pane that was pressed. The shell drops presses while the field
+    /// composes, so no composition is ever left without its field.
+    pub fn yield_keyboard(&mut self) {
+        debug_assert!(!self.is_composing(), "a composing field keeps the keyboard");
+        self.yielded = true;
     }
 
     pub fn options(&self) -> LiteralSearchOptions {

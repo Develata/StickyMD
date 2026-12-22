@@ -175,7 +175,7 @@ impl PreviewIo<'_> {
             }
             Ok(_) => PreviewFollowUp::Redraw,
             Err(error) if completion.generation == current => {
-                PreviewFollowUp::Report(Notice::PreviewFailed(format!("Preview failed: {error}")))
+                PreviewFollowUp::Report(Notice::PreviewFailed(error.to_string()))
             }
             Err(_) => PreviewFollowUp::Redraw,
         }

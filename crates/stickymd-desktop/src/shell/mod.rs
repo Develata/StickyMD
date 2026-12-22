@@ -43,6 +43,8 @@ mod caret_runtime;
 mod drag_autoscroll;
 mod escape;
 mod export_runtime;
+#[cfg(test)]
+mod formula_hint_tests;
 mod guards;
 mod handler;
 #[cfg(any(test, feature = "testing"))]
@@ -54,6 +56,8 @@ mod host_presenter_tests;
 #[cfg(test)]
 mod hot_path_tests;
 mod input;
+#[cfg(test)]
+mod keyboard_owner_tests;
 mod lifecycle;
 #[cfg(test)]
 mod notice_bar_tests;
@@ -128,6 +132,8 @@ pub struct DesktopShell<H: Host> {
     /// pane's top or bottom edge and the pane can still move (`drag_autoscroll.rs`).
     drag_autoscroll: Option<crate::scroll::AutoscrollClock>,
     copy_rail: preview_copy_rail::CopyRailInteraction,
+    /// The formula whose error the last frame showed beside it, in window pixels.
+    formula_hint_shown: Option<stickymd_render::preview::PreviewRect>,
     app: AppSession,
     /// The output of session steps, reused from event to event (`shell_effects.rs`).
     effects: ShellEffects,
@@ -226,6 +232,7 @@ impl<H: Host> DesktopShell<H> {
             preview_press_action: None,
             drag_autoscroll: None,
             copy_rail: preview_copy_rail::CopyRailInteraction::default(),
+            formula_hint_shown: None,
             app: session,
             effects: ShellEffects::default(),
             host,

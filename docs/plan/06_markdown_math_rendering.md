@@ -4,8 +4,8 @@
 
 - `Layer`: Capability
 - `Status`: Approved Contract
-- `Version`: 0.3.1
-- `Last Review`: 2026-11-27
+- `Version`: 0.3.2
+- `Last Review`: 2026-12-22
 - `Scope`: Markdown 语义权威、数学语义权威、Owned AST、Preview 调度与 generation、渲染桥接、缓存与资源限制
 
 ---
@@ -127,10 +127,15 @@ TeX tokenizer、数学 AST、分数/根号/矩阵布局、可伸缩括号、上�
 
 ---
 
+<a id="math-error-hint"></a>
 ## 公式错误处理
 
 - 解析失败：不 panic；预览显示原始公式文本 + 轻微错误边框 + 简短错误图标；
   hover 显示简化错误信息。
+- hover 的错误信息画在窗口内（USER 批准 2026-12-22）：主窗口没有标题栏，只写标题等于看不见。
+  - 它是贴着该公式的小提示框，优先在公式下方，放不下时在上方；宽度不超出 Preview 窗格，超宽时折行，最多三行。
+  - 指针在公式上时立即显示，离开、滚走、拖选或公式改好后消失；没有定时器，不进入 Preview 排版与文本索引，不参与命中。
+  - 透明度弹层或提示条盖住公式的地方不算 hover。标题仍按 `09` 的优先级投影同一信息。
 - 不修改 `note.md`，不尝试自动修复。
 
 ## 资源限制（保护性）

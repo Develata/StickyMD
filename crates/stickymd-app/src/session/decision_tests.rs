@@ -507,6 +507,52 @@ fn the_shortcut_closes_an_open_search_or_shows_its_replacement_row() {
     assert!(session.search.replace_visible);
 }
 
+/// While the note has the keyboard, Ctrl+F and Ctrl+H give it back to the open Search and move
+/// nothing; only then does Ctrl+F close it.
+#[test]
+fn an_open_search_takes_the_keyboard_back_before_it_closes() {
+    for replace in [false, true] {
+        let mut session = searching();
+        session.search.yield_keyboard();
+        session.editor.selection = Selection::caret(3);
+        let before = (session.search.query.clone(), session.search.active_range());
+        let effects = [
+            "SourceFocused",
+            "KeyboardOwnerChanged",
+            "ImeAreaChanged",
+            "RedrawNeeded",
+        ];
+        assert_eq!(
+            open(&mut session, replace),
+            (SearchOpenStep::Done, effects.map(str::to_owned).to_vec())
+        );
+        assert!(session.search.has_keyboard());
+        assert_eq!(session.search.replace_visible, replace);
+        assert_eq!(
+            (session.search.query.clone(), session.search.active_range()),
+            before
+        );
+        assert_eq!(session.editor.selection, Selection::caret(3));
+        assert_eq!(open(&mut session, false).0, SearchOpenStep::Close);
+    }
+}
+
+/// A Search parked while the note had the keyboard comes back the same way: the note's selection
+/// stays the user's own, and nothing takes the keyboard from the note.
+#[test]
+fn a_parked_search_comes_back_with_the_keyboard_where_it_was() {
+    let mut session = searching();
+    session.search.yield_keyboard();
+    session.editor.selection = Selection::caret(3);
+    for mode in [ViewMode::Preview, ViewMode::Source] {
+        let (prepared, _) = begin(&mut session, mode);
+        commit(&mut session, prepared);
+    }
+    assert!(session.search.open);
+    assert!(!session.search.has_keyboard());
+    assert_eq!(session.editor.selection, Selection::caret(3));
+}
+
 /// A composition refuses opening Search: in Search the status line says so, as it does in the note.
 #[test]
 fn a_composition_refuses_opening_search() {

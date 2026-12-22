@@ -12,6 +12,7 @@ use super::presentation::PendingRedraw;
 use crate::controls::{NoticeBarLayout, ToolbarVisual, paint_notice_bar, paint_toolbar};
 use crate::geometry::PaneRect;
 use crate::host::{Host, PRESENT_RETRY, PresentFacts, PresentOutcome};
+use crate::preview::{HintBounds, paint_formula_hint};
 use crate::search::paint_search_overlay;
 use stickymd_app::config::ContentZoomPercent;
 
@@ -145,6 +146,11 @@ impl<H: Host> DesktopShell<H> {
             // notice bar puts a rail under it or takes it away.
             self.refresh_cursor();
         }
+        let formula_hint = self
+            .formula_hint()
+            .map(|(reason, formula)| (format!("公式错误：{reason}"), formula));
+        self.formula_hint_shown = formula_hint.as_ref().map(|(_, formula)| *formula);
+        let notice_height = self.notice_bar_layout().map_or(0.0, |bar| bar.bar.height);
         let Some(surface) = &mut self.surface else {
             return false;
         };
@@ -183,6 +189,20 @@ impl<H: Host> DesktopShell<H> {
                 frame.blit_to(surface.pixmap_mut(), pane.x, pane.y);
                 // Over the frame and under everything drawn over the Preview, as if in it.
                 frame.paint_copy_rails(surface.pixmap_mut(), pane.x, pane.y, hovered_rail);
+                if let (Some((reason, formula)), Some(projection)) =
+                    (&formula_hint, &mut self.projection)
+                {
+                    let window_height = surface.pixmap_mut().height() as f32;
+                    let bounds = HintBounds {
+                        left: pane.x as f32,
+                        top: pane.y as f32,
+                        right: (pane.x + pane.width) as f32,
+                        bottom: ((pane.y + pane.height) as f32).min(window_height - notice_height),
+                    };
+                    let scale = scales.shell as f32;
+                    let pixmap = surface.pixmap_mut();
+                    paint_formula_hint(pixmap, projection, reason, *formula, bounds, scale, dark);
+                }
             } else {
                 paint_preview_pending(surface.pixmap_mut(), pane, dark);
             }

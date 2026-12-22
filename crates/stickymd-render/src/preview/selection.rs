@@ -303,11 +303,12 @@ impl PreviewTextIndex {
             .and_then(|item| item.action.as_deref())
     }
 
-    pub fn tooltip_at(&self, x: f32, y: f32) -> Option<&str> {
+    /// The diagnostic of the object at this point and the object's rectangle.
+    pub fn tooltip_at(&self, x: f32, y: f32) -> Option<(&str, PreviewRect)> {
         self.row_at_y(y)
             .and_then(|row| self.nearest_box_in_row(row, x, y))
             .filter(|item| item.rect.contains(x, y))
-            .and_then(|item| item.tooltip.as_deref())
+            .and_then(|item| Some((item.tooltip.as_deref()?, item.rect)))
     }
 
     pub fn selection_rects(&self, selection: PreviewSelection) -> Vec<PreviewRect> {
@@ -725,6 +726,9 @@ mod tests {
             }),
             vec![index.boxes()[0].rect]
         );
-        assert_eq!(index.tooltip_at(20.0, 20.0), Some("formula parse failed"));
+        assert_eq!(
+            index.tooltip_at(20.0, 20.0),
+            Some(("formula parse failed", index.boxes()[0].rect))
+        );
     }
 }

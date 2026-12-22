@@ -2,7 +2,7 @@
 //!
 //! plan_ref: docs/plan/07_editor_and_ime.md#source-editor
 
-use cosmic_text::{Color, Cursor};
+use cosmic_text::{Buffer, Color, Cursor, Metrics, Wrap};
 use stickymd_core::Selection;
 use tiny_skia::Pixmap;
 
@@ -23,6 +23,14 @@ pub struct UiTextSpec {
     pub y: f32,
     pub width: f32,
     pub scale: f32,
+}
+
+/// A few wrapped lines of shell text, shaped and measured before they are painted, so a box can be
+/// sized and placed around them.
+pub struct UiTextBlock {
+    buffer: Buffer,
+    pub width: f32,
+    pub height: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -104,6 +112,81 @@ impl SourceProjection {
                     pixmap,
                     glyph_x + spec.x.round() as i32,
                     glyph_y + spec.y.round() as i32,
+                    width,
+                    height,
+                    color,
+                    clip,
+                );
+            },
+        );
+        self.glyph_budget.after_paint(&mut self.swash_cache);
+    }
+
+    /// Shapes `text` in the UI font at `scale`, wrapped at `max_width` pixels; lines past
+    /// `max_lines` are neither measured nor painted. Its own buffer, since the shared one-line
+    /// buffer does not wrap: for a transient box, not for every frame.
+    pub fn ui_text_block(
+        &mut self,
+        text: &str,
+        max_width: f32,
+        scale: f32,
+        max_lines: usize,
+    ) -> UiTextBlock {
+        let scale = scale.max(0.5);
+        let line_height = 20.0 * scale;
+        let mut buffer = Buffer::new_empty(Metrics::new(13.0 * scale, line_height));
+        buffer.set_wrap(Wrap::WordOrGlyph);
+        buffer.set_size(
+            Some(max_width.max(1.0)),
+            Some(line_height * max_lines as f32),
+        );
+        let attrs =
+            cosmic_text::Attrs::new().family(cosmic_text::Family::Name(self.fonts.cjk_family));
+        buffer.set_text(
+            text,
+            &attrs,
+            cosmic_text::Shaping::Advanced,
+            Some(cosmic_text::Align::Left),
+        );
+        buffer.shape_until_scroll(&mut self.font_system, false);
+        let (lines, width) = buffer
+            .layout_runs()
+            .take(max_lines)
+            .fold((0, 0.0_f32), |(lines, width), run| {
+                (lines + 1, width.max(run.line_w))
+            });
+        UiTextBlock {
+            buffer,
+            width: width.ceil().min(max_width),
+            height: line_height * lines as f32,
+        }
+    }
+
+    /// Paints `block` with its top left corner at (`x`, `y`), clipped to its measured size.
+    pub fn paint_ui_text_block(
+        &mut self,
+        pixmap: &mut Pixmap,
+        block: &mut UiTextBlock,
+        x: f32,
+        y: f32,
+        rgb: (u8, u8, u8),
+    ) {
+        let (left, top) = (x.round() as i32, y.round() as i32);
+        let clip = GlyphClip {
+            left,
+            top,
+            right: (x + block.width).ceil() as i32,
+            bottom: (y + block.height).round() as i32,
+        };
+        block.buffer.draw(
+            &mut self.font_system,
+            &mut self.swash_cache,
+            Color::rgb(rgb.0, rgb.1, rgb.2),
+            |glyph_x, glyph_y, width, height, color| {
+                blend_glyph_rect_clipped(
+                    pixmap,
+                    glyph_x + left,
+                    glyph_y + top,
                     width,
                     height,
                     color,

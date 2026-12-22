@@ -4,8 +4,8 @@
 
 - `Layer`: Capability
 - `Status`: Approved Contract
-- `Version`: 0.4.0
-- `Last Review`: 2026-11-27
+- `Version`: 0.5.0
+- `Last Review`: 2026-12-22
 - `Scope`: Source 编辑器职责、IME preedit/commit 语义、字体 run、undo 分组、RichEdit fallback 治理
 
 ---
@@ -39,6 +39,14 @@
 - 常规快捷键：编辑、Ctrl+C/X/V、Ctrl+Insert/Shift+Delete/Shift+Insert、
   Ctrl+Z / Ctrl+Y、Ctrl+S、Ctrl+Shift+S。传统剪贴板快捷键必须映射到与常规快捷键
   完全相同的 typed intents；Shift+Insert 必须保留文本/图片剪贴板的同一优先级路径。
+- Tab 与 Shift+Tab（USER 批准 2026-12-22）：Tab 不得用空格替换选中的文字。
+  - 没有选区时，Tab 在 caret 处插入 4 个空格；有选区时，选区触及的每个非空行行首各加 4 个空格。
+  - Shift+Tab 不论有无选区，都从触及的每一行行首去掉一个 Tab，或最多 4 个空格；没有可去的就什么也不做。
+  - 选区末端恰在某行行首时，不算触及该行。选区两端随所在文字移动，恰在行首的端点留在行首。
+  - 一次操作是一个 generation、一个 undo entry。IME composition 期间不执行。
+- 没有可撤销或可重做的内容时，撤销、重做什么也不做，也不提示（USER 批准 2026-12-22）。
+- 编辑、外部重载、视口变化或 Split 同步之后，Source 的滚动位置不得越过末端（`09` #vertical-scrollbars）；
+  全文放得下时，第一行必须可见（USER 批准 2026-12-22）。
 - 剪贴板文本（文件列表剪贴板由平台层补充）。
 - 复制成功显示“已复制”成功提示（3 s，`09` #notices；Phase 17，USER 批准 2026-11-14），不修改文档或选区。
   - 正在显示提醒、重要提醒或故障展示时，不显示“已复制”（`04` #notice-state 的入栈规则）；
@@ -215,7 +223,7 @@
 ### Source 纯文本查找与替换
 
 - 查找与替换是同一个 `SearchSession`、同一个面板和同一套匹配 projection，不建立两套实现。
-  `Ctrl+F` 在面板关闭时打开 Find-only；面板已打开时再次按 `Ctrl+F` 关闭。`Ctrl+H` 在关闭时
+  `Ctrl+F` 在面板关闭时打开 Find-only；键盘归面板时再次按 `Ctrl+F` 关闭（见下文键盘归属）。`Ctrl+H` 在关闭时
   打开并展开 replacement row，在 Find-only 状态下只展开同一 session，已经展开时聚焦 replacement
   输入框。范围永远是当前单一 canonical `note.md`，不做跨文件搜索、不支持正则。
 - Find-only 状态在 state reducer 和 command boundary 都必须禁止 Replace Current / Replace All；
@@ -231,7 +239,9 @@
   辅助空间 O(m)，其中 `m` 为 query 长度；导航在有序结果中 O(1)。
 - Replace Current 通过一个普通 typed `EditRequest` 提交；Replace All 先验证不重叠 range，再一次
   顺序复制 unchanged slices 与 replacement，最终只提交一个 canonical mutation/Undo entry，复杂度
-  O(n + output bytes)，不得对每个 match 重复 `String::replace_range`。
+  O(n + output bytes)，不得对每个 match 重复 `String::replace_range`。Replace All 记录的撤销前选区是用户当时的
+  选区，不是被替换的范围；替换后 caret 落在原选区末端所对应的位置，撤销恢复原选区
+  （USER 批准 2026-12-22）。
 - Replace Current 只替换 Source 当前选中的 active match。外部重载、工具栏转换或在正文中点击后，
   选区可能不再是 active match；此时第一次 Replace Current 只选中并显示 active match，不修改文档，
   再次执行才替换。替换并重新扫描后，active match 取插入内容末尾（edit 留下的 caret；replacement 与
@@ -244,7 +254,7 @@
   query、replacement、大小写开关、replacement row、当前字段、各字段 cursor 与 active match 序号，
   释放 match projection；停放期间它不绘制、不接收键盘/IME/鼠标、不观察 canonical mutation，Esc
   顺序与自动收起判定都按 Search 未打开处理。切回 Source/Split 时原样恢复并按当前 generation 重新
-  扫描（文档未变时 active match 不变），Source selection 与打开、导航时一样跟随 active match；Source
+  扫描（文档未变时 active match 不变），键盘归面板时 Source selection 与打开、导航时一样跟随 active match；Source
   与 Split 之间切换保留打开的 Search。Search 字段 IME composition 进行中时拒绝切到 Preview 并给出诊断，与打开查找
   时的拒绝一致。Preview 中 `Ctrl+F`/`Ctrl+H` 先切回 Source：有停放的 Search 时原样恢复（`Ctrl+H`
   再展开或聚焦 replacement row），不按选区改写 query；切换未发生时不打开 Search。
@@ -253,6 +263,13 @@
 
 输入、caret 与导航合同：
 
+- 键盘归属（USER 批准 2026-12-22）：面板打开时，键盘归面板或归正文，二者只居其一。打开面板、`Ctrl+H` 展开
+  replacement row、按下面板的任一部位，键盘归面板；按下 Source 或 Preview 正文，键盘归正文，面板保持打开。
+  - 键盘归正文时，按键、IME、caret 与候选窗定位都按面板未打开处理，编辑后照常重新扫描，不移动选区。只有三类键仍作用于
+    面板：Esc 关闭它；F3/Shift+F3 导航；`Ctrl+F` 把键盘交还面板，query、active match 与选区都不变，再按一次才关闭。
+  - 正文 IME composition 进行中不把键盘交给面板，给出诊断；Search 字段 composition 进行中不把键盘交给正文，
+    按下被忽略。与打开查找时的拒绝一致。
+  - 停放与恢复保留键盘归属；键盘归正文的 Search 恢复时，Source selection 不跟随 active match。
 - query/replacement 输入框各持有独立 UTF-8 byte cursor。Left/Right 只在当前输入框移动 cursor；
   Up/Down 分别导航上一个/下一个 match。Enter=下一个，Shift+Enter=上一个，Esc=关闭，Tab 在字段、
   大小写与动作间循环。全局 Ctrl+S/导出等既有命令不得被面板吞掉。
@@ -260,8 +277,9 @@
   导航误解释为 match navigation。preedit 不写入 query/replacement authority，只在当前 byte cursor
   处临时投影；commit 后一次性插入，cancel 后字段不变。
 - 输入框 paint、mouse hit、caret 和 `set_ime_cursor_area` 必须来自同一次 Cosmic Text 单行 layout。
-  不得用固定 x、文本尾部或源码 editor caret 代替查找框 caret。面板打开时源码原生 caret 停止闪烁/
-  绘制；当前字段绘制自己的 caret，并在内容过宽时只做水平 viewport 偏移与裁剪，保证 caret 可见。
+  不得用固定 x、文本尾部或源码 editor caret 代替查找框 caret。键盘归面板时源码原生 caret 停止闪烁/
+  绘制，当前字段绘制自己的 caret，并在内容过宽时只做水平 viewport 偏移与裁剪，保证 caret 可见；键盘归正文时
+  源码 caret 照常，字段不绘制 caret，也不加聚焦底色。
 - 面板是 Source pane 右上角的窄条（同 VS Code 查找框）：宽度上限 300 DIP，pane 更窄时占满 pane 宽度；
   Split 中位于 Source pane（分隔线左侧）的右上角，不越过 Source 滚动条 gutter 与分隔线上的同步按钮。
   面板表面（背景、输入框、按钮）整体使用同一个固定不透明度 40%，各部分只以颜色区分、焦点切换不改变透明度；
@@ -341,7 +359,7 @@ Windows：微软拼音、微信输入法。macOS：系统简体拼音、微信�
 
 - 锁定的 winit 0.30.13 丢弃 `replacementRange`，不提供上下文读取。v1 不支持依赖它们的功能（听写改写、文本替换、输入法修改已提交文本）。一级输入法基本组字失败时停止实现，按 `AGENTS.md` 写 RISK 报告。
 - 宿主在本进程的参数域关闭 `ApplePressAndHoldEnabled`（优先于用户与全局设置，不写盘）：长按按系统键盘设置连发，不弹重音菜单，也就不会因替换范围丢失而多出字符；代价是没有重音弹窗。
-- 键表（语义相同，只换按键）：保存 / 导出 Cmd+S / Cmd+Shift+S；复制、剪切、粘贴、全选 Cmd+C/X/V/A；撤销 / 重做 Cmd+Z / Cmd+Shift+Z；查找 / 替换 Cmd+F / Cmd+Option+F；视图与缩放 Cmd+1/2/3、Cmd+=/-/0；行首行尾 Cmd+←/→ 与 Home/End；文首文末 Cmd+↑/↓；退出 Cmd+Q（`09`）。Ctrl 组合键不绑定，没有 Insert 别名，Windows 也没有的按词移动不做。
+- 键表（语义相同，只换按键）：保存 / 导出 Cmd+S / Cmd+Shift+S；复制、剪切、粘贴、全选 Cmd+C/X/V/A；撤销 / 重做 Cmd+Z / Cmd+Shift+Z；查找 / 替换 Cmd+F / Cmd+Option+F；视图与缩放 Cmd+1/2/3、Cmd+=/-/0；行首行尾 Cmd+←/→ 与 Home/End；文首文末 Cmd+↑/↓；退出 Cmd+Q（`09`）。Ctrl 组合键不绑定：按住 Ctrl 的按键不输入文字、不编辑，也不触发命令（Esc、F6、F7 除外；USER 批准 2026-12-22）。没有 Insert 别名，Windows 也没有的按词移动不做。
 
 - 验收（USER 批准 2026-11-19）：macOS 的一级输入法验收按 `11` Phase 16 的验收阶梯判定。候选窗的位置、遮挡、字体与动画在 macOS 上先由程序与 agent 判定，做不到的再交 USER 看截图或录像，最后才由 USER 亲手验收。上文“候选窗位置、遮挡、字体和动画属于视觉验收，继续由人工判定”与人工视觉矩阵对 Windows 不变。
 ---

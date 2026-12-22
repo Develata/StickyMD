@@ -161,6 +161,7 @@ impl<H: Host> DesktopShell<H> {
         self.preview_press_position = None;
         self.preview_press_action = None;
         self.drag_autoscroll = None;
+        self.refresh_formula_hint();
     }
 }
 

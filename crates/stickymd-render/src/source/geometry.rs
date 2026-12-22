@@ -83,6 +83,8 @@ impl SourceProjection {
             0.0,
         ));
         self.buffer.shape_until_scroll(&mut self.font_system, false);
+        // An anchor on the last screen cannot reach the top (plan 07 #source-editor).
+        self.clamp_scroll_to_end();
         Ok(self.buffer.scroll())
     }
 
