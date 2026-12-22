@@ -86,7 +86,7 @@ impl Options {
             Some("phase") => {
                 let phase = args
                     .next()
-                    .ok_or_else(|| "`phase` requires a number (00..14 or 11-b)".to_owned())?;
+                    .ok_or_else(|| "`phase` requires a number (00..19 or 11-b)".to_owned())?;
                 Selection::Phase(Phase::parse(&phase)?)
             }
             Some("all") => Selection::All,
@@ -217,6 +217,7 @@ impl Options {
                         | Phase::P02
                         | Phase::P15
                         | Phase::P16
+                        | Phase::P17
                         | Phase::P18
                         | Phase::P19
                 )

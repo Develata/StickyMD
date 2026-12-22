@@ -8,7 +8,7 @@
 - **代码：** 选区唯一写入口与删除意图（`crates/stickymd-app/src/interaction/session.rs`、`instruction/intent.rs`）；面板何时影响正文（`session/search.rs`）；
   正文自己的键（`crates/stickymd-desktop/src/shell/note_keys.rs`）；只排版一屏（`crates/stickymd-render/src/source/projection.rs` 的 `show_from`）；
   预览排版只有一处（`preview/pipeline.rs` 的 `lay_out`）。
-- **测试：** 功能相遇的情形在 `shell::feature_seam_tests`；其余见矩阵。逐条改坏 54 处规则，对应测试都失败（[任务记录](tasks/phase-19-editing-operations.md)）。
+- **测试：** 功能相遇的情形在 `shell::feature_seam_tests`；其余见矩阵。逐条改坏 57 处规则，对应测试都失败（[任务记录](tasks/phase-19-editing-operations.md)）。
 - **未覆盖：** Windows 实机按键与输入法；修正后的 macOS 真实应用。
 
 2026-12-22 常用编辑操作（USER 2026-12-22 同意补齐，细则 USER 2026-12-23 批准；在分支 `feat/common-editing`）：

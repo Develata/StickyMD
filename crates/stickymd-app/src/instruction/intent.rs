@@ -15,6 +15,7 @@ pub struct LiteralSearchOptions {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppIntent {
+    /// `inserted` replaces `selection`. What a deletion key takes away is `Delete`.
     Edit {
         expected_generation: Generation,
         selection: Selection,

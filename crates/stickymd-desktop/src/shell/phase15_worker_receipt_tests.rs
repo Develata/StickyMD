@@ -130,6 +130,21 @@ fn a_paste_starts_once_and_a_second_is_refused() {
     assert_eq!(diagnostic(&app), "上一批图片仍在处理中；本次粘贴未开始。");
 }
 
+/// The image a composition waited beside goes in first; the commit then lands after its link and
+/// takes none of it away, though the composition had begun over selected text.
+#[test]
+fn a_composition_commits_after_the_image_pasted_under_it() {
+    let mut app = fixture("start");
+    app.app.assets.paste_pending = true;
+    let current = generation(&app);
+    app.app.editor.selection = Selection::new(0, 5);
+    super::keyboard_owner_tests::compose_in_note(&mut app);
+    app.handle_io_completion(pasted(current, Selection::new(0, 5)));
+    assert_eq!(app.app.coordinator().view().text, "![](images/a.png)");
+    app.handle_ime(winit::event::Ime::Commit("你".into()));
+    assert_eq!(app.app.coordinator().view().text, "![](images/a.png)你");
+}
+
 #[test]
 fn a_failed_paste_converges_what_it_published() {
     let mut app = fixture("start");

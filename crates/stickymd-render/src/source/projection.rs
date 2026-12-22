@@ -287,7 +287,14 @@ impl SourceProjection {
     /// An edit can also bring lines into view that were never laid out, and the layout iterator
     /// ends at the first of those. cosmic-text looks for them only once the scroll or a line it
     /// had laid out changes, so a scroll that stays the same is set through another one.
-    fn show_from(&mut self, scroll: Scroll) {
+    ///
+    /// `scroll.vertical` counts from the top of its line. When the edit left that line fewer rows,
+    /// its last row is shown rather than the lines below it.
+    fn show_from(&mut self, mut scroll: Scroll) {
+        let height = self.scroll_line_height(scroll.line);
+        if scroll.vertical >= height {
+            scroll.vertical = height - self.buffer.metrics().line_height;
+        }
         self.buffer.set_scroll(Scroll::new(
             scroll.line.wrapping_add(1),
             scroll.vertical,
@@ -397,7 +404,7 @@ impl SourceProjection {
             return Err(SourceProjectionError::DeltaMismatch);
         }
 
-        let scroll = self.buffer.scroll();
+        let mut scroll = self.buffer.scroll();
         let scroll_line = if scroll.line > end_line {
             if new_line_count >= old_logical_count {
                 scroll
@@ -411,8 +418,13 @@ impl SourceProjection {
                     .ok_or(SourceProjectionError::DeltaMismatch)?
             }
         } else if scroll.line >= start_line {
-            // The line at the top stays there; a line that is gone gives way to the last new one.
-            scroll.line.min(start_line + new_line_count - 1)
+            // The line at the top stays there; a line that is gone gives way to the last new one,
+            // shown from its start.
+            let last_new = start_line + new_line_count - 1;
+            if scroll.line > last_new {
+                scroll.vertical = 0.0;
+            }
+            scroll.line.min(last_new)
         } else {
             scroll.line
         }
@@ -1134,6 +1146,13 @@ mod tests {
             .unwrap();
     }
 
+    impl SourceProjection {
+        fn scroll_to_line_for_test(&mut self, line: usize, vertical: f32) {
+            self.buffer.set_scroll(Scroll::new(line, vertical, 0.0));
+            self.buffer.shape_until_scroll(&mut self.font_system, false);
+        }
+    }
+
     /// The lines the viewport shows, as `paint` finds them.
     fn shown_lines(projection: &mut SourceProjection) -> Vec<usize> {
         projection
@@ -1193,6 +1212,37 @@ mod tests {
         let to = from + indented.len();
         replace(&mut document, &mut projection, from..to, "a\nb\nc\n");
         assert_eq!(projection.scroll().line, 8);
+    }
+
+    /// Scrolled into a long wrapped line, the pixels past its top mean nothing once the edit takes
+    /// its rows or the line itself away: the line shown is still the one the edit left there.
+    #[test]
+    fn an_edit_of_a_wrapped_top_line_does_not_run_past_it() {
+        let long = "word ".repeat(120);
+        let text = format!("{}{long}\n{}", numbered(50), numbered(100));
+        let start = text.find(&long).unwrap();
+        let end = start + long.len();
+        let before = text.find("line 45\n").unwrap();
+        let joined = format!("a\nb\n{long}");
+        for (range, new, line) in [
+            // One key's worth of change, in the line alone.
+            (start..end, "short", 50),
+            // The line keeps its place among as many lines, and has one row.
+            (before..end, "a\nb\nc\nd\ne\nf", 50),
+            // It is gone: the last line of the edit is shown whole.
+            (before..end, "a\nb\nc", 47),
+            // Also when that last line has rows enough for the old pixels.
+            (before..end, joined.as_str(), 47),
+        ] {
+            let mut document = DocumentState::loaded(&text, LineEnding::Lf, None);
+            let mut projection = SourceProjection::new(&document.snapshot(), 500, 200, 1.0);
+            projection.scroll_to_line_for_test(50, 100.0);
+            assert_eq!(projection.scroll().line, 50);
+            assert!(projection.scroll().vertical > 50.0);
+            replace(&mut document, &mut projection, range, new);
+            let scroll = projection.scroll();
+            assert_eq!((scroll.line, scroll.vertical), (line, 0.0), "{new:?}");
+        }
     }
 
     /// Laying out is what an edit costs (all of a 1 MiB note took 465 ms, one screen 25 ms): one

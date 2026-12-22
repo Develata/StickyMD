@@ -1029,20 +1029,15 @@ fn verify_phase_artifacts(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// A test a matrix cites as `path.rs:line` `name` is in that file: renaming or deleting one leaves
-/// no row that passes on nothing. The line only helps a reader, and moves with every edit above it.
+/// A test a matrix row cites as `path.rs:line` `name` is a test of that file: renaming or deleting
+/// one leaves no row that passes on nothing. The line only helps a reader, and moves with every
+/// edit above it.
 fn verify_cited_tests(root: &Path, matrix: &Path) -> Result<(), String> {
     let content = read_text(matrix)?;
     for (index, line) in content.lines().enumerate() {
         for (path, name) in cited_tests(line) {
             let source = read_text(&root.join(path))?;
-            let defined = source
-                .match_indices(&format!("fn {name}"))
-                .any(|(at, found)| {
-                    !source[at + found.len()..]
-                        .starts_with(|c: char| c.is_alphanumeric() || c == '_')
-                });
-            if !defined {
+            if !declares_test(&source, name)? {
                 return Err(format!(
                     "{}:{} cites the test `{name}`, which {path} does not have",
                     matrix.display(),
@@ -1054,18 +1049,22 @@ fn verify_cited_tests(root: &Path, matrix: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The `path.rs:line` `name` pairs of a line.
+/// The `path.rs:line` `name` pairs of a matrix row; a line may be a range.
 fn cited_tests(line: &str) -> Vec<(&str, &str)> {
+    if !line.starts_with("| P") {
+        return Vec::new();
+    }
     let spans: Vec<&str> = line.split('`').collect();
     // Odd entries are inside backticks; a pair is two of them with only blanks between.
     (1..spans.len().saturating_sub(2))
         .step_by(2)
         .filter(|at| spans[at + 1].trim().is_empty())
         .filter_map(|at| {
-            let (path, number) = spans[at].rsplit_once(':')?;
+            let (path, lines) = spans[at].rsplit_once(':')?;
             let name = spans[at + 2];
             (path.ends_with(".rs")
-                && number.bytes().all(|b| b.is_ascii_digit())
+                && lines.starts_with(|c: char| c.is_ascii_digit())
+                && lines.bytes().all(|b| b.is_ascii_digit() || b == b'-')
                 && !name.is_empty()
                 && name
                     .bytes()
@@ -1073,6 +1072,25 @@ fn cited_tests(line: &str) -> Vec<(&str, &str)> {
             .then_some((path, name))
         })
         .collect()
+}
+
+/// Whether `source` has a function `name` with a plain `#[test]` among its attributes, or a public
+/// one: a case the hosts share, which each runs from a test of its own (`shell/storage_conformance`,
+/// `testing/contracts`). Reads tokens, so a comment, a string or a private helper is no test.
+fn declares_test(source: &str, name: &str) -> Result<bool, String> {
+    let tokens = rust_source::tokens(source)?;
+    Ok(tokens.windows(2).enumerate().any(|(at, pair)| {
+        let mut before = &tokens[..at];
+        let mut test = before.last() == Some(&"pub");
+        // Walk back over the attributes, `# [ … ]` each.
+        while before.last() == Some(&"]")
+            && let Some(open) = before.iter().rposition(|token| *token == "#")
+        {
+            test |= before[open..] == ["#", "[", "test", "]"];
+            before = &before[..open];
+        }
+        pair == ["fn", name] && test
+    }))
 }
 
 fn verify_phase8_frozen_trace(root: &Path) -> Result<(), String> {
@@ -1903,29 +1921,33 @@ mod tests {
     fn a_cited_test_must_be_in_the_file_it_is_cited_from() {
         let dir = std::env::temp_dir().join(format!("stickymd-cited-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("src")).unwrap();
-        std::fs::write(
-            dir.join("src/a.rs"),
-            "fn it_holds() {}\nfn it_holds_too() {}\n",
-        )
-        .unwrap();
+        let source = "#[test]\n#[ignore = \"slow\"]\nfn it_holds() {}\n#[test]\nfn it_holds_too() {}\n\
+                      pub fn shared() {}\n// #[test] fn commented() {}\nfn helper() { \"#[test] fn quoted()\"; }\n";
+        std::fs::write(dir.join("src/a.rs"), source).unwrap();
         let matrix = dir.join("phase.md");
         let verdict = |row: &str| {
             std::fs::write(&matrix, row).unwrap();
             super::verify_cited_tests(&dir, &matrix)
         };
         assert_eq!(
-            verdict("| `src/a.rs:9` `it_holds`; `src/a.rs:2` `it_holds_too` |"),
+            verdict(
+                "| P1 | `src/a.rs:9` `it_holds`; `src/a.rs:2-5` `it_holds_too`; `src/a.rs:6` `shared` |"
+            ),
             Ok(())
         );
-        // Prose between two code spans, or a span that is no test name, is not a citation.
+        // Prose, or a span that is no test name, is not a citation.
         assert_eq!(
-            verdict("`src/a.rs:1` and `renamed`, `src/a.rs:1` `Type::x`"),
+            verdict("| P1 | `src/a.rs:1` and `renamed`, `src/a.rs:1` `Type::x` |"),
             Ok(())
         );
+        assert_eq!(verdict("- `src/a.rs:1` `field`"), Ok(()));
         for row in [
-            "`src/a.rs:1` `it_hold`",
-            "`src/a.rs:1` `renamed`",
-            "`src/b.rs:1` `it_holds`",
+            "| P1 | `src/a.rs:1` `it_hold` |",
+            "| P1 | `src/a.rs:1-3` `renamed` |",
+            "| P1 | `src/a.rs:1` `helper` |",
+            "| P1 | `src/a.rs:1` `commented` |",
+            "| P1 | `src/a.rs:1` `quoted` |",
+            "| P1 | `src/b.rs:1` `it_holds` |",
         ] {
             assert!(verdict(row).is_err(), "{row}");
         }

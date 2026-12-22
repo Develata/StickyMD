@@ -432,6 +432,23 @@ fn external_reload_reanchors_word_and_line_drags_at_the_new_active_end() {
     }
 }
 
+/// The choice over a conflict is no edit either: a frozen note takes it.
+#[test]
+fn a_conflict_is_resolved_while_the_note_is_frozen() {
+    let mut session = session("mine");
+    session.persistence.enter_conflict(FileConflict {
+        external: present("theirs"),
+        detected_at_generation: generation(&session),
+        previous_disk_fingerprint: None,
+    });
+    session.assets.reconcile_pending = true;
+    assert!(!session.takes_edits());
+    run(&mut session, |session, out| {
+        assert!(session.resolve(true, out));
+    });
+    assert_eq!(session.coordinator.view().text, "theirs");
+}
+
 /// A reload under a composition: the place it would have replaced is gone, so the commit lands at
 /// the caret and replaces nothing the user never saw selected.
 #[test]

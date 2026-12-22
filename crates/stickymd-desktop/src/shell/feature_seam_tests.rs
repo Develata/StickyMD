@@ -177,9 +177,21 @@ fn a_focus_change_leaves_the_viewport_where_it_is() {
             "split {split}"
         );
         assert_eq!(app.preview_scroll_y, preview, "split {split}");
-        // What is typed still brings the caret back into view.
-        app.handle_ime(Ime::Preedit("ni".into(), Some((0, 2))));
-        assert_eq!(app.projection.as_ref().unwrap().scroll().line, 0);
+        // What is composed or typed, and a caret movement, still bring the caret into view.
+        let reveals: [fn(&mut HeadlessApp); 3] = [
+            |app| {
+                app.handle_ime(Ime::Preedit("ni".into(), Some((0, 2))));
+                app.handle_ime(Ime::Preedit(String::new(), None));
+            },
+            |app| plain(app, KeyCode::ArrowRight, None),
+            |app| plain(app, KeyCode::KeyZ, Some("z")),
+        ];
+        for reveal in reveals {
+            app.scroll_pane_by(ScrollPane::Source, 1_500.0);
+            assert!(app.projection.as_ref().unwrap().scroll().line > 0);
+            reveal(&mut app);
+            assert_eq!(app.projection.as_ref().unwrap().scroll().line, 0);
+        }
     }
 }
 
@@ -219,6 +231,21 @@ fn a_new_selection_forgets_the_column_of_the_last_vertical_move() {
     // Select All ends at column 10 of the last line.
     let all = |app: &mut HeadlessApp| press_key(app, CTRL, KeyCode::KeyA, None);
     assert_eq!(after(all, KeyCode::ArrowUp), 43);
+}
+
+/// A drag starts a new column as well, even one that goes on after a vertical key.
+#[test]
+fn a_drag_forgets_the_column_too() {
+    let mut app = drawn(in_view("0000000000\n0000000000", ViewMode::Source));
+    let at = |app: &mut HeadlessApp, byte| super::common_editing_tests::over(app, byte);
+    let start = at(&mut app, 9);
+    press_at(&mut app, start);
+    plain(&mut app, KeyCode::ArrowDown, None);
+    assert!(app.app.editor.preferred_x().is_some());
+    let to = at(&mut app, 3);
+    app.extend_source_selection(to.into());
+    assert_eq!(app.app.editor.preferred_x(), None);
+    release(&mut app);
 }
 
 /// Consecutive Backspaces are one undo step, as typing is, and undoing them leaves the caret where

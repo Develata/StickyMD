@@ -121,6 +121,12 @@ fn the_box_takes_no_press_and_adds_no_text() {
         f64::from(formula.x) + 10.0,
         f64::from(formula.y + formula.height) + 18.0,
     );
+    // The point is one the box covers.
+    let pixel = (under.y as usize * 520 + under.x as usize) * 4;
+    let boxed = painted(&mut app)[pixel..pixel + 3].to_vec();
+    app.pointer_inside_window = false;
+    assert_ne!(painted(&mut app)[pixel..pixel + 3], boxed);
+    app.pointer_inside_window = true;
     let press = |app: &mut HeadlessApp| {
         app.cursor_position = under;
         app.handle_mouse_button(ElementState::Pressed, MouseButton::Left);

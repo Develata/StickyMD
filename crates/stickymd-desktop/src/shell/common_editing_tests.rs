@@ -40,7 +40,7 @@ pub(super) fn drawn(mut app: HeadlessApp) -> HeadlessApp {
 }
 
 /// The window position over the middle of the character that starts at `byte`.
-fn over(app: &mut HeadlessApp, byte: usize) -> (f64, f64) {
+pub(super) fn over(app: &mut HeadlessApp, byte: usize) -> (f64, f64) {
     let pane = app.view_geometry().unwrap().source.unwrap();
     let projection = app.projection.as_mut().unwrap();
     let caret = projection.caret_rect(byte).unwrap();
@@ -161,15 +161,21 @@ fn typing_during_a_word_drag_leaves_no_old_range_behind() {
 #[test]
 fn anything_between_two_presses_starts_them_over() {
     type Between = fn(&mut HeadlessApp);
-    let cases: [(&str, Between); 4] = [
+    let cases: [(&str, Between); 5] = [
         ("nothing", |_| {}),
         ("another button", |app| {
             app.handle_mouse_button(ElementState::Pressed, MouseButton::Right);
             app.handle_mouse_button(ElementState::Released, MouseButton::Right);
         }),
         ("focus loss", |app| app.end_view_focus()),
-        ("resize or DPI", |app| {
+        ("resize", |app| {
+            let (size, dpi) = app.shell_view().unwrap();
+            app.headless_view = Some(((size.width + 20, size.height).into(), dpi));
+            app.resize((size.width + 20, size.height).into());
+        }),
+        ("DPI", |app| {
             let (size, _) = app.shell_view().unwrap();
+            app.headless_view = Some((size, 1.25));
             app.resize(size);
         }),
     ];
@@ -268,8 +274,15 @@ fn word_keys_belong_to_their_table() {
     assert_ne!(app.app.editor.selection, Selection::caret(4));
     app.host.keymap = Keymap::cmd_standard();
     app.app.editor.selection = Selection::caret(7);
-    press_key(&mut app, ModifiersState::ALT, KeyCode::ArrowLeft, None);
+    // Whatever text the system gives a command key, none of it is typed.
+    press_key(&mut app, ModifiersState::ALT, KeyCode::ArrowLeft, Some("x"));
     assert_eq!(app.app.editor.selection, Selection::caret(4));
+    assert_eq!(note(&app), "one two");
+    press_key(&mut app, ModifiersState::ALT, KeyCode::Backspace, Some("x"));
+    assert_eq!(note(&app), "two");
+    press_key(&mut app, ModifiersState::SUPER, KeyCode::KeyZ, None);
+    assert_eq!(note(&app), "one two");
+    app.app.editor.selection = Selection::caret(4);
     compose(&mut app);
     press_key(&mut app, ModifiersState::ALT, KeyCode::ArrowLeft, None);
     press_key(&mut app, ModifiersState::ALT, KeyCode::Backspace, None);
@@ -530,7 +543,9 @@ fn a_page_starts_at_a_caret_that_is_out_of_view() {
         plain(&mut app, KeyCode::PageDown, None);
         let source = app.projection.as_ref().unwrap().scroll();
         assert!(source.line > 5);
-        (app.app.editor.selection, source.line)
+        // Split followed the page itself, not only the caret shown before it.
+        assert!(app.preview_scroll_y > 100.0, "{}", app.preview_scroll_y);
+        (app.app.editor.selection, source.line, app.preview_scroll_y)
     };
     let (near, from_view) = (paged(false), paged(true));
     assert_eq!(near, from_view);

@@ -156,6 +156,7 @@ impl AppSession {
     /// The case option, from its key or its button. The keyboard goes to the panel first: the
     /// search then looks on from the user's selection, not from where it last was.
     pub fn toggle_search_case(&mut self, out: &mut ShellEffects) {
+        self.refresh_stale_search();
         self.focus_search(out);
         self.edit_search(SearchSession::toggle_case, out);
     }

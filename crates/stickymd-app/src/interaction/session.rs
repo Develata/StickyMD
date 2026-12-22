@@ -247,7 +247,7 @@ impl EditorSession {
         if !self.is_composing() {
             let step = word_step(text, self.selection.active.byte, forward);
             if extend && self.selection.is_collapsed() {
-                self.selection = Selection::caret(step.anchor.byte);
+                self.select(Selection::caret(step.anchor.byte));
             }
             self.move_to(step.active.byte, extend);
         }
@@ -295,16 +295,16 @@ impl EditorSession {
     /// always holds what the press selected, so a pointer that trembles cannot shrink it.
     pub fn drag_selection(&mut self, text: &str, (hit, under): (usize, usize)) {
         if self.drag_unit == SelectionUnit::Character {
-            self.selection = Selection::new(self.selection.anchor.byte, hit);
+            self.select(Selection::new(self.selection.anchor.byte, hit));
             return;
         }
-        let origin = &self.drag_origin;
+        let origin = self.drag_origin.clone();
         let reached = unit_at(text, under, self.drag_unit);
-        self.selection = if reached.start < origin.start {
+        self.select(if reached.start < origin.start {
             Selection::new(origin.end, reached.start)
         } else {
             Selection::new(origin.start, reached.end.max(origin.end))
-        };
+        });
     }
 
     pub fn move_line_boundary(&mut self, text: &str, end: bool, extend: bool) {
@@ -345,7 +345,8 @@ impl EditorSession {
         self.preferred_x
     }
 
-    /// The one way a selection is put somewhere, so that nothing of the last one stays behind.
+    /// Every product path that puts a selection somewhere comes through here, so that nothing of
+    /// the last one stays behind.
     pub fn select(&mut self, selection: Selection) {
         self.selection = selection;
         self.preferred_x = None;

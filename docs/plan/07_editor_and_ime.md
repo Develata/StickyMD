@@ -280,7 +280,8 @@
   IME commit 替换整段，Backspace / Delete 清空整段；Left / Right 把 cursor 放到该端并取消标记，点击输入框、切换字段、导航、
   键盘交给正文、停放只取消标记。组字期间 preedit 暂代整段显示，取消组字后原文与标记恢复。
   这只是一个“整段”标记，不是任意选区；输入框的部分选区仍不属于 v1。
-- 正文选区何时跟随（待 USER 确认，2026-12-23）：键盘归面板时，只有重新搜索（query 或大小写开关改变）、导航与替换之后，正文选区才跟随 active match。
+- 正文选区何时跟随（待 USER 确认，2026-12-23）：打开面板与恢复停放的面板之外（见上文），在面板里的操作只有重新搜索（query 或大小写开关改变）、
+  导航与替换，才让正文选区跟随 active match。
   在面板内移动 cursor、切换字段、编辑 replacement、组字、输入法开关，以及没有删掉任何内容的 Backspace / Delete，都不改正文选区，也不移动视口。
   键盘归正文时按下大小写开关，先交还键盘，再从当时的选区起点重新搜索，与先按 `Ctrl+F` 再切换相同。
 - query/replacement 输入框各持有独立 UTF-8 byte cursor。Left/Right 只在当前输入框移动 cursor；
@@ -425,10 +426,12 @@ Windows：微软拼音、微信输入法。macOS：系统简体拼音、微信�
 
 IME commit、粘贴、图片粘贴、删除 selection、Enter。
 
+外部 reload 不进 undo（清空 undo）；程序化恢复不进普通 undo。
+
+### 撤销之后的选区
+
 撤销删除键的一次编辑时，恢复的是用户当时的选区：没有选区时（Backspace、Delete、按词删除）caret 回到删除之前的位置，
 恢复的文字不被选中；有选区时恢复该选区（待 USER 确认，2026-12-23）。
-
-外部 reload 不进 undo（清空 undo）；程序化恢复不进普通 undo。
 
 ### 图片联动
 

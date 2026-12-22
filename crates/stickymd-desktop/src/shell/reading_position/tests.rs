@@ -1122,10 +1122,43 @@ fn a_row_under_the_notice_bar_is_brought_above_it() {
             assert!(app.notice_bar_layout().is_some());
         }
         settle(&mut app, &clock, 1_000);
+        let row = row.to_owned();
         let completion = receive(&recv);
-        let scrolled = completion.result.as_ref().unwrap().scroll_y() > 0.0;
-        assert_eq!(scrolled, noticed);
+        let frame = completion.result.as_ref().unwrap();
+        assert_eq!(frame.scroll_y() > 0.0, noticed);
+        if noticed {
+            // Just above the bar, with the leading below the row.
+            let at = frame.text().find(&row[..2]).unwrap();
+            assert!(at < frame.text().len());
+            let edited = format!("{}x{}", &row[..2], &row[2..]);
+            let at = frame.text().find(&edited).unwrap();
+            let boxes = frame.index().boxes().iter();
+            let end = boxes
+                .filter(|item| item.selection_range.contains(&at))
+                .map(|item| item.rect.bottom())
+                .fold(0.0, f32::max);
+            let bar = frame.scroll_y() + height - 34.0;
+            assert!(end <= bar && end > bar - 30.0, "{end} above {bar}");
+        }
     }
+}
+
+/// The place remembered for the other view survives the window losing and regaining the focus.
+#[test]
+fn a_focus_change_keeps_the_remembered_position() {
+    let (mut app, _, recv) = fixture(&note(), ViewMode::Preview);
+    app.request_preview_relayout();
+    admit(&mut app, &recv);
+    app.scroll_pane_to_fraction(ScrollPane::Preview, 0.74);
+    admit(&mut app, &recv);
+    let saved = app.preview_scroll_y;
+    switch(&mut app, ViewMode::Source);
+    app.apply_focus_change(false);
+    app.handle_ime(winit::event::Ime::Disabled);
+    app.apply_focus_change(true);
+    app.handle_ime(winit::event::Ime::Enabled);
+    switch(&mut app, ViewMode::Preview);
+    assert_eq!(app.preview_scroll_y, saved);
 }
 
 /// Outside changes keep Source inside the note: a reload that shortens it, and a window that grows.
