@@ -6,6 +6,7 @@
 use crate::config::{
     ContentZoomPercent, DockEdge as ConfigDockEdge, RuntimeConfig, ThemeMode, ViewMode,
 };
+use crate::flow::RecoveryCoordinator;
 use crate::flow::window::geometry::{MonitorGeometry, MonitorIdentity, PhysicalRect};
 use crate::flow::window::state::{
     DockEdge, StableVisibility, VisibilityState, WindowGuardSnapshot, WindowIntent,
@@ -14,7 +15,7 @@ use crate::instruction::{AppIntent, LineShift, LiteralSearchOptions, WindowPrefe
 use crate::interaction::ImeSignal;
 use crate::interaction::rules::{SEARCH_COMPOSING, SearchViewChange};
 use crate::ports::{FailureKind, FrameFact};
-use stickymd_core::{EditKind, Selection};
+use stickymd_core::{EditKind, LineEnding, LoadedDocument, RecoveryCandidate, Selection};
 
 use super::tests::{run, session};
 use super::{AppSession, PreparedViewChange, SearchOpenStep, ViewFacts, ZoomInput};
@@ -644,8 +645,10 @@ fn replacing_is_refused_while_it_is_not_allowed() {
     }
 }
 
-/// Every edit a key or a button can ask for, with the text it makes of "a b a" when the last "a"
-/// was typed and the first one is selected. The clipboard is empty and there is nothing to redo.
+const NOTE: &str = "a \\(b\\) a";
+
+/// Every edit a key or a button can ask for, with the text it makes of `NOTE` when the last
+/// "a" was typed and the first one is selected.
 fn edits(session: &AppSession) -> [(AppIntent, &'static str); 10] {
     let expected_generation = session.coordinator.view().generation;
     let selection = Selection::new(0, 1);
@@ -660,17 +663,17 @@ fn edits(session: &AppSession) -> [(AppIntent, &'static str); 10] {
                 kind: EditKind::Typing,
                 timestamp_ms,
             },
-            "x b a",
+            "x \\(b\\) a",
         ),
-        (AppIntent::Undo, "a b "),
-        (AppIntent::Redo, "a b a"),
+        (AppIntent::Undo, "a \\(b\\) "),
+        (AppIntent::Redo, "a \\(b\\) a!"),
         (
             AppIntent::CutSelection {
                 expected_generation,
                 selection,
                 timestamp_ms,
             },
-            " b a",
+            " \\(b\\) a",
         ),
         (
             AppIntent::PasteClipboard {
@@ -678,7 +681,7 @@ fn edits(session: &AppSession) -> [(AppIntent, &'static str); 10] {
                 selection,
                 timestamp_ms,
             },
-            "a b a",
+            "x \\(b\\) a",
         ),
         (
             AppIntent::ConvertLatexMathDelimiters {
@@ -687,7 +690,7 @@ fn edits(session: &AppSession) -> [(AppIntent, &'static str); 10] {
                 scope_to_selection: false,
                 timestamp_ms,
             },
-            "a b a",
+            "a $b$ a",
         ),
         (
             AppIntent::ReplaceLiteralMatch {
@@ -698,7 +701,7 @@ fn edits(session: &AppSession) -> [(AppIntent, &'static str); 10] {
                 options,
                 timestamp_ms,
             },
-            "x b a",
+            "x \\(b\\) a",
         ),
         (
             AppIntent::ReplaceAllLiteral {
@@ -709,7 +712,7 @@ fn edits(session: &AppSession) -> [(AppIntent, &'static str); 10] {
                 options,
                 timestamp_ms,
             },
-            "x b x",
+            "x \\(b\\) x",
         ),
         (
             AppIntent::ShiftLines {
@@ -718,7 +721,7 @@ fn edits(session: &AppSession) -> [(AppIntent, &'static str); 10] {
                 shift: LineShift::Indent,
                 timestamp_ms,
             },
-            "    a b a",
+            "    a \\(b\\) a",
         ),
         (
             AppIntent::InsertNewline {
@@ -726,22 +729,29 @@ fn edits(session: &AppSession) -> [(AppIntent, &'static str); 10] {
                 selection,
                 timestamp_ms,
             },
-            "\n b a",
+            "\n \\(b\\) a",
         ),
     ]
 }
 
-/// "a b a" with its last "a" typed, so there is something to undo and to save.
+/// `NOTE` with its last "a" typed and a "!" after it undone, so there is something to undo, to redo
+/// and to save.
 fn typed() -> AppSession {
-    let mut session = session("a b ");
-    let intent = AppIntent::Edit {
-        expected_generation: session.coordinator.view().generation,
-        selection: Selection::caret(4),
-        inserted: "a".into(),
-        kind: EditKind::Typing,
-        timestamp_ms: 0,
-    };
-    run(&mut session, |session, out| session.dispatch(intent, out));
+    let mut session = session("a \\(b\\) ");
+    for (at, inserted) in [(8, "a"), (9, "!")] {
+        let intent = AppIntent::Edit {
+            expected_generation: session.coordinator.view().generation,
+            selection: Selection::caret(at),
+            inserted: inserted.into(),
+            kind: EditKind::Other,
+            timestamp_ms: 0,
+        };
+        run(&mut session, |session, out| session.dispatch(intent, out));
+    }
+    run(&mut session, |session, out| {
+        session.dispatch(AppIntent::Undo, out)
+    });
+    assert_eq!(text(&session), NOTE);
     session
 }
 
@@ -750,8 +760,22 @@ fn typed() -> AppSession {
 #[test]
 fn a_frozen_note_refuses_every_edit() {
     type Freeze = fn(&mut AppSession);
-    let freezes: [(&str, Freeze); 4] = [
+    let freezes: [(&str, Freeze); 5] = [
         ("open", |_| {}),
+        ("recovery choice", |session| {
+            let temporary =
+                LoadedDocument::from_durable_bytes(b"temporary", LineEnding::Lf).unwrap();
+            session.recovery = RecoveryCoordinator::new(
+                Some(RecoveryCandidate {
+                    canonical: None,
+                    temporary,
+                    temporary_is_newer: true,
+                    new_note: LineEnding::Lf,
+                }),
+                None,
+            );
+            assert!(session.recovery.is_pending());
+        }),
         ("image check", |session| {
             session.assets.reconcile_pending = true;
         }),
@@ -778,11 +802,8 @@ fn a_frozen_note_refuses_every_edit() {
             assert!(intent.edits_note());
             let label = format!("{name}: {intent:?}");
             let seen = run(&mut session, |session, out| session.dispatch(intent, out));
-            assert_eq!(
-                text(&session),
-                if open { edited } else { "a b a" },
-                "{label}"
-            );
+            assert_eq!(text(&session), if open { edited } else { NOTE }, "{label}");
+            assert_ne!(edited, NOTE);
             assert!(open || seen.is_empty(), "{label}: {seen:?}");
         }
 
@@ -796,7 +817,7 @@ fn a_frozen_note_refuses_every_edit() {
         session.editor.selection = Selection::new(0, 1);
         freeze(&mut session);
         replace_current(&mut session);
-        let expected = if open { "x b a" } else { "a b a" };
+        let expected = if open { "x \\(b\\) a" } else { NOTE };
         assert_eq!(text(&session), expected, "{name}: replace current");
 
         let copy = AppIntent::CopySelection {

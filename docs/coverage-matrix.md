@@ -45,10 +45,13 @@
 - **原因：** 键盘与 IME 先问 `mutation_allowed`，查找面板的替换与全部替换没有判定，工具栏 `$` 只看输入是否停用。前者在退出、等待隐藏时仍改正文，
   落在最后一次保存之后、等待设置保存期间的替换随进程退出丢失；后者在恢复待处理或资产对账期间仍改正文（随后的恢复选择会覆盖它，磁盘文件不受影响）。
 - **代码：** `crates/stickymd-app/src/instruction/intent.rs`（`AppIntent::edits_note`，穷举）、`session/{mod,document,search}.rs`（`takes_edits` 是唯一判定，
-  `dispatch` 与 `replace_current_match` 共用）、`flow/window/lifecycle.rs`（配置屏障重新核对 note；退出期间被拒绝的隐藏不再恢复输入）；
+  `dispatch` 与 `replace_current_match` 共用）、`flow/window/lifecycle.rs`（配置屏障重新核对 note；退出期间放弃的隐藏不再恢复输入）、
+  `flow/persistence.rs`（发现文件缺失之后开始的任何一次成功保存都履行重建，退出回到保存这一步后不会反复重写）；
   `crates/stickymd-desktop/src/shell/search_controller.rs`（输入停用时面板不接受按下）。
-- **测试：** `session::decision_tests::a_frozen_note_refuses_every_edit`、`flow::window::{reducer,show_receipt_tests}` 各一项、`shell::frozen_note_tests`（真实按下路径，
-  三个按钮 × 退出、恢复、对账、输入停用的全部组合，以及退出三个阶段）；五处修改逐处还原时均有测试失败。
+- **测试：** `session::decision_tests::a_frozen_note_refuses_every_edit`（四种冻结状态各试十种编辑与替换当前，另有不冻结的对照）、`flow::window::reducer` 一项与 `show_receipt_tests` 两项、
+  `flow::persistence` 与 `session::tests::a_note_owed_at_the_last_barrier_is_written_once_more`、`shell::frozen_note_tests`（真实按下路径，
+  三个按钮 × 退出、恢复、对账、输入停用的全部组合，以及退出三个阶段）；各处修改逐处还原时均有测试失败。
+- **跨模型审查（Gemini，经 `agy`，2026-12-22）：** 无 BLOCKER；2 个 SHOULD_FIX（重建失败后反复重写、隐藏保存失败时恢复输入）与测试缺口均已修。
 - **未做：** 没有在运行中的应用里点按确认，只有上述走真实按下处理的测试。退出或恢复期间 Ctrl/Cmd+滚轮仍能改缩放，按住透明度滑块时 Cmd+Q 仍会预览透明度，都不涉及正文，未改。
 
 2026-11-27 拖选自动滚动（USER 2026-11-27 批准；源于长选区拖出窗口后无法继续的反馈；在分支 `fix/drag-select-autoscroll`，0.3.0 之后合入）：

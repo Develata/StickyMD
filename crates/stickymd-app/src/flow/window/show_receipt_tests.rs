@@ -662,6 +662,35 @@ fn a_hide_rejected_during_a_quit_gives_no_input_back() {
     assert!(input_effects(&quit_and_fail_the_save(&mut coordinator)));
 }
 
+/// The same when the save a hide waits for fails while the quit still waits for a paste.
+#[test]
+fn a_hide_save_failed_during_a_quit_gives_no_input_back() {
+    let mut coordinator = coordinator(StableVisibility::Floating);
+    let guards = WindowGuardSnapshot {
+        paste_pending: true,
+        ..dirty()
+    };
+    coordinator.dispatch(WindowIntent::CloseRequested { now_ms: 0, guards });
+    coordinator.dispatch(WindowIntent::TrayQuitRequested { guards });
+    let effects = coordinator.dispatch(WindowIntent::HideSaveCompleted {
+        succeeded: false,
+        guards,
+        now_ms: 1,
+    });
+    assert!(effects.contains(&WindowEffect::HideCancelled));
+    assert!(!input_effects(&effects));
+    assert_eq!(
+        coordinator.state().lifecycle(),
+        LifecycleState::Quitting(QuitStage::AwaitingPaste)
+    );
+    let cancelled = coordinator.dispatch(WindowIntent::QuitBarrierCompleted {
+        barrier: QuitBarrier::Paste,
+        succeeded: false,
+        guards: dirty(),
+    });
+    assert!(input_effects(&cancelled));
+}
+
 /// A drag that ended while the window is on its way to the tray does not bring it back.
 #[test]
 fn a_drag_end_cannot_overwrite_a_hide_in_progress() {

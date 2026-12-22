@@ -270,8 +270,9 @@ impl PersistenceCoordinator {
     }
 
     /// Record an actual hand-off to the bounded note worker. A recreate request
-    /// remains required until a recreate job itself succeeds; a different
-    /// in-flight save receipt cannot accidentally satisfy that obligation.
+    /// remains required until a write that began after it succeeds, whatever asked for that
+    /// write: it put the file back. A save already in flight when the file was found missing
+    /// proves nothing about it, so the durable path is inspected again.
     pub fn note_save_submitted(&mut self, trigger: SaveTrigger) {
         let required = trigger == SaveTrigger::RecreateMissing;
         if required {
@@ -279,7 +280,9 @@ impl PersistenceCoordinator {
         }
         if !self.note_save_in_flight {
             self.note_save_in_flight = true;
-            self.required_write_in_flight = required;
+            self.required_write_in_flight = self.durability_required;
+        } else if required {
+            self.required_write_in_flight = false;
         }
     }
 
@@ -422,6 +425,26 @@ mod tests {
         assert!(flow.note_save_finished(true));
         assert!(!flow.durability_required());
         assert!(!flow.note_save_in_flight());
+    }
+
+    /// Without this a quit that saves again would never settle: each save would leave the
+    /// obligation standing, and so ask for the next one.
+    #[test]
+    fn a_save_begun_after_the_file_went_missing_discharges_the_recreate() {
+        let mut flow = PersistenceCoordinator::default();
+        flow.note_save_submitted(SaveTrigger::RecreateMissing);
+        assert!(flow.note_save_finished(false));
+        assert!(flow.durability_required());
+
+        flow.note_save_submitted(SaveTrigger::Shutdown);
+        // Found missing again while that save runs: it proves nothing about this one.
+        flow.note_save_submitted(SaveTrigger::RecreateMissing);
+        assert!(!flow.note_save_finished(true));
+        assert!(flow.durability_required());
+
+        flow.note_save_submitted(SaveTrigger::Shutdown);
+        assert!(flow.note_save_finished(true));
+        assert!(!flow.durability_required());
     }
 
     #[test]

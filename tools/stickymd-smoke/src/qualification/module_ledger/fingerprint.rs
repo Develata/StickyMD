@@ -368,6 +368,7 @@ const EVERY_SESSION: &[&str] = &[
     "crates/stickymd-desktop/src/shell/escape.rs",
     "crates/stickymd-desktop/src/shell/export_runtime.rs",
     "crates/stickymd-desktop/src/shell/formula_hint_tests.rs",
+    "crates/stickymd-desktop/src/shell/frozen_note_tests.rs",
     "crates/stickymd-desktop/src/shell/guards.rs",
     "crates/stickymd-desktop/src/shell/handler.rs",
     "crates/stickymd-desktop/src/shell/headless_tests.rs",
