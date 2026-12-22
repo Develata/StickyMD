@@ -87,6 +87,7 @@ pub struct PreviewPipeline {
     /// The notice bar's height over the viewport's bottom: a document that fits above it does
     /// not scroll (plan 09 #vertical-scrollbars).
     notice_bar_px: f32,
+    scroll_target: Option<(super::PreviewScrollTarget, bool)>,
     image_horizontal: super::PreviewHorizontalOffsets,
 }
 
@@ -104,6 +105,15 @@ impl PreviewPipeline {
     /// The notice bar's height in pixels for the frames painted from now on.
     pub fn set_notice_bar_height(&mut self, notice_bar_px: f32) {
         self.notice_bar_px = notice_bar_px;
+    }
+
+    /// Set the placement for the next worker request.
+    pub fn set_scroll_target(
+        &mut self,
+        target: Option<super::PreviewScrollTarget>,
+        notice_visible: bool,
+    ) {
+        self.scroll_target = target.map(|target| (target, notice_visible));
     }
 
     pub fn new() -> Self {
@@ -128,6 +138,7 @@ impl PreviewPipeline {
             horizontal_offsets: super::PreviewHorizontalOffsets::default(),
             notice_bar_px: 0.0,
             image_horizontal: super::PreviewHorizontalOffsets::default(),
+            scroll_target: None,
         }
     }
 
@@ -166,7 +177,7 @@ impl PreviewPipeline {
         self.counters.parses = self.counters.parses.saturating_add(1);
         let tree = self.builder.build(&owned);
         self.counters.render_tree_builds = self.counters.render_tree_builds.saturating_add(1);
-        let image_band = image_band(scroll_y, height_px, scale);
+        let image_band = self.initial_image_band(scroll_y, height_px, scale);
         // Layout chunks lease cached image rasters. Drop the prior projection
         // before admitting a replacement so the strict cache budget can evict
         // rasters that are no longer visible instead of mistaking them for
@@ -272,7 +283,7 @@ impl PreviewPipeline {
         }
         self.prepare_text_scale(scale);
         let tree = self.tree.as_ref().ok_or(PreviewPipelineError::NoDocument)?;
-        let image_band = image_band(scroll_y, height_px, scale);
+        let image_band = self.initial_image_band(scroll_y, height_px, scale);
         self.layout = None;
         self.layout = Some(layout_document(
             LayoutResources {
@@ -342,15 +353,31 @@ impl PreviewPipeline {
         // returns. Use the current document extent for lazy-image admission,
         // otherwise an overscroll value can build a band beyond the document
         // while `paint_document` later clamps the visible frame to its bottom.
-        let effective_scroll_y = self.layout.as_ref().map_or(scroll_y, |layout| {
-            super::PreviewEnd::new(layout.height_px, height_px as f32, self.notice_bar_px)
-                .clamp(scroll_y)
-        });
+        let target = self.scroll_target.take();
+        let viewport_height = height_px as f32;
+        let notice_height = self.notice_bar_px;
+        let effective_scroll = |layout: &LaidOutDocument| {
+            let end = super::PreviewEnd::new(layout.height_px, viewport_height, notice_height);
+            let scroll = end.clamp(scroll_y);
+            target.map_or(scroll, |(target, notice_visible)| {
+                let visible_height = if notice_visible {
+                    (viewport_height - notice_height).max(0.0)
+                } else {
+                    viewport_height
+                };
+                end.clamp(
+                    layout
+                        .projection
+                        .aligned_scroll(layout, target, scroll, visible_height),
+                )
+            })
+        };
         let image_source_available = image_source.is_some();
         let needs_image_source_refresh = self.layout_has_image_source != image_source_available;
         // An adapter is always present in production, including text-only notes.
         // Only semantic local-image nodes need band admission or source refresh.
         let image_layout = self.layout.as_ref().expect("current layout checked above");
+        let mut effective_scroll_y = effective_scroll(image_layout);
         let horizontal = self.horizontal_offsets.for_layout(
             generation,
             image_layout.width_px,
@@ -374,23 +401,31 @@ impl PreviewPipeline {
                 .map(|layout| (layout.width_px, layout.scale))
                 .ok_or(PreviewPipelineError::NoDocument)?;
             let tree = self.tree.as_ref().ok_or(PreviewPipelineError::NoDocument)?;
-            let band = image_band(effective_scroll_y, height_px, scale);
-            let refreshed = !needs_image_source_refresh
-                && self.layout.as_mut().is_some_and(|layout| {
-                    layout.theme == theme
-                        && image_source.is_some_and(|source| {
-                            layout.image_slots.refresh(
-                                &mut layout.blocks,
-                                source,
-                                &mut self.image_cache,
-                                band,
-                                &horizontal,
-                            )
-                        })
-                });
-            if !refreshed {
+            // A new layout can move an alignment's target out of the band its old place chose; the
+            // second pass then takes the images around the new place.
+            for second in [false, true] {
+                let band = image_band(effective_scroll_y, height_px, scale);
+                let fresh_layout = second || self.image_band == (0.0, 0.0);
+                let refreshed = (second || !needs_image_source_refresh)
+                    && self.layout.as_mut().is_some_and(|layout| {
+                        layout.theme == theme
+                            && image_source.is_some_and(|source| {
+                                layout.image_slots.refresh(
+                                    &mut layout.blocks,
+                                    source,
+                                    &mut self.image_cache,
+                                    band,
+                                    &horizontal,
+                                    fresh_layout,
+                                )
+                            })
+                    });
+                self.image_band = band;
+                if refreshed {
+                    break;
+                }
                 self.layout = None;
-                self.layout = Some(layout_document(
+                let layout = self.layout.insert(layout_document(
                     LayoutResources {
                         horizontal_offsets: &self.horizontal_offsets,
                         font_system: &mut self.font_system,
@@ -406,8 +441,16 @@ impl PreviewPipeline {
                     theme,
                 ));
                 self.counters.layouts = self.counters.layouts.saturating_add(1);
+                if target.is_some() {
+                    effective_scroll_y = effective_scroll(layout);
+                }
+                if !image_source_available
+                    || (band.0 <= effective_scroll_y
+                        && effective_scroll_y + viewport_height <= band.1)
+                {
+                    break;
+                }
             }
-            self.image_band = band;
             self.layout_has_image_source = image_source_available;
         }
         if self
@@ -439,6 +482,10 @@ impl PreviewPipeline {
             ));
             self.layout_has_image_source = image_source_available;
             self.counters.layouts = self.counters.layouts.saturating_add(1);
+            if target.is_some() {
+                effective_scroll_y =
+                    effective_scroll(self.layout.as_ref().expect("installed layout"));
+            }
         }
         let layout = self
             .layout
@@ -466,6 +513,15 @@ impl PreviewPipeline {
 
     pub const fn counters(&self) -> PreviewPipelineCounters {
         self.counters
+    }
+
+    fn initial_image_band(&self, scroll_y: f32, height_px: u32, scale: f32) -> (f32, f32) {
+        if self.scroll_target.is_some() {
+            // Inspect image dimensions for layout. Admit rasters after resolving the target.
+            (0.0, 0.0)
+        } else {
+            image_band(scroll_y, height_px, scale)
+        }
     }
 
     pub fn math_counters(&self) -> PreviewMathCounters {

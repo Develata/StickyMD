@@ -645,6 +645,52 @@ fn a_cancelled_quit_restores_input_for_a_show_that_landed_during_it() {
     );
 }
 
+/// A hide rejected during a quit shows the window without its input, which cancelling the quit
+/// restores.
+#[test]
+fn a_hide_rejected_during_a_quit_gives_no_input_back() {
+    let mut coordinator = coordinator(StableVisibility::Floating);
+    let close = coordinator.dispatch(WindowIntent::CloseRequested {
+        now_ms: 0,
+        guards: WindowGuardSnapshot::default(),
+    });
+    let id = hide_id(&close).unwrap();
+    coordinator.dispatch(WindowIntent::TrayQuitRequested { guards: dirty() });
+    let effects = receipt(&mut coordinator, id, Err(FailureKind::Failed));
+    assert!(effects.contains(&WindowEffect::HideRejected(FailureKind::Failed)));
+    assert!(!input_effects(&effects));
+    assert!(input_effects(&quit_and_fail_the_save(&mut coordinator)));
+}
+
+/// The same when the save a hide waits for fails while the quit still waits for a paste.
+#[test]
+fn a_hide_save_failed_during_a_quit_gives_no_input_back() {
+    let mut coordinator = coordinator(StableVisibility::Floating);
+    let guards = WindowGuardSnapshot {
+        paste_pending: true,
+        ..dirty()
+    };
+    coordinator.dispatch(WindowIntent::CloseRequested { now_ms: 0, guards });
+    coordinator.dispatch(WindowIntent::TrayQuitRequested { guards });
+    let effects = coordinator.dispatch(WindowIntent::HideSaveCompleted {
+        succeeded: false,
+        guards,
+        now_ms: 1,
+    });
+    assert!(effects.contains(&WindowEffect::HideCancelled));
+    assert!(!input_effects(&effects));
+    assert_eq!(
+        coordinator.state().lifecycle(),
+        LifecycleState::Quitting(QuitStage::AwaitingPaste)
+    );
+    let cancelled = coordinator.dispatch(WindowIntent::QuitBarrierCompleted {
+        barrier: QuitBarrier::Paste,
+        succeeded: false,
+        guards: dirty(),
+    });
+    assert!(input_effects(&cancelled));
+}
+
 /// A drag that ended while the window is on its way to the tray does not bring it back.
 #[test]
 fn a_drag_end_cannot_overwrite_a_hide_in_progress() {

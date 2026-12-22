@@ -110,7 +110,7 @@ impl CopyMap {
                 || super::block::holds_its_lines(text, &self.source, piece, self.fenced(owner)))
     }
 
-    fn fenced(&self, owner: u32) -> bool {
+    pub(super) fn fenced(&self, owner: u32) -> bool {
         matches!(
             self.outline
                 .blocks

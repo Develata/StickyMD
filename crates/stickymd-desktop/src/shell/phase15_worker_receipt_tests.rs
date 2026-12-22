@@ -405,7 +405,7 @@ fn a_stopped_worker_fails_every_barrier_and_says_so() {
     assert_eq!(app.app.assets.quit_sync_request_id, None);
     assert_eq!(lifecycle(&app), LifecycleState::Running);
     assert!(app.quit_notice.active());
-    assert_eq!(diagnostic(&app), "退出已取消：NoteSave 未安全完成。");
+    assert_eq!(diagnostic(&app), "退出已取消：便签保存未安全完成。");
 
     let mut app = fixture("start");
     app.handle_io_completion(IoCompletion::WorkerStopped);

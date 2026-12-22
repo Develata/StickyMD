@@ -149,6 +149,7 @@ impl SourceProjection {
         self.rebuild_buffer(snapshot);
         self.buffer.set_scroll(scroll);
         self.buffer.shape_until_scroll(&mut self.font_system, false);
+        self.clamp_scroll_to_end();
         Ok(())
     }
 
@@ -156,7 +157,20 @@ impl SourceProjection {
     ///
     /// Missed generations or inconsistent deltas require an explicit canonical
     /// snapshot resync. A mismatch never writes back to canonical state.
+    ///
+    /// The viewport stays inside the document when the edit shortens it. Finding the end lays out
+    /// only the last screen, once per generation, and the next scrollbar frame reuses it.
     pub fn apply_delta(
+        &mut self,
+        generation: Generation,
+        delta: &TextDelta,
+    ) -> Result<(), SourceProjectionError> {
+        self.apply_delta_to_lines(generation, delta)?;
+        self.clamp_scroll_to_end();
+        Ok(())
+    }
+
+    fn apply_delta_to_lines(
         &mut self,
         generation: Generation,
         delta: &TextDelta,
@@ -465,6 +479,7 @@ impl SourceProjection {
             Some(self.content_height()),
         );
         self.buffer.shape_until_scroll(&mut self.font_system, false);
+        self.clamp_scroll_to_end();
         true
     }
 

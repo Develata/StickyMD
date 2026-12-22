@@ -6,6 +6,7 @@ use stickymd_core::{EditKind, Generation, Selection};
 use stickymd_render::preview::SpanAction;
 
 use crate::config::{ContentZoomPercent, ThemeMode, ViewMode};
+use crate::line_shift::LineShift;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LiteralSearchOptions {
@@ -54,11 +55,27 @@ pub enum AppIntent {
         options: LiteralSearchOptions,
         timestamp_ms: u64,
     },
+    /// `selection` is the user's selection: the undo step restores it.
     ReplaceAllLiteral {
         expected_generation: Generation,
+        selection: Selection,
         query: String,
         replacement: String,
         options: LiteralSearchOptions,
+        timestamp_ms: u64,
+    },
+    /// Indents or outdents every line `selection` touches; the selected text stays selected.
+    ShiftLines {
+        expected_generation: Generation,
+        selection: Selection,
+        shift: LineShift,
+        timestamp_ms: u64,
+    },
+    /// Enter: a line break, the next marker in a list item, or the end of the list in an empty one
+    /// (plan 07 #common-editing).
+    InsertNewline {
+        expected_generation: Generation,
+        selection: Selection,
         timestamp_ms: u64,
     },
     /// Clipboard-only projection effect. It never reads or mutates canonical
@@ -66,6 +83,26 @@ pub enum AppIntent {
     WriteClipboard {
         text: String,
     },
+}
+
+impl AppIntent {
+    /// Whether carrying this out may change the note. A frozen note refuses these, whoever asks
+    /// (`AppSession::dispatch`).
+    pub const fn edits_note(&self) -> bool {
+        match self {
+            Self::Edit { .. }
+            | Self::Undo
+            | Self::Redo
+            | Self::CutSelection { .. }
+            | Self::PasteClipboard { .. }
+            | Self::ConvertLatexMathDelimiters { .. }
+            | Self::ReplaceLiteralMatch { .. }
+            | Self::ReplaceAllLiteral { .. }
+            | Self::ShiftLines { .. }
+            | Self::InsertNewline { .. } => true,
+            Self::CopySelection { .. } | Self::WriteClipboard { .. } => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

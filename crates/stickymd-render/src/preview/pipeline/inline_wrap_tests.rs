@@ -720,3 +720,38 @@ fn a_formula_can_wrap_before_digits_at_a_different_bidi_level() {
         assert_eq!(row_of(&ltr, digit), formula_row, "{ltr:#?}");
     }
 }
+
+/// A caret in a failed formula's TeX reveals the formula's whole row, not its text alone.
+#[test]
+fn a_caret_in_a_failed_formula_reveals_the_whole_row() {
+    let source = format!("start $\\frac{{$ {TALL}");
+    let (mut pipeline, frame) = frame(&source, 900);
+    let failed = frame
+        .index()
+        .boxes()
+        .iter()
+        .find(|item| item.atomic && item.tooltip.is_some())
+        .expect("the failed formula's box");
+    let (_, bottom) = failed.hit_row.expect("routed under its row");
+    assert!(failed.rect.bottom() < bottom - 1.0, "{failed:?}");
+    let source_byte = source.find("rac{").unwrap();
+    pipeline.set_scroll_target(
+        Some(crate::preview::PreviewScrollTarget::Reveal { source_byte }),
+        false,
+    );
+    let height = (failed.rect.bottom().ceil() as u32).max(1);
+    let shown = pipeline
+        .paint(
+            Generation::initial(),
+            height,
+            0.0,
+            PreviewSelection::default(),
+            PreviewTheme::Light,
+        )
+        .unwrap();
+    assert!(
+        shown.scroll_y() + height as f32 >= bottom - 0.5,
+        "{} {bottom}",
+        shown.scroll_y()
+    );
+}

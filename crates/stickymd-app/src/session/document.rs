@@ -46,7 +46,12 @@ impl AppSession {
         self.coordinator.snapshot()
     }
 
+    /// Carries out what the user asked for. A frozen note silently refuses an edit from any key or
+    /// button, before the clipboard is touched; what the workers change does not come this way.
     pub fn dispatch(&mut self, intent: AppIntent, out: &mut ShellEffects) {
+        if intent.edits_note() && !self.takes_edits() {
+            return;
+        }
         match self.coordinator.dispatch(intent) {
             Ok(effect) => self.apply_app_effect(effect, out),
             Err(error) => self.show_notice(Notice::editor_failure(&error), out),
@@ -70,7 +75,10 @@ impl AppSession {
                 }
                 self.persistence
                     .on_document_changed(self.now_ms(), generation);
-                out.push(ShellEffect::PreviewDocumentChanged(generation));
+                out.push(ShellEffect::PreviewDocumentChanged(
+                    generation,
+                    Some(selection.active.byte),
+                ));
                 out.turn(Turn::DocumentAccepted {
                     generation,
                     selection,
@@ -113,12 +121,13 @@ impl AppSession {
     pub(super) fn resync_projection(&mut self, out: &mut ShellEffects) {
         let snapshot = self.coordinator.snapshot();
         let generation = snapshot.generation;
-        self.editor.selection = clamp_selection(&snapshot.text, self.editor.selection);
+        self.editor
+            .accept_document_selection(clamp_selection(&snapshot.text, self.editor.selection));
         self.search.refresh(&snapshot.text, generation);
         out.push(ShellEffect::Projection(ProjectionChange::FullResync(
             snapshot,
         )));
-        out.push(ShellEffect::PreviewDocumentChanged(generation));
+        out.push(ShellEffect::PreviewDocumentChanged(generation, None));
         out.push(ShellEffect::PresentationChanged);
     }
 }

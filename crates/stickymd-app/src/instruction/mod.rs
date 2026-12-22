@@ -4,6 +4,7 @@
 
 mod intent;
 
+pub use crate::line_shift::{INDENT, LineShift};
 pub use intent::{
     AppIntent, LiteralSearchOptions, PersistenceIntent, PreviewIntent, SaveReason,
     WindowPlatformIntent, WindowPreferenceIntent, WindowResizeEdge,

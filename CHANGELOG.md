@@ -10,6 +10,24 @@ All notable changes are recorded here.
   restart.
 - A `config.toml` written by a newer version stays in place even when it holds values this version cannot read; before, such
   a file was renamed to `config.invalid-<timestamp>.toml` and replaced by the defaults.
+- Undoing Replace All restores the selection from before it. It used to select the whole note, so the next key replaced
+  everything.
+- Tab with text selected indents the selected lines instead of replacing them with spaces; Shift+Tab outdents.
+- macOS: a key held with Ctrl no longer types its letter into the note.
+- With the Find panel open, clicking the note gives it the keyboard. Ctrl+F (Cmd+F) returns to the panel, and pressing it
+  again closes the panel.
+- The source view no longer stays scrolled past the end when a long note becomes short.
+- Notices that were only in English now say in Chinese what happened, undo and redo with nothing left do nothing, and the
+  reason a formula failed shows beside it on hover; it used to be only in the title of a window without a title bar.
+- Replace and Replace All in the Find panel no longer change the note while the program quits or hides; a replacement made
+  at that moment could be lost. The `$` button waits, like the keyboard, until a recovery choice is made.
+- Double-click selects a word and triple-click a line, and dragging on extends by the same unit. Ctrl+Left/Right moves by
+  words and Ctrl+Backspace/Delete deletes them (Option on macOS). PageUp and PageDown work in the source view.
+- Enter in a list item starts the next one, and in an empty item ends the list.
+- Preview scrolls from the keyboard: arrows, PageUp/PageDown, Space, Home and End.
+- Switching between the source and Preview keeps the reading position, and in Split, with scroll sync on, Preview follows the
+  caret while you type.
+- Find starts from the selection instead of the first match of the note, and typing replaces the old query.
 
 ## 0.3.0 - 2026-12-20
 

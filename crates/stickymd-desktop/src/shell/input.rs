@@ -9,9 +9,10 @@ use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 use super::DesktopShell;
 use crate::host::Host;
 use crate::input::{ClipboardAlias, KeyCommand, WindowKey, ZoomCommand, is_escape};
+use crate::scroll::{ScrollPane, page_pixels};
 use stickymd_app::config::ContentZoomPercent;
 use stickymd_app::instruction::{
-    AppIntent, PersistenceIntent, PreviewIntent, WindowPreferenceIntent,
+    AppIntent, INDENT, LineShift, PersistenceIntent, PreviewIntent, WindowPreferenceIntent,
 };
 use stickymd_app::interaction::ImeSignal;
 use stickymd_app::ports::TrayCommand;
@@ -161,6 +162,10 @@ impl<H: Host> DesktopShell<H> {
             self.dispatch_persistence_intent(intent);
             return;
         }
+        // A modifier this desktop leaves unbound types nothing, in a field or in the note.
+        if (self.host.keymap().unbound_held)(self.modifiers) {
+            return;
+        }
         // The edited opacity field takes every key past this point, before Search and the note.
         if self.controls.takes_keys() {
             self.handle_opacity_key(event.physical_key, event.text, code);
@@ -181,12 +186,19 @@ impl<H: Host> DesktopShell<H> {
             }
             None => {}
         }
-        if self.app.search.open && self.handle_search_key(event.text, code, shortcut, shift) {
+        if self.handle_search_key(event.text, code, shortcut, shift) {
+            return;
+        }
+        // An open panel is navigated from the note and Preview too.
+        if self.app.search.open && code == Some(KeyCode::F3) {
+            if !self.app.editor.is_composing() {
+                self.navigate_search(shift);
+            }
             return;
         }
 
         if self.preview_focused {
-            self.handle_preview_key(code, shortcut, shift);
+            self.handle_preview_key(code, command, shortcut, shift);
             return;
         }
 
@@ -213,6 +225,24 @@ impl<H: Host> DesktopShell<H> {
                 let (editor, text) = self.app.editor_over_text();
                 editor.move_line_boundary(text, end, shift);
                 self.after_presentation_change();
+                return;
+            }
+            Some(KeyCommand::Word { forward }) => {
+                let (editor, text) = self.app.editor_over_text();
+                editor.move_word(text, forward, shift);
+                self.after_presentation_change();
+                return;
+            }
+            Some(KeyCommand::DeleteWord { forward }) => {
+                let intent = self.app.editor.delete_word(
+                    self.app.coordinator().view().text,
+                    forward,
+                    generation,
+                    timestamp_ms,
+                );
+                if let Some(intent) = intent {
+                    self.dispatch(intent);
+                }
                 return;
             }
             _ => {}
@@ -265,6 +295,10 @@ impl<H: Host> DesktopShell<H> {
                 self.move_vertical(direction, shift);
                 return;
             }
+            Some(KeyCode::PageUp | KeyCode::PageDown) => {
+                self.move_page(code == Some(KeyCode::PageDown), shift);
+                return;
+            }
             Some(KeyCode::Home) | Some(KeyCode::End) => {
                 let (editor, text) = self.app.editor_over_text();
                 editor.move_line_boundary(text, code == Some(KeyCode::End), shift);
@@ -273,23 +307,34 @@ impl<H: Host> DesktopShell<H> {
             }
             Some(KeyCode::Enter) | Some(KeyCode::NumpadEnter) => {
                 if !self.app.editor.is_composing() {
-                    self.dispatch(self.app.editor.insert(
-                        generation,
-                        "\n",
-                        EditKind::Newline,
+                    self.dispatch(AppIntent::InsertNewline {
+                        expected_generation: generation,
+                        selection: self.app.editor.selection,
                         timestamp_ms,
-                    ));
+                    });
                 }
                 return;
             }
             Some(KeyCode::Tab) => {
                 if !self.app.editor.is_composing() {
-                    self.dispatch(self.app.editor.insert(
-                        generation,
-                        "    ",
-                        EditKind::Typing,
-                        timestamp_ms,
-                    ));
+                    let selection = self.app.editor.selection;
+                    self.dispatch(if shift || selection.anchor != selection.active {
+                        AppIntent::ShiftLines {
+                            expected_generation: generation,
+                            selection,
+                            shift: if shift {
+                                LineShift::Outdent
+                            } else {
+                                LineShift::Indent
+                            },
+                            timestamp_ms,
+                        }
+                    } else {
+                        // Not typing: Tab is an undo step of its own.
+                        self.app
+                            .editor
+                            .insert(generation, INDENT, EditKind::Other, timestamp_ms)
+                    });
                 }
                 return;
             }
@@ -397,6 +442,42 @@ impl<H: Host> DesktopShell<H> {
                 AppIntent::Redo
             });
         }
+    }
+
+    /// PageUp/PageDown: the viewport pages through the shared scroll path, Split sync included, and
+    /// the caret keeps its place in it. With no page left to turn the caret goes to the end of the
+    /// document on that side (plan 07 #common-editing).
+    fn move_page(&mut self, down: bool, extend: bool) {
+        if self.app.editor.is_composing() {
+            return;
+        }
+        let Some(pane) = self.view_geometry().and_then(|geometry| geometry.source) else {
+            return;
+        };
+        let active = self.app.editor.selection.active.byte;
+        let caret_rect = |shell: &Self| shell.projection.as_ref()?.caret_rect(active);
+        if caret_rect(self).is_none() {
+            self.reveal_source_caret(active);
+        }
+        let Some(caret) = caret_rect(self) else {
+            return;
+        };
+        let preferred_x = self.app.editor.preferred_x.unwrap_or(caret.x);
+        let direction = if down { 1.0 } else { -1.0 };
+        self.scroll_pane_by(ScrollPane::Source, page_pixels(direction, pane.height));
+        let Some(projection) = &self.projection else {
+            return;
+        };
+        let paged = projection.hit_test_visible(preferred_x, caret.y + caret.height * 0.5);
+        let target = match down {
+            true if paged > active => paged,
+            true => self.app.coordinator().view().text.len(),
+            false if paged < active => paged,
+            false => 0,
+        };
+        self.app.editor.move_to(target, extend);
+        self.app.editor.preferred_x = Some(preferred_x);
+        self.after_presentation_change();
     }
 
     fn move_vertical(&mut self, direction: i32, extend: bool) {

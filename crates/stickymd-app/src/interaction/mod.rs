@@ -6,6 +6,7 @@ mod navigation;
 pub mod rules;
 mod search;
 mod session;
+mod words;
 
 pub use search::{ParkedSearch, SearchField, SearchSession};
-pub use session::{EditorSession, ImeSignal};
+pub use session::{EditorSession, ImeSignal, SelectionUnit};

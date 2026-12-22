@@ -64,34 +64,68 @@ pub fn find_literal_matches(
     LiteralMatches { ranges, truncated }
 }
 
-/// Builds Replace All output in one forward pass and reports the replacement count.
+/// What Replace All wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiteralReplacement {
+    /// From the first match's start to the last one's end: what `text` replaces. The text around
+    /// it stays out of the undo entry, whose size is bounded.
+    pub range: Range<usize>,
+    pub text: String,
+    pub count: usize,
+    /// Where the caret `at` of the original text is afterwards; a caret inside a replaced match
+    /// moves to the end of its replacement.
+    pub caret: usize,
+}
+
+/// Builds Replace All output in one forward pass, following the caret at byte `at`.
 pub fn replace_all_literal(
     text: &str,
     query: &str,
     replacement: &str,
     options: LiteralSearchOptions,
-) -> Option<(String, usize)> {
+    at: usize,
+) -> Option<LiteralReplacement> {
     if query.is_empty() {
         return None;
     }
     // Keep only the output and the current source cursor. Retaining every range
     // would make Replace All consume O(match count) auxiliary memory on inputs
     // such as a long run of one-byte matches.
-    let mut output = String::with_capacity(text.len());
+    let mut output = String::new();
+    let mut start = 0;
     let mut copied = 0;
     let mut count = 0;
+    let mut caret = None;
     visit_matches(text, query, options, |range| {
+        if count == 0 {
+            start = range.start;
+            copied = start;
+            // Before the first match nothing moves.
+            caret = (at <= start).then_some(at);
+        }
+        // At or before this match's start, `at` lies in the text copied since the last match.
+        if caret.is_none() && at <= range.start {
+            caret = Some(start + output.len() + (at - copied));
+        }
         output.push_str(&text[copied..range.start]);
         output.push_str(replacement);
         copied = range.end;
+        if caret.is_none() && at <= range.end {
+            caret = Some(start + output.len());
+        }
         count += 1;
         true
     });
     if count == 0 {
         return None;
     }
-    output.push_str(&text[copied..]);
-    Some((output, count))
+    let caret = caret.unwrap_or_else(|| start + output.len() + (at.min(text.len()) - copied));
+    Some(LiteralReplacement {
+        range: start..copied,
+        text: output,
+        count,
+        caret,
+    })
 }
 
 pub fn literal_range_matches(
@@ -275,11 +309,21 @@ mod tests {
 
     #[test]
     fn replace_all_is_one_linear_projection_and_preserves_unmatched_bytes() {
-        let (output, count) =
-            replace_all_literal("a中文a中文a", "中文", "🙂", LiteralSearchOptions::default())
-                .unwrap();
-        assert_eq!(output, "a🙂a🙂a");
-        assert_eq!(count, 2);
+        // The caret follows its place: byte `at` of the text and byte `caret` of the output.
+        for (at, caret) in [(0, 0), (1, 1), (4, 5), (7, 5), (8, 6), (14, 10), (15, 11)] {
+            let replaced = replace_all_literal(
+                "a中文a中文a",
+                "中文",
+                "🙂",
+                LiteralSearchOptions::default(),
+                at,
+            )
+            .unwrap();
+            assert_eq!(replaced.range, 1..14, "the unmatched ends are not replaced");
+            assert_eq!(replaced.text, "🙂a🙂");
+            assert_eq!(replaced.count, 2);
+            assert_eq!(replaced.caret, caret, "caret from byte {at}");
+        }
     }
 
     #[test]
@@ -323,11 +367,11 @@ mod tests {
     #[test]
     fn replace_all_does_not_require_retaining_match_ranges() {
         let source = "a".repeat(100_000);
-        let (output, count) =
-            replace_all_literal(&source, "a", "bb", LiteralSearchOptions::default()).unwrap();
-        assert_eq!(count, 100_000);
-        assert_eq!(output.len(), 200_000);
-        assert!(output.bytes().all(|byte| byte == b'b'));
+        let replaced =
+            replace_all_literal(&source, "a", "bb", LiteralSearchOptions::default(), 0).unwrap();
+        assert_eq!(replaced.count, 100_000);
+        assert_eq!(replaced.text.len(), 200_000);
+        assert!(replaced.text.bytes().all(|byte| byte == b'b'));
     }
 
     #[test]

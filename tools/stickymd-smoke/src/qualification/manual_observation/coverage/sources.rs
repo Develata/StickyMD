@@ -201,8 +201,8 @@ const SECTIONS: &[(&str, usize, &str)] = &[
     ),
     (
         "plan09:dock",
-        15,
-        "96e03f6dee2fce6a18b3e94498642af1f91c1ca2f536547ac60ccbdb8879c49e",
+        16,
+        "1b98d307d1749a6ccd2b2213c33476fbdf8bb183b66deab9daf31aa0a39c3b1e",
     ),
     (
         "plan09:scrollbars",
@@ -217,12 +217,12 @@ const SECTIONS: &[(&str, usize, &str)] = &[
     (
         "plan09:tray",
         7,
-        "8ff32d916e0c8ca6d878d09fed1d6c24b78242d0148146d7e5182b3c7477c2cf",
+        "d8a03600e857186b8e674e0cd07f32a250b9cfedde02e98e2a37594e1d8268ab",
     ),
     (
         "plan09:document",
-        33,
-        "061b26a3f75693c5d845a1d3f1aebb7f753afb35a4cddb60d498ccc9c8f6b3a1",
+        34,
+        "c746a9bc1d5f443e550e23d297aeee6642314125467e67e84b8681b46ff8ca0f",
     ),
 ];
 

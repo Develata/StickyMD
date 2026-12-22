@@ -148,7 +148,7 @@ impl<H: Host> DesktopShell<H> {
         ime_allowed(
             self.app.editor.focused && self.shell_input_enabled,
             self.controls.takes_keys(),
-            self.app.search.open && search_drawn,
+            self.app.search.has_keyboard() && search_drawn,
             self.preview_focused,
         )
     }
@@ -223,7 +223,7 @@ impl<H: Host> DesktopShell<H> {
 
 /// Whether the IME is on: only in a focused window that accepts input, and only for a receiver
 /// that composes, taken in `handle_key`'s order: the edited opacity field (numeric, no IME), then
-/// a drawn Search (composes, even after a press on Preview), then focused Preview (no IME), then
+/// a drawn Search that has the keyboard (composes), then focused Preview (no IME), then
 /// the note (composes). Preview parks an open Search (it is closed there, `park_search`); a
 /// Search that is open without a layout would not be drawn, so it still gets no IME.
 fn ime_allowed(

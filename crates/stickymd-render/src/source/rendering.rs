@@ -2,7 +2,7 @@
 //!
 //! plan_ref: docs/plan/07_editor_and_ime.md#source-editor
 
-use cosmic_text::{Color, Cursor};
+use cosmic_text::{Buffer, Color, Cursor, Metrics, Wrap};
 use stickymd_core::Selection;
 use tiny_skia::Pixmap;
 
@@ -23,6 +23,14 @@ pub struct UiTextSpec {
     pub y: f32,
     pub width: f32,
     pub scale: f32,
+}
+
+/// A few wrapped lines of shell text, shaped and measured before they are painted, so a box can be
+/// sized and placed around them.
+pub struct UiTextBlock {
+    buffer: Buffer,
+    pub width: f32,
+    pub height: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -114,6 +122,81 @@ impl SourceProjection {
         self.glyph_budget.after_paint(&mut self.swash_cache);
     }
 
+    /// Shapes `text` in the UI font at `scale`, wrapped at `max_width` pixels; lines past
+    /// `max_lines` are neither measured nor painted. Its own buffer, since the shared one-line
+    /// buffer does not wrap: for a transient box, not for every frame.
+    pub fn ui_text_block(
+        &mut self,
+        text: &str,
+        max_width: f32,
+        scale: f32,
+        max_lines: usize,
+    ) -> UiTextBlock {
+        let scale = scale.max(0.5);
+        let line_height = 20.0 * scale;
+        let mut buffer = Buffer::new_empty(Metrics::new(13.0 * scale, line_height));
+        buffer.set_wrap(Wrap::WordOrGlyph);
+        buffer.set_size(
+            Some(max_width.max(1.0)),
+            Some(line_height * max_lines as f32),
+        );
+        let attrs =
+            cosmic_text::Attrs::new().family(cosmic_text::Family::Name(self.fonts.cjk_family));
+        buffer.set_text(
+            text,
+            &attrs,
+            cosmic_text::Shaping::Advanced,
+            Some(cosmic_text::Align::Left),
+        );
+        buffer.shape_until_scroll(&mut self.font_system, false);
+        let (lines, width) = buffer
+            .layout_runs()
+            .take(max_lines)
+            .fold((0, 0.0_f32), |(lines, width), run| {
+                (lines + 1, width.max(run.line_w))
+            });
+        UiTextBlock {
+            buffer,
+            width: width.ceil().min(max_width),
+            height: line_height * lines as f32,
+        }
+    }
+
+    /// Paints `block` with its top left corner at (`x`, `y`), clipped to its measured size.
+    pub fn paint_ui_text_block(
+        &mut self,
+        pixmap: &mut Pixmap,
+        block: &mut UiTextBlock,
+        x: f32,
+        y: f32,
+        rgb: (u8, u8, u8),
+    ) {
+        let (left, top) = (x.round() as i32, y.round() as i32);
+        let clip = GlyphClip {
+            left,
+            top,
+            right: (x + block.width).ceil() as i32,
+            bottom: (y + block.height).round() as i32,
+        };
+        block.buffer.draw(
+            &mut self.font_system,
+            &mut self.swash_cache,
+            Color::rgb(rgb.0, rgb.1, rgb.2),
+            |glyph_x, glyph_y, width, height, color| {
+                blend_glyph_rect_clipped(
+                    pixmap,
+                    glyph_x + left,
+                    glyph_y + top,
+                    width,
+                    height,
+                    color,
+                    clip,
+                );
+            },
+        );
+        self.glyph_budget.after_paint(&mut self.swash_cache);
+    }
+
     /// Paints a single-line editable shell field and its caret from one shaped
     /// geometry projection. Long text scrolls horizontally just enough to keep
     /// the caret visible; no document/editor state is mutated.
@@ -156,6 +239,39 @@ impl SourceProjection {
         );
         self.glyph_budget.after_paint(&mut self.swash_cache);
         Some(caret)
+    }
+
+    /// Paints the selection colour behind the first `marked` bytes of a field, for
+    /// `paint_ui_text_field` with the same arguments to paint its text over; clipped to the field.
+    pub fn paint_ui_field_mark(
+        &mut self,
+        pixmap: &mut Pixmap,
+        text: &str,
+        marked: usize,
+        cursor: usize,
+        spec: UiTextSpec,
+        theme: SourceTheme,
+    ) {
+        let Some((offset, caret)) = self.shape_ui_text_field(text, cursor, spec) else {
+            return;
+        };
+        let Some(run) = self.ui_buffer.layout_runs().next() else {
+            return;
+        };
+        let edge = |byte| run.cursor_position(&Cursor::new(0, byte));
+        let (Some(start), Some(end)) = (edge(0), edge(marked)) else {
+            return;
+        };
+        let place = |x: f32| (spec.x + x - offset).clamp(spec.x, spec.x + spec.width);
+        let (left, right) = (place(start.min(end)), place(start.max(end)));
+        rect(
+            pixmap,
+            left,
+            caret.y,
+            right - left,
+            caret.height,
+            SourcePalette::for_theme(theme).selection,
+        );
     }
 
     /// Returns the caret rectangle using the same shaping and horizontal
@@ -650,6 +766,39 @@ mod tests {
                 .expect("field hit");
             assert_eq!(hit, cursor, "cursor {cursor}");
         }
+    }
+
+    /// The mark covers the marked bytes and nothing after them, and stays inside the field when
+    /// the text overflows it.
+    #[test]
+    fn a_field_mark_covers_its_bytes_inside_the_field() {
+        let snapshot = DocumentSnapshot {
+            text: Arc::from(""),
+            generation: Generation::initial(),
+            line_ending: LineEnding::Lf,
+        };
+        let mut projection = SourceProjection::new(&snapshot, 400, 80, 1.0);
+        let spec = UiTextSpec {
+            x: 12.0,
+            y: 8.0,
+            width: 162.0,
+            scale: 1.0,
+        };
+        let mut marked_columns = |text: &str, marked: usize| {
+            let mut pixmap = Pixmap::new(400, 80).unwrap();
+            projection.paint_ui_field_mark(&mut pixmap, text, marked, 0, spec, SourceTheme::Light);
+            let columns = (0..400u32)
+                .filter(|x| (0..80).any(|y| pixmap.pixel(*x, y).unwrap().alpha() > 0))
+                .collect::<Vec<_>>();
+            (columns.first().copied(), columns.last().copied())
+        };
+        let (start, end) = marked_columns("old [1/3]", 3);
+        let (_, whole) = marked_columns("old [1/3]", 9);
+        assert_eq!(start, Some(12));
+        assert!(end > start && end < whole, "{end:?} {whole:?}");
+        let long = "w".repeat(200);
+        assert_eq!(marked_columns(&long, 200), (Some(12), Some(173)));
+        assert_eq!(marked_columns("old", 0), (None, None));
     }
 
     #[test]

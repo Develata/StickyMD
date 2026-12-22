@@ -17,7 +17,7 @@ use crate::flow::window::geometry::{
 use crate::flow::window::state::{
     LifecycleState, QuitStage, StableVisibility, WindowEffect, WindowIntent,
 };
-use crate::flow::{ClipboardError, ClipboardPort};
+use crate::flow::{ClipboardError, ClipboardPort, SaveTrigger};
 use crate::instruction::AppIntent;
 use crate::ports::{
     AssetPasteCompletion, AssetPasteFailure, AssetPasteRequest, AssetReconcileReport,
@@ -26,11 +26,12 @@ use crate::ports::{
     PreserveOutcome, StorageFailure,
 };
 
-struct NoClipboard;
+/// Always holds one letter.
+struct OneLetterClipboard;
 
-impl ClipboardPort for NoClipboard {
+impl ClipboardPort for OneLetterClipboard {
     fn read_text(&mut self) -> Result<Option<String>, ClipboardError> {
-        Ok(None)
+        Ok(Some("x".into()))
     }
 
     fn write_text(&mut self, _text: &str) -> Result<(), ClipboardError> {
@@ -111,7 +112,7 @@ pub(super) fn session(text: &str) -> AppSession {
     };
     let mut session = AppSession::new(SessionParts {
         document: DocumentState::loaded(text, LineEnding::Lf, None),
-        clipboard: Box::new(NoClipboard),
+        clipboard: Box::new(OneLetterClipboard),
         config: RuntimeConfig::default(),
         config_persistence_allowed: false,
         recovery: None,
@@ -139,10 +140,11 @@ fn label(effect: &ShellEffect) -> String {
         ShellEffect::Resume(_) => "Resume".to_owned(),
         ShellEffect::Projection(ProjectionChange::Delta { .. }) => "Delta".to_owned(),
         ShellEffect::Projection(ProjectionChange::FullResync(_)) => "FullResync".to_owned(),
-        ShellEffect::PreviewDocumentChanged(_) => "PreviewDocumentChanged".to_owned(),
+        ShellEffect::PreviewDocumentChanged(..) => "PreviewDocumentChanged".to_owned(),
         ShellEffect::SubmitPreview(_) => "SubmitPreview".to_owned(),
         ShellEffect::PresentationChanged => "PresentationChanged".to_owned(),
-        ShellEffect::ViewModeChanged(mode) => format!("ViewModeChanged({mode:?})"),
+        ShellEffect::ViewModeChanged { to, .. } => format!("ViewModeChanged({to:?})"),
+        ShellEffect::SelectionChanged => "SelectionChanged".to_owned(),
         ShellEffect::KeyboardOwnerChanged => "KeyboardOwnerChanged".to_owned(),
         ShellEffect::SourceFocused => "SourceFocused".to_owned(),
         ShellEffect::ImeAreaChanged => "ImeAreaChanged".to_owned(),
@@ -198,6 +200,21 @@ fn stage(session: &AppSession) -> QuitStage {
         LifecycleState::Quitting(stage) => stage,
         LifecycleState::Running => panic!("the quit ended"),
     }
+}
+
+/// The receipt of a save of the note as it is now.
+fn saved(session: &AppSession) -> IoCompletion {
+    let generation = session.coordinator.view().generation;
+    let bytes = LoadedDocument::encode_runtime(session.coordinator.view().text, LineEnding::Lf);
+    IoCompletion::Note(NoteReceipt::Save {
+        generation,
+        mode: PersistMode::Guarded { expected: None },
+        result: Ok(PersistResult::Saved {
+            generation,
+            fingerprint: hash_bytes(&bytes),
+            durable_bytes: bytes.len(),
+        }),
+    })
 }
 
 /// A step that an effect runs comes before what is left of the step that asked for it.
@@ -337,17 +354,7 @@ fn exit_appears_only_after_the_last_barrier() {
     assert_eq!(stage(&session), QuitStage::AwaitingNoteSave);
     assert!(!seen.iter().any(|effect| effect == "Exit"), "{seen:?}");
 
-    let generation = session.coordinator.view().generation;
-    let bytes = LoadedDocument::encode_runtime(session.coordinator.view().text, LineEnding::Lf);
-    let saved = IoCompletion::Note(NoteReceipt::Save {
-        generation,
-        mode: PersistMode::Guarded { expected: None },
-        result: Ok(PersistResult::Saved {
-            generation,
-            fingerprint: hash_bytes(&bytes),
-            durable_bytes: bytes.len(),
-        }),
-    });
+    let saved = saved(&session);
     let seen = run(&mut session, |session, out| {
         session.handle_io(saved, ViewFacts::default(), out);
     });
@@ -376,6 +383,50 @@ fn exit_appears_only_after_the_last_barrier() {
     });
     assert_eq!(stage(&session), QuitStage::ReadyToExit);
     assert_eq!(seen, ["Exit"]);
+}
+
+/// A file found missing while the settings are written, whose own rewrite failed, sends the quit
+/// back to one more save; that save settles it, and the quit goes on.
+#[test]
+fn a_note_owed_at_the_last_barrier_is_written_once_more() {
+    let mut session = session("start");
+    session.config_persistence_allowed = true;
+    let guards = session.guards(ViewFacts::default());
+    run(&mut session, |session, out| {
+        session.dispatch_window_intent(WindowIntent::TrayQuitRequested { guards }, out);
+    });
+    assert_eq!(stage(&session), QuitStage::AwaitingAssetGc);
+    session.config.update(|config| config.opacity = 50).unwrap();
+    let synced = IoCompletion::AssetSync {
+        request_id: session.assets.quit_sync_request_id.unwrap(),
+        generation: Generation::initial(),
+        result: Ok(AssetReconcileReport::default()),
+    };
+    run(&mut session, |session, out| {
+        session.handle_io(synced, ViewFacts::default(), out);
+    });
+    assert_eq!(stage(&session), QuitStage::AwaitingConfig);
+
+    session
+        .persistence
+        .note_save_submitted(SaveTrigger::RecreateMissing);
+    session.persistence.note_save_finished(false);
+    let written = IoCompletion::Config {
+        revision: session.config.revision(),
+        result: Ok(()),
+    };
+    let seen = run(&mut session, |session, out| {
+        session.handle_io(written, ViewFacts::default(), out);
+    });
+    assert_eq!(stage(&session), QuitStage::AwaitingNoteSave);
+    assert!(!seen.iter().any(|effect| effect == "Exit"), "{seen:?}");
+    assert!(session.persistence.note_save_in_flight());
+
+    let saved = saved(&session);
+    run(&mut session, |session, out| {
+        session.handle_io(saved, ViewFacts::default(), out);
+    });
+    assert_eq!(stage(&session), QuitStage::AwaitingAssetGc);
 }
 
 /// Hiding reads the guards the shell reports, not a copy from before the step.

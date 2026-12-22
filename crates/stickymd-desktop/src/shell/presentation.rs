@@ -39,7 +39,7 @@ impl<H: Host> DesktopShell<H> {
     pub(super) fn caret_animation_active(&self) -> bool {
         self.app.editor.focused
             && !self.preview_focused
-            && !self.app.search.open
+            && !self.app.search.has_keyboard()
             && !self.app.editor.is_composing()
             && self.app.window_accepts_mutation()
     }
@@ -54,7 +54,7 @@ impl<H: Host> DesktopShell<H> {
         let Some(window) = self.window.as_ref().cloned() else {
             return;
         };
-        if self.app.search.open
+        if self.app.search.has_keyboard()
             && let Some(layout) = self.search_layout()
         {
             let scale = window.scale_factor() as f32;
@@ -101,8 +101,12 @@ impl<H: Host> DesktopShell<H> {
         if self.app.config().current().view_mode != ViewMode::Preview
             && let Some(projection) = &mut self.projection
         {
+            let before = projection.scroll();
             let _ = projection.ensure_caret_visible(self.app.editor.selection.active.byte);
             let scroll = projection.scroll();
+            if scroll != before {
+                self.reading_positions = Default::default();
+            }
             self.app.editor.scroll.line = scroll.line;
             self.app.editor.scroll.vertical_px = scroll.vertical;
             self.app.editor.scroll.horizontal_px = scroll.horizontal;
@@ -133,7 +137,10 @@ impl<H: Host> DesktopShell<H> {
     pub(super) fn resize(&mut self, size: PhysicalSize<u32>) {
         // Any viewport size change ends a selection drag, a minimize (zero size) included.
         self.end_selection_drags();
+        // Presses are counted by physical distance, and a DPI change comes through here.
+        self.source_clicks.reset();
         if size.width == 0 || size.height == 0 {
+            self.update_reading_layout();
             return;
         }
         self.cancel_scrollbar_drag();

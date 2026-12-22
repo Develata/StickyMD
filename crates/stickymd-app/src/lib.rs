@@ -15,6 +15,7 @@ pub mod execution;
 pub mod flow;
 pub mod instruction;
 pub mod interaction;
+mod line_shift;
 pub mod ports;
 pub mod session;
 mod source_search;

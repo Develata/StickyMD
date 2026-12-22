@@ -65,7 +65,7 @@ fn rule(notice: &Notice) -> Rule {
         | Notice::ExportPickerFailed(_)
         | Notice::ClipboardFailed(_)
         | Notice::CopyUnmapped
-        | Notice::SearchReplaceFailed(_) => Rule::RetryableFailure,
+        | Notice::SearchReplaceFailed => Rule::RetryableFailure,
 
         Notice::ExternalLoaded
         | Notice::ExternalReloadedHistoryCleared
@@ -137,16 +137,16 @@ fn every_notice() -> Vec<Notice> {
         Notice::BlockedLinkScheme,
         Notice::MoveResizeFailed(text()),
         Notice::OpacityPreviewFailed(text()),
-        Notice::PlacementMissed(text()),
-        Notice::TopmostFailed(text()),
+        Notice::PlacementMissed(FailureKind::Failed),
+        Notice::TopmostFailed(FailureKind::Failed),
         Notice::TopmostRefused(text()),
-        Notice::HideFailed(text()),
-        Notice::ShowFailed(text()),
+        Notice::HideFailed(FailureKind::Failed),
+        Notice::ShowFailed(FailureKind::Failed),
         Notice::OpenTargetFailed(text()),
         Notice::ExportPickerFailed(text()),
         Notice::ClipboardFailed(text()),
         Notice::CopyUnmapped,
-        Notice::SearchReplaceFailed(text()),
+        Notice::SearchReplaceFailed,
         Notice::ExternalLoaded,
         Notice::ExternalReloadedHistoryCleared,
         Notice::AssetCleanupDeferred,
@@ -179,8 +179,8 @@ fn every_notice() -> Vec<Notice> {
         Notice::TrayUnavailable,
         Notice::HideCancelledSaveFailed,
         Notice::QuitTimedOut,
-        Notice::QuitCancelled(text()),
-        Notice::QuitBarrierUnfinished(text()),
+        Notice::QuitCancelled(QuitBarrier::NoteSave),
+        Notice::QuitBarrierUnfinished(QuitBarrier::NoteSave),
         Notice::ToolWindowFailed(text()),
         Notice::RenderFailed(text()),
         Notice::PersistenceUnavailable,
@@ -208,6 +208,52 @@ fn every_notice_takes_the_class_of_its_plan_rule() {
     names.sort();
     names.dedup();
     assert_eq!(names.len(), notices.len());
+}
+
+/// Plan 09 #notices, the wording rule: a notice opens with Chinese, whatever error it carries, and
+/// a failure kind or a quit barrier is named in Chinese. The two startup texts are the host's own.
+#[test]
+fn a_notice_says_in_chinese_what_happened() {
+    let chinese = |text: &str| text.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
+    for notice in every_notice() {
+        if matches!(
+            notice,
+            Notice::StartupWarning(_) | Notice::StartupDegraded(_)
+        ) {
+            continue;
+        }
+        let shown = notice.to_string();
+        // Only what comes before the carried error counts.
+        let own = shown.split('：').next().unwrap();
+        assert!(chinese(own), "{notice:?} reads {shown:?}");
+    }
+    for kind in [
+        FailureKind::Failed,
+        FailureKind::Unavailable,
+        FailureKind::Unsupported,
+    ] {
+        for notice in [
+            Notice::PlacementMissed(kind),
+            Notice::TopmostFailed(kind),
+            Notice::HideFailed(kind),
+            Notice::ShowFailed(kind),
+        ] {
+            assert!(!notice.to_string().contains(&format!("{kind:?}")));
+        }
+    }
+    for barrier in [
+        QuitBarrier::Paste,
+        QuitBarrier::NoteSave,
+        QuitBarrier::AssetGc,
+        QuitBarrier::Config,
+    ] {
+        for notice in [
+            Notice::QuitCancelled(barrier),
+            Notice::QuitBarrierUnfinished(barrier),
+        ] {
+            assert!(!notice.to_string().contains(&format!("{barrier:?}")));
+        }
+    }
 }
 
 /// Editor failures are reported by what failed: the clipboard and a stale Search match can be

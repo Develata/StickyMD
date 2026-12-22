@@ -105,12 +105,10 @@ fn pane_scroll_preserves_text_generation_selection_caret_and_preedit() {
     let (mut source, frame) = fixture();
     let original = source.projected_text().to_owned();
     let generation = source.projected_generation();
-    let mut session = EditorSession {
-        selection: Selection::caret(7),
-        preferred_x: Some(31.0),
-        focused: true,
-        ..EditorSession::default()
-    };
+    let mut session = EditorSession::default();
+    session.selection = Selection::caret(7);
+    session.preferred_x = Some(31.0);
+    session.focused = true;
     session.handle_ime(ImeSignal::Enabled, generation, 0);
     session.handle_ime(
         ImeSignal::Preedit {
@@ -209,7 +207,7 @@ fn preview_scroll_uses_the_frames_end_and_missing_frames_keep_existing_rules() {
         false,
         false,
     );
-    assert_eq!(preview_y, 0.0);
+    assert_eq!(preview_y, 42.0);
 }
 
 /// P17-E03: in a Split, the Preview driven into its end room stays there and brings the Source

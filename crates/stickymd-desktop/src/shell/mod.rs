@@ -21,6 +21,7 @@ use winit::window::{Theme, Window};
 use crate::controls::{ControlLayout, ControlState};
 use crate::frame::SoftwareSurface;
 use crate::host::{EventSink, Host};
+use crate::input::ClickCounter;
 use crate::scroll::ScrollbarInteraction;
 use crate::title::{PLAIN, QuitCancelNotice};
 use stickymd_app::config::ViewMode;
@@ -40,9 +41,15 @@ macro_rules! press_probe {
 }
 
 mod caret_runtime;
+#[cfg(test)]
+mod common_editing_tests;
 mod drag_autoscroll;
 mod escape;
 mod export_runtime;
+#[cfg(test)]
+mod formula_hint_tests;
+#[cfg(test)]
+mod frozen_note_tests;
 mod guards;
 mod handler;
 #[cfg(any(test, feature = "testing"))]
@@ -54,6 +61,8 @@ mod host_presenter_tests;
 #[cfg(test)]
 mod hot_path_tests;
 mod input;
+#[cfg(test)]
+mod keyboard_owner_tests;
 mod lifecycle;
 #[cfg(test)]
 mod notice_bar_tests;
@@ -78,6 +87,7 @@ mod preview_copy_tests;
 mod preview_horizontal;
 mod preview_input;
 mod preview_runtime;
+mod reading_position;
 #[cfg(test)]
 mod receipt_tests;
 mod render;
@@ -115,6 +125,7 @@ pub struct DesktopShell<H: Host> {
     pending_redraw: presentation::PendingRedraw,
     preview_frame: Option<PreviewFrame>,
     preview_frame_viewport: Option<PreviewViewport>,
+    reading_positions: reading_position::ReadingPositions,
     preview_selection: PreviewSelection,
     preview_horizontal: preview_horizontal::HorizontalSession,
     preview_scroll_y: f32,
@@ -128,6 +139,8 @@ pub struct DesktopShell<H: Host> {
     /// pane's top or bottom edge and the pane can still move (`drag_autoscroll.rs`).
     drag_autoscroll: Option<crate::scroll::AutoscrollClock>,
     copy_rail: preview_copy_rail::CopyRailInteraction,
+    /// The formula whose error the last frame showed beside it, in window pixels.
+    formula_hint_shown: Option<stickymd_render::preview::PreviewRect>,
     app: AppSession,
     /// The output of session steps, reused from event to event (`shell_effects.rs`).
     effects: ShellEffects,
@@ -177,6 +190,7 @@ pub struct DesktopShell<H: Host> {
     /// A display change waits for the native message that raised it to return.
     display_recovery_due: bool,
     zoom_wheel: pointer::ZoomWheelAccumulator,
+    source_clicks: ClickCounter,
 }
 
 impl<H: Host> DesktopShell<H> {
@@ -215,6 +229,7 @@ impl<H: Host> DesktopShell<H> {
             pending_redraw: presentation::PendingRedraw::None,
             preview_frame: None,
             preview_frame_viewport: None,
+            reading_positions: Default::default(),
             preview_selection: PreviewSelection::default(),
             preview_horizontal: preview_horizontal::HorizontalSession::default(),
             preview_scroll_y: 0.0,
@@ -226,6 +241,7 @@ impl<H: Host> DesktopShell<H> {
             preview_press_action: None,
             drag_autoscroll: None,
             copy_rail: preview_copy_rail::CopyRailInteraction::default(),
+            formula_hint_shown: None,
             app: session,
             effects: ShellEffects::default(),
             host,
@@ -263,6 +279,7 @@ impl<H: Host> DesktopShell<H> {
             move_resize_active: false,
             display_recovery_due: false,
             zoom_wheel: pointer::ZoomWheelAccumulator::default(),
+            source_clicks: ClickCounter::default(),
         };
         // Every startup warning shows; a waiting recovery shows below them in the derived layer.
         for warning in startup_warnings {
@@ -301,10 +318,7 @@ impl<H: Host> DesktopShell<H> {
     }
 
     fn document_scale_factor(&self) -> f32 {
-        let dpi = self
-            .window
-            .as_ref()
-            .map_or(1.0, |window| window.scale_factor() as f32);
+        let dpi = self.shell_dpi().map_or(1.0, |dpi| dpi as f32);
         dpi * self.app.config().current().content_zoom_percent.factor()
     }
 
@@ -401,10 +415,8 @@ mod tests {
             let document = DocumentState::loaded(source, LineEnding::Lf, None);
             let mut coordinator = EditorCoordinator::new(document, MemoryClipboard);
             let generation = coordinator.view().generation;
-            let mut session = EditorSession {
-                selection,
-                ..EditorSession::default()
-            };
+            let mut session = EditorSession::default();
+            session.selection = selection;
             session.handle_ime(ImeSignal::Enabled, generation, 0);
             session.handle_ime(
                 ImeSignal::Preedit {

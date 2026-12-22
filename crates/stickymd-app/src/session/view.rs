@@ -52,6 +52,7 @@ impl AppSession {
     /// old one. A configuration that cannot take the change leaves the view as it was.
     pub fn commit_view_change(&mut self, prepared: PreparedViewChange, out: &mut ShellEffects) {
         let PreparedViewChange { mode, search } = prepared;
+        let from = self.config.current().view_mode;
         self.editor.cancel_preedit();
         self.dispatch_window_intent(
             WindowIntent::SplitModeChanged {
@@ -71,7 +72,8 @@ impl AppSession {
                 worker.release_raster_caches();
             }
         }
-        out.push(ShellEffect::ViewModeChanged(mode));
+        self.cancel_preview_alignment(true);
+        out.push(ShellEffect::ViewModeChanged { from, to: mode });
         if let Some(action) = self.show_preview_action() {
             out.push(ShellEffect::SubmitPreview(action));
         }

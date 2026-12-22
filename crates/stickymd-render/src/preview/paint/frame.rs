@@ -144,7 +144,12 @@ impl PreviewFrame {
         self.index.action_at(x, document_y)
     }
 
-    pub fn tooltip_at(&self, x: f32, document_y: f32) -> Option<&str> {
+    /// The diagnostic of the object at this point and the object's rectangle, in document space.
+    pub fn tooltip_at(
+        &self,
+        x: f32,
+        document_y: f32,
+    ) -> Option<(&str, crate::preview::PreviewRect)> {
         self.index.tooltip_at(x, document_y)
     }
 

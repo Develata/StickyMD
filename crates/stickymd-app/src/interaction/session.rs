@@ -10,6 +10,7 @@ use stickymd_render::source::PreeditVisual;
 use super::navigation::{
     logical_line_end, logical_line_start, next_grapheme_boundary, previous_grapheme_boundary,
 };
+use super::words::{line_at, word_at, word_step};
 use crate::instruction::AppIntent;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -41,6 +42,15 @@ pub enum ImeSignal {
     Commit(String),
 }
 
+/// What a press selects and a drag from it extends by: one, two or three clicks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SelectionUnit {
+    #[default]
+    Character,
+    Word,
+    Line,
+}
+
 #[derive(Debug, Clone)]
 pub struct EditorSession {
     pub selection: Selection,
@@ -48,6 +58,9 @@ pub struct EditorSession {
     pub preferred_x: Option<f32>,
     pub ime: ImeCompositionState,
     pub dragging_selection: bool,
+    /// The unit of the drag in progress, and what its press selected in that unit.
+    drag_unit: SelectionUnit,
+    drag_origin: Range<usize>,
     pub caret_visible: bool,
     pub focused: bool,
 }
@@ -60,6 +73,8 @@ impl Default for EditorSession {
             preferred_x: None,
             ime: ImeCompositionState::Inactive,
             dragging_selection: false,
+            drag_unit: SelectionUnit::Character,
+            drag_origin: 0..0,
             caret_visible: true,
             focused: false,
         }
@@ -247,6 +262,92 @@ impl EditorSession {
         self.move_to(target, extend);
     }
 
+    /// One word-wise step (plan 07 #common-editing), from the active end even with a selection.
+    pub fn move_word(&mut self, text: &str, forward: bool, extend: bool) {
+        if !self.is_composing() {
+            let step = word_step(text, self.selection.active.byte, forward);
+            if extend && self.selection.is_collapsed() {
+                self.selection = Selection::caret(step.anchor.byte);
+            }
+            self.move_to(step.active.byte, extend);
+        }
+    }
+
+    /// Deletes the selection, or without one what a word-wise step would cross. Each is an undo
+    /// step of its own, hence not a groupable kind.
+    pub fn delete_word(
+        &self,
+        text: &str,
+        forward: bool,
+        generation: Generation,
+        timestamp_ms: u64,
+    ) -> Option<AppIntent> {
+        if self.is_composing() {
+            return None;
+        }
+        let (selection, kind) = if self.selection.is_collapsed() {
+            let step = word_step(text, self.selection.active.byte, forward);
+            if step.is_collapsed() {
+                return None;
+            }
+            (
+                Selection::new(step.active.byte, step.anchor.byte),
+                EditKind::Other,
+            )
+        } else {
+            (self.selection, EditKind::SelectionReplace)
+        };
+        Some(edit_intent(
+            generation,
+            selection,
+            String::new(),
+            kind,
+            timestamp_ms,
+        ))
+    }
+
+    /// A press on the note starts a selection drag. `hit` is the boundary nearest the pointer,
+    /// where a caret goes; `under` starts the character below it, which names the word or line.
+    /// `extend` (Shift) moves only the active end.
+    pub fn press_selection(
+        &mut self,
+        text: &str,
+        (hit, under): (usize, usize),
+        unit: SelectionUnit,
+        extend: bool,
+    ) {
+        self.drag_unit = if extend {
+            SelectionUnit::Character
+        } else {
+            unit
+        };
+        self.dragging_selection = true;
+        if self.drag_unit == SelectionUnit::Character {
+            self.move_to(hit, extend);
+            return;
+        }
+        self.drag_origin = unit_at(text, under, self.drag_unit);
+        self.selection = Selection::new(self.drag_origin.start, self.drag_origin.end);
+        self.preferred_x = None;
+        self.caret_visible = true;
+    }
+
+    /// The drag reached `hit`/`under` (as in `press_selection`). By word or line, the selection
+    /// always holds what the press selected, so a pointer that trembles cannot shrink it.
+    pub fn drag_selection(&mut self, text: &str, (hit, under): (usize, usize)) {
+        if self.drag_unit == SelectionUnit::Character {
+            self.selection = Selection::new(self.selection.anchor.byte, hit);
+            return;
+        }
+        let origin = &self.drag_origin;
+        let reached = unit_at(text, under, self.drag_unit);
+        self.selection = if reached.start < origin.start {
+            Selection::new(origin.end, reached.start)
+        } else {
+            Selection::new(origin.start, reached.end.max(origin.end))
+        };
+    }
+
     pub fn move_line_boundary(&mut self, text: &str, end: bool, extend: bool) {
         if self.is_composing() {
             return;
@@ -285,10 +386,24 @@ impl EditorSession {
         };
     }
 
+    /// A word or line drag resumes from the new caret after the text changes.
     pub fn accept_document_selection(&mut self, selection: Selection) {
-        self.selection = selection;
+        self.selection = if self.dragging_selection && self.drag_unit != SelectionUnit::Character {
+            Selection::caret(selection.active.byte)
+        } else {
+            selection
+        };
+        self.drag_unit = SelectionUnit::Character;
         self.preferred_x = None;
         self.caret_visible = true;
+    }
+}
+
+fn unit_at(text: &str, byte: usize, unit: SelectionUnit) -> Range<usize> {
+    match unit {
+        SelectionUnit::Character => byte..byte,
+        SelectionUnit::Word => word_at(text, byte),
+        SelectionUnit::Line => line_at(text, byte),
     }
 }
 

@@ -6,15 +6,16 @@
 //! plan_ref: docs/plan/06_markdown_math_rendering.md#preview-scheduling
 
 use stickymd_core::Generation;
-use stickymd_render::preview::{PreviewFrame, PreviewSelection};
+use stickymd_render::preview::{PreviewFrame, PreviewScrollTarget, PreviewSelection};
 
+use crate::config::ViewMode;
 use crate::execution::PreviewWorker;
 use crate::flow::{
     PreviewAction, PreviewEffect, PreviewFacts, PreviewFlowError, PreviewFollowUp, PreviewIo,
     PreviewVisibility,
 };
 use crate::instruction::PreviewIntent;
-use crate::ports::{PreviewCompletion, PreviewViewport};
+use crate::ports::{PreviewAlignment, PreviewCompletion, PreviewViewport};
 
 use super::AppSession;
 
@@ -27,9 +28,59 @@ impl AppSession {
     }
 
     /// The document moved to `generation`: what the Preview's schedule asks for now, if anything.
-    pub fn preview_document_changed(&mut self, generation: Generation) -> Option<PreviewAction> {
+    pub fn preview_document_changed(
+        &mut self,
+        generation: Generation,
+        caret: Option<usize>,
+    ) -> Option<PreviewAction> {
+        let visibility = self.preview_visibility();
+        let action = self
+            .preview_flow
+            .on_document_changed(self.now_ms(), generation, visibility);
+        if let Some(source_byte) = caret
+            && visibility == PreviewVisibility::Split
+            && self.config.current().split_scroll_sync
+            && !self.hidden_to_tray()
+        {
+            self.align_preview(PreviewScrollTarget::Reveal { source_byte });
+        }
+        action
+    }
+
+    pub fn align_preview(&mut self, target: PreviewScrollTarget) {
+        self.preview_flow.align(
+            self.coordinator.view().generation,
+            self.config.current().view_mode,
+            target,
+        );
+    }
+
+    pub fn preview_alignment(&self) -> Option<PreviewAlignment> {
+        let config = self.config.current();
         self.preview_flow
-            .on_document_changed(self.now_ms(), generation, self.preview_visibility())
+            .alignment(self.coordinator.view().generation, config.view_mode)
+            .filter(|alignment| match alignment.target {
+                PreviewScrollTarget::Top(_) => config.view_mode != ViewMode::Source,
+                PreviewScrollTarget::Reveal { .. } => {
+                    config.view_mode == ViewMode::Split && config.split_scroll_sync
+                }
+            })
+    }
+
+    /// Any pane's manual scroll cancels reveal. Only Preview scroll cancels top alignment.
+    pub fn cancel_preview_alignment(&mut self, include_top: bool) {
+        self.preview_flow.cancel_alignment(include_top);
+    }
+
+    /// Revalidate the pending target against the configuration used to lay out the panes.
+    pub fn validate_preview_alignment(&mut self) {
+        if self.preview_alignment().is_none() {
+            self.cancel_preview_alignment(true);
+        }
+    }
+
+    pub fn preview_debouncing(&self) -> bool {
+        self.preview_flow.deadline().is_some()
     }
 
     /// The Preview's viewport changed: a relayout of the current document, unless no Preview is

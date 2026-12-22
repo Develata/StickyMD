@@ -54,16 +54,26 @@ pub const fn search_on_view_change(target: ViewMode, place: SearchPlace) -> Sear
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchOpenAction {
-    Open { replace: bool },
+    Open {
+        replace: bool,
+    },
+    /// The panel is open but the note or Preview has the keyboard: the panel takes it back.
+    TakeKeyboard,
     Close,
     ExpandReplace,
 }
 
-pub const fn search_open_action(open: bool, replace_shortcut: bool) -> SearchOpenAction {
-    match (open, replace_shortcut) {
-        (false, replace) => SearchOpenAction::Open { replace },
-        (true, false) => SearchOpenAction::Close,
-        (true, true) => SearchOpenAction::ExpandReplace,
+/// What Ctrl+F (`replace_shortcut` false) or Ctrl+H does. `has_keyboard` is read only while open.
+pub const fn search_open_action(
+    open: bool,
+    has_keyboard: bool,
+    replace_shortcut: bool,
+) -> SearchOpenAction {
+    match (open, has_keyboard, replace_shortcut) {
+        (false, _, replace) => SearchOpenAction::Open { replace },
+        (true, true, false) => SearchOpenAction::Close,
+        (true, false, false) => SearchOpenAction::TakeKeyboard,
+        (true, _, true) => SearchOpenAction::ExpandReplace,
     }
 }
 

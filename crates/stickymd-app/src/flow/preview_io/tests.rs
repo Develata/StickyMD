@@ -16,7 +16,9 @@ fn current_layout_requires_generation_and_every_layout_field_but_not_offset_or_s
         height_px: 400,
         scale: 1.25,
         scroll_y: 42.0,
+        alignment: None,
         notice_bar_px: 0.0,
+        notice_visible_for_reveal: false,
         selection: PreviewSelection::default(),
         theme: PreviewTheme::Light,
     };
@@ -146,7 +148,9 @@ fn a_receipt_for_an_older_offset_is_relaid_out_and_never_shown() {
         height_px: 646,
         scale: 1.25,
         scroll_y: 1200.0,
+        alignment: None,
         notice_bar_px: 0.0,
+        notice_visible_for_reveal: false,
         selection: PreviewSelection::default(),
         theme: PreviewTheme::Light,
     };

@@ -9,11 +9,13 @@ use winit::keyboard::{KeyCode, ModifiersState};
 
 /// What each key means, as data a Platform Host chooses (plan 03, rule 9). `shortcut_held` says
 /// whether the held modifiers make a key a shortcut; `command_key` names the commands whose keys
-/// differ between desktops. `window_key` decides zoom and view keys through `zoom_key_command` and
+/// differ between desktops; while `unbound_held`, a key types, edits and commands nothing.
+/// `window_key` decides zoom and view keys through `zoom_key_command` and
 /// `view_key_mode`, so a table that changes either supplies its own `window_key` too.
 #[derive(Clone, Copy)]
 pub struct Keymap {
     pub shortcut_held: fn(ModifiersState) -> bool,
+    pub unbound_held: fn(ModifiersState) -> bool,
     pub command_key: fn(Option<KeyCode>, ModifiersState) -> Option<KeyCommand>,
     pub clipboard_alias: fn(Option<KeyCode>, bool, bool) -> Option<ClipboardAlias>,
     pub window_key: fn(Option<KeyCode>, bool, bool) -> Option<WindowKey>,
@@ -27,6 +29,7 @@ impl Keymap {
     pub const fn ctrl_standard() -> Self {
         Self {
             shortcut_held: ctrl_shortcut_held,
+            unbound_held: |_| false,
             command_key: ctrl_command_key,
             clipboard_alias,
             window_key,
@@ -40,6 +43,8 @@ impl Keymap {
     pub const fn cmd_standard() -> Self {
         Self {
             shortcut_held: cmd_shortcut_held,
+            // Without this Ctrl+A would type `a`.
+            unbound_held: |modifiers| modifiers.control_key(),
             command_key: cmd_command_key,
             clipboard_alias: no_clipboard_alias,
             window_key,
@@ -57,8 +62,19 @@ pub enum KeyCommand {
     OpenReplace,
     Undo,
     Redo,
-    LineBoundary { end: bool },
-    DocumentBoundary { end: bool },
+    LineBoundary {
+        end: bool,
+    },
+    DocumentBoundary {
+        end: bool,
+    },
+    /// A word-wise caret step (plan 07 #common-editing).
+    Word {
+        forward: bool,
+    },
+    DeleteWord {
+        forward: bool,
+    },
     Quit,
 }
 
@@ -77,6 +93,17 @@ fn ctrl_command_key(code: Option<KeyCode>, modifiers: ModifiersState) -> Option<
         Some(KeyCode::KeyY) => Some(KeyCommand::Redo),
         Some(KeyCode::Home) => Some(KeyCommand::DocumentBoundary { end: false }),
         Some(KeyCode::End) => Some(KeyCommand::DocumentBoundary { end: true }),
+        _ => word_command(code),
+    }
+}
+
+/// The word keys, once the desktop's word modifier is held: Ctrl on Windows, Option on macOS.
+fn word_command(code: Option<KeyCode>) -> Option<KeyCommand> {
+    match code? {
+        KeyCode::ArrowLeft => Some(KeyCommand::Word { forward: false }),
+        KeyCode::ArrowRight => Some(KeyCommand::Word { forward: true }),
+        KeyCode::Backspace => Some(KeyCommand::DeleteWord { forward: false }),
+        KeyCode::Delete => Some(KeyCommand::DeleteWord { forward: true }),
         _ => None,
     }
 }
@@ -92,6 +119,9 @@ fn cmd_command_key(code: Option<KeyCode>, modifiers: ModifiersState) -> Option<K
         && !modifiers.control_key()
     {
         return Some(KeyCommand::OpenReplace);
+    }
+    if modifiers.alt_key() && !modifiers.super_key() && !modifiers.control_key() {
+        return word_command(code);
     }
     if !cmd_shortcut_held(modifiers) {
         return None;
@@ -299,6 +329,16 @@ mod tests {
         );
     }
 
+    const WORD_KEYS: [(KeyCode, KeyCommand); 4] = [
+        (KeyCode::ArrowLeft, KeyCommand::Word { forward: false }),
+        (KeyCode::ArrowRight, KeyCommand::Word { forward: true }),
+        (
+            KeyCode::Backspace,
+            KeyCommand::DeleteWord { forward: false },
+        ),
+        (KeyCode::Delete, KeyCommand::DeleteWord { forward: true }),
+    ];
+
     /// Pins the Windows keys now that they come from a table.
     #[test]
     fn the_ctrl_table_keeps_the_windows_commands() {
@@ -327,17 +367,40 @@ mod tests {
                 None
             );
         }
+        // AltGr is Ctrl+Alt and types text.
+        assert!(!(table.unbound_held)(ctrl | ModifiersState::ALT));
         assert!((table.shortcut_held)(ctrl));
         assert!(!(table.shortcut_held)(ctrl | ModifiersState::ALT));
         assert!(!(table.shortcut_held)(ModifiersState::SUPER));
         assert_eq!((table.command_key)(Some(KeyCode::KeyQ), ctrl), None);
-        assert_eq!((table.command_key)(Some(KeyCode::ArrowLeft), ctrl), None);
+        // AltGr with a word key is not a word step.
+        for (code, command) in WORD_KEYS {
+            assert_eq!((table.command_key)(Some(code), ctrl), Some(command));
+            for modifiers in [
+                ModifiersState::empty(),
+                ModifiersState::ALT,
+                ctrl | ModifiersState::ALT,
+            ] {
+                assert_eq!((table.command_key)(Some(code), modifiers), None);
+            }
+        }
     }
 
     #[test]
     fn the_cmd_table_follows_macos_conventions() {
         let table = Keymap::cmd_standard();
         let cmd = ModifiersState::SUPER;
+        for (code, command) in WORD_KEYS {
+            let option = ModifiersState::ALT;
+            assert_eq!((table.command_key)(Some(code), option), Some(command));
+            assert_eq!(
+                (table.command_key)(Some(code), option | ModifiersState::SHIFT),
+                Some(command)
+            );
+            for modifiers in [ModifiersState::CONTROL, option | cmd] {
+                assert_eq!((table.command_key)(Some(code), modifiers), None);
+            }
+        }
         let key = |code, modifiers| (table.command_key)(Some(code), modifiers);
         assert_eq!(key(KeyCode::KeyF, cmd), Some(KeyCommand::OpenFind));
         assert_eq!(
@@ -361,6 +424,14 @@ mod tests {
         // Cmd+H belongs to macOS, Ctrl is not a shortcut, and there is no Insert key.
         assert_eq!(key(KeyCode::KeyH, cmd), None);
         assert_eq!(key(KeyCode::KeyZ, ModifiersState::CONTROL), None);
+        assert!((table.unbound_held)(ModifiersState::CONTROL));
+        assert!((table.unbound_held)(
+            ModifiersState::CONTROL | ModifiersState::ALT
+        ));
+        // Option types characters such as `å`.
+        for held in [cmd, ModifiersState::ALT, ModifiersState::SHIFT] {
+            assert!(!(table.unbound_held)(held));
+        }
         assert!((table.shortcut_held)(cmd));
         assert!(!(table.shortcut_held)(ModifiersState::CONTROL));
         assert_eq!(

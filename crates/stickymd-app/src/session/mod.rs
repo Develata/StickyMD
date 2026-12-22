@@ -179,6 +179,14 @@ impl AppSession {
         )
     }
 
+    /// Whether the note takes an edit now, whatever asks for it: not while a recovery choice or the
+    /// image check after it is pending, nor in a window that is quitting, hiding or not presented,
+    /// where an edit could come after the last save and be lost. Keys and the IME ask
+    /// `mutation_allowed` first, which adds what only they know.
+    pub(super) fn takes_edits(&self) -> bool {
+        self.mutation_allowed(false, true)
+    }
+
     /// Whether the window flow takes edits now; without a flow there is no window to edit in.
     pub fn window_accepts_mutation(&self) -> bool {
         self.window_flow

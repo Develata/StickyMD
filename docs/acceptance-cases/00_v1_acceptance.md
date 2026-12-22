@@ -29,14 +29,14 @@
 已启动，源码模式。
 
 ### Action
-输入中英文混排文本、使用常见编辑快捷键、滚动。
+输入中英文混排文本、使用常见编辑快捷键、滚动。双击、三击并拖动；按词移动、选择、删除；PageUp / PageDown；在列表项与空列表项里按回车。
 
 ### Expected
 文本正确插入删除；Caret/selection 明显；仿宋_GB2312 与 Times New Roman 分段正确；
-滚动流畅；内容进入自动保存调度。
+滚动流畅；内容进入自动保存调度。选词、按词、翻页与续列表的结果符合 `07` #common-editing，每次删除或续列表可单独撤销。
 
 ### Failure Signals
-乱码；光标漂移；快捷键无效；按键可见卡顿。
+乱码；光标漂移；快捷键无效；按键可见卡顿；组字期间按词、翻页或续列表生效；代码块里的 `-` 行被当成列表续写。
 
 ---
 
@@ -145,11 +145,11 @@ buffer 脏（有未保存修改）。
 若干编辑操作已完成。
 
 ### Action
-连续 Ctrl+Z / Ctrl+Y；触发 256 条与 4 MiB 上限。
+连续 Ctrl+Z / Ctrl+Y，直到没有可撤销、可重做的内容；选中几行后按 Tab、Shift+Tab 再撤销；触发 256 条与 4 MiB 上限。
 
 ### Expected
 文本 roundtrip 正确；分组规则正确（IME commit/粘贴/Enter 独立成条）；
-超限时淘汰最老条目而非崩溃；重启后历史为空。
+超限时淘汰最老条目而非崩溃；重启后历史为空；历史为空时按键无动作、无提示；Tab 缩进、Shift+Tab 减少缩进，选中的文字不被替换。
 
 ### Failure Signals
 撤销丢失中间状态；超限崩溃；undo 被写入磁盘。
@@ -252,7 +252,7 @@ Ctrl+Z，再 Ctrl+Y。
 渲染预览。
 
 ### Expected
-不 panic；显示原始文本 + 轻微错误边框 + 图标；hover 有简化错误信息；
+不 panic；显示原始文本 + 轻微错误边框 + 图标；hover 时窗口内、公式旁显示简化错误信息；
 `note.md` 不被修改。
 
 ### Failure Signals
@@ -644,16 +644,20 @@ Source/Split 文本包含 ASCII、中文、Unicode 大小写差异、重复与�
 用 Ctrl+F 打开/再次关闭，用 Ctrl+H 展开同一 session 的替换行；测试大小写敏感/不敏感、
 Left/Right 输入 caret、Up/Down 与 Enter/Shift+Enter wrap、替换当前、全部替换、Undo/Redo；用鼠标
 点击长 query 中部并验证 caret/水平裁剪/候选框位置。在查找后修改文档制造 stale generation，并在
-IME preedit 中使用方向键、Backspace、commit/cancel 后尝试替换。
+IME preedit 中使用方向键、Backspace、commit/cancel 后尝试替换。面板开着时点回正文输入、复制、撤销，再按 F3、
+Ctrl+F、Ctrl+F；全部替换后撤销并继续输入。选中第 4 处命中再打开查找，改短、改长查找词；关闭后再打开，直接打字、
+按方向键、按 Backspace，各试一次。
 
 ### Expected
 只搜索当前 canonical Source；无正则；所有 range 都是 UTF-8 char boundary；文档变化后重算匹配；
 Ctrl+F toggle 与 Ctrl+H expand 不创建第二份 session；Find-only 的任何隐藏快捷键都不能替换；
 字段文本、mouse hit、caret 与 IME area 共用真实 layout，源码 caret 不穿透面板；替换当前与全部替换
-分别只产生一个 canonical transaction/Undo entry；preedit 期间不替换且不污染组合。
+分别只产生一个 canonical transaction/Undo entry；preedit 期间不替换且不污染组合。点回正文后按键与 IME 归正文，
+Ctrl+F 先交还键盘、再关闭；全部替换撤销后选区是替换前的选区，不是全文。
+打开时当前命中是选中的那处，改查找词从那里往后找；旧内容整段高亮，打字替换它，方向键只取消高亮。
 
 ### Failure Signals
-搜索 Preview display text 或其他文件；大小写开关错误；stale range 改错文本；全部替换逐项生成
+打开查找或改查找词后跳回文首的命中；新打的字接在旧查找词后面；搜索 Preview display text 或其他文件；大小写开关错误；stale range 改错文本；全部替换逐项生成
 多条 Undo/卡顿；Unicode 被切断；查找会话成为第二份可写文本 authority；caret 飞出输入框；preedit
 固定追加到字段末尾；Find-only 通过隐藏 Replace 快捷键删除文本。
 
@@ -708,3 +712,21 @@ Preview/Split 包含宽表、长代码行、超宽及短独立公式、表内链
 
 ### Failure Signals
 旧内容长期显示；缺失结果跨轮永久缓存；遗漏离屏尺寸变化；为去重长期保留整篇原编码图片。
+
+## AC-042 Reading Position and Preview Following
+
+### Preconditions
+超过三屏的文档，含标题、列表、代码块、公式与图片；Split 同步先开后关。
+
+### Action
+在 Source 与 Preview 中部、文末各停一处，来回切换视图；切换后滚动、编辑再切回；进出 Split。
+在 Split 里于文首、文中、文末打字，并在预览更新前滚动任一侧或关闭同步。在 Preview 用键盘滚动。
+选中命中并停放查找，切到 Preview 再切回。
+
+### Expected
+新视图的顶端对应旧视图顶端的内容，不先闪出旧位置；没有滚动或编辑的往返回到原来的确切位置。
+打字后预览刚好露出光标处，已看得到时不动；同步关闭、手动滚动后不跟随；Source 不被反向移动。
+键盘滚动与滚轮、轨道点击到达同一末端。切换不改变 caret、选区、generation 或 dirty。
+
+### Failure Signals
+切换后回到文首；往返逐次漂移；预览反复重排；用户滚动后又被拉回；恢复查找时视口跳到命中处。

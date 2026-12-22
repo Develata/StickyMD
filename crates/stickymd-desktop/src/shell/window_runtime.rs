@@ -154,11 +154,11 @@ impl<H: Host> DesktopShell<H> {
                 }
             }
             WindowEffect::PlacementFailed(kind) => {
-                self.notify(Notice::PlacementMissed(format!("{kind:?}")));
+                self.notify(Notice::PlacementMissed(kind));
             }
             WindowEffect::ApplyTopmost(request) => self.apply_topmost(request),
             WindowEffect::TopmostRejected { kind, .. } => {
-                self.notify(Notice::TopmostFailed(format!("{kind:?}")));
+                self.notify(Notice::TopmostFailed(kind));
             }
             WindowEffect::HideWindow { id } => {
                 self.scrollbars = Default::default();
@@ -251,10 +251,10 @@ impl<H: Host> DesktopShell<H> {
                 self.notify(Notice::HideNeedsDecision);
             }
             WindowEffect::HideRejected(kind) => {
-                self.notify(Notice::HideFailed(format!("{kind:?}")));
+                self.notify(Notice::HideFailed(kind));
             }
             WindowEffect::ShowRejected(kind) => {
-                self.app.notify(Notice::ShowFailed(format!("{kind:?}")));
+                self.app.notify(Notice::ShowFailed(kind));
                 // A failed show leaves the window hidden, so what the show rebuilt goes again. A
                 // failed focus reports the same effect on a shown window, which keeps its frames.
                 if self.app.hidden_to_tray() {
@@ -275,14 +275,13 @@ impl<H: Host> DesktopShell<H> {
                 self.refresh_window_guards();
             }
             WindowEffect::QuitCancelled(barrier) => {
-                self.notify(Notice::QuitCancelled(format!("{barrier:?}")));
+                self.notify(Notice::QuitCancelled(barrier));
                 self.host.quit_abandoned();
                 // Quitting stopped the dock timers; a window that stays gets them back.
                 self.refresh_window_guards();
             }
             WindowEffect::QuitWarning(barrier) => {
-                self.app
-                    .notify(Notice::QuitBarrierUnfinished(format!("{barrier:?}")));
+                self.app.notify(Notice::QuitBarrierUnfinished(barrier));
             }
             WindowEffect::RequestRedraw => self.request_redraw(),
             WindowEffect::WakeAt(_) => {}

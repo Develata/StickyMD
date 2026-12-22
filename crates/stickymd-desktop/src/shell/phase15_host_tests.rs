@@ -96,10 +96,10 @@ fn visibility(visible: Option<bool>, minimized: Option<bool>) -> Visibility {
 #[test]
 fn phase15_a_rejected_show_changes_nothing_but_the_status_line() {
     let cases = [
-        (Ok(visibility(Some(false), Some(false))), "Failed"),
-        (Ok(visibility(Some(true), Some(true))), "Failed"),
-        (Ok(visibility(None, Some(false))), "Unsupported"),
-        (Err(FailureKind::Unavailable), "Unavailable"),
+        (Ok(visibility(Some(false), Some(false))), "系统操作失败"),
+        (Ok(visibility(Some(true), Some(true))), "系统操作失败"),
+        (Ok(visibility(None, Some(false))), "系统不支持"),
+        (Err(FailureKind::Unavailable), "暂时不可用"),
     ];
     for (answer, kind) in cases {
         let mut app = fixture("start");
@@ -128,7 +128,7 @@ fn phase15_a_rejected_show_changes_nothing_but_the_status_line() {
         );
         assert_eq!(
             app.notice_text().as_deref(),
-            Some(format!("窗口未能显示（{kind}）。").as_str())
+            Some(format!("窗口未能显示或激活（{kind}）。").as_str())
         );
     }
 }
@@ -165,7 +165,7 @@ fn phase15_a_focus_request_on_a_visible_window_reports_a_bad_read_back() {
     );
     assert_eq!(
         app.notice_text().as_deref(),
-        Some("窗口未能显示（Failed）。")
+        Some("窗口未能显示或激活（系统操作失败）。")
     );
     assert!(app.shell_input_enabled);
 }
@@ -268,7 +268,7 @@ fn phase15_a_timed_out_placement_is_reported_and_writes_nothing() {
     assert_eq!(config_dock(&app), DockEdgeConfig::None);
     assert_eq!(
         app.notice_text().as_deref(),
-        Some("窗口未能到达目标位置（Failed）。")
+        Some("窗口未能到达目标位置（系统操作失败）。")
     );
     let order: Vec<_> = app
         .applied_window_effects
@@ -478,7 +478,7 @@ fn phase15_the_startup_topmost_ignores_the_read_back() {
     app.dispatch_window_preference_intent(WindowPreferenceIntent::SetAlwaysOnTop(true));
     assert_eq!(
         app.notice_text().as_deref(),
-        Some("无法应用窗口置顶状态（Unsupported）。")
+        Some("无法应用窗口置顶状态（系统不支持）。")
     );
     assert!(!app.app.config.current().always_on_top);
 }
@@ -555,7 +555,7 @@ fn phase15_a_topology_change_during_a_drag_reports_nothing() {
     }
     assert_eq!(
         app.notice_text().as_deref(),
-        Some("窗口未能到达目标位置（Failed）。")
+        Some("窗口未能到达目标位置（系统操作失败）。")
     );
 }
 
@@ -568,7 +568,7 @@ fn phase15_a_native_drag_reads_nothing_and_a_failed_placement_can_be_retried() {
     dock_drag(&mut app);
     assert_eq!(
         app.notice_text().as_deref(),
-        Some("窗口未能到达目标位置（Failed）。")
+        Some("窗口未能到达目标位置（系统操作失败）。")
     );
     let flow = app.app.window_flow.as_ref().unwrap();
     assert_eq!(flow.state().pending_placement_id(), None);
@@ -659,11 +659,11 @@ fn phase15_a_rejected_topmost_writes_nothing_and_can_be_retried() {
             Ok(TopmostFact {
                 topmost: Some(false),
             }),
-            "无法应用窗口置顶状态（Failed）。",
+            "无法应用窗口置顶状态（系统操作失败）。",
         ),
         (
             Ok(TopmostFact { topmost: None }),
-            "无法应用窗口置顶状态（Unsupported）。",
+            "无法应用窗口置顶状态（系统不支持）。",
         ),
         (
             Err(failure("z-order refused")),
@@ -715,7 +715,7 @@ fn phase15_a_sensor_topmost_stays_out_of_the_configuration() {
     app.dispatch_window_intent(WindowIntent::ManualCollapse { now_ms: 10 });
     assert_eq!(
         app.notice_text().as_deref(),
-        Some("无法应用窗口置顶状态（Failed）。")
+        Some("无法应用窗口置顶状态（系统操作失败）。")
     );
 }
 
@@ -870,7 +870,7 @@ fn phase15_a_link_goes_to_the_launcher_and_its_failure_to_the_status_line() {
 
     app.host.open_result = Err(failure("refused"));
     app.dispatch_preview_intent(link());
-    assert_eq!(app.notice_text().as_deref(), Some("refused"));
+    assert_eq!(app.notice_text().as_deref(), Some("无法打开链接：refused"));
 }
 
 const CARET: PhysicalRect = PhysicalRect::new(10, 20, 2, 18);
@@ -901,7 +901,7 @@ fn phase15_a_failed_overlay_falls_back_to_the_frame() {
     assert_eq!(app.native_caret_overlay, None);
     assert_eq!(
         app.notice_text().as_deref(),
-        Some("caret overlay unavailable: no device context")
+        Some("界面绘制出错，便签不受影响：caret overlay unavailable: no device context")
     );
 
     app.advance_caret_blink();
