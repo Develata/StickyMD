@@ -206,6 +206,9 @@ Assets Phase，当前 foundation 只显示安全 placeholder、alt 与路径/远
 切换纯 Preview：立即刷新；可暂显旧预览；新结果原子替换；过期结果丢弃
 ```
 
+例外（待 USER 确认）：窗格里没有能填满它的帧时（首帧未到，或窗格刚改变大小），构建不等 debounce，否则持续输入会让窗格一直空白或缺一块。
+同时仍至多一个构建在途，填满窗格的帧到达后恢复 debounce。
+
 Preview 只读，但必须支持：鼠标选择文字、Ctrl+C、滚动、点击允许的链接、
 公式错误提示、本地图片显示。
 
@@ -379,7 +382,7 @@ row y / height（由所在 visible row 持有）
 - 不得直接绑定滚动条百分比。标题、换行、表格、公式与图片会让两侧高度非线性变化。
 - anchor index 随现有布局以 O(blocks) 构建；每次映射用二分查找 O(log blocks)、O(1) 临时空间，
   并合并为每次 redraw 最多一次 target update。
-- generation 相同而 Preview 正按新的宽度或缩放重新排版时，期间滚动 Source，新帧以 Source 当时的顶端对齐。
+- 重新排版期间的滚动（待 USER 确认）：generation 相同而 Preview 正按新的宽度或缩放重新排版时，期间滚动 Source，新帧以 Source 当时的顶端对齐。
 - Preview generation 落后于 Document 时暂停同步并保留两侧位置；没有精确 range 的节点使用最近
   稳定 source block 与 block 内比例，不得猜测或修改 canonical text。
 - 打字时跟随（待 USER 确认）：同步开启时，编辑防抖后重建的 Preview 若看不到该次编辑后 caret 所在位置，就滚动到刚好露出它所在的整行，

@@ -293,6 +293,36 @@ mod tests {
         );
     }
 
+    /// Release timing of Enter on a 1 MiB note, against the 33 ms target of plan 10.
+    #[test]
+    #[ignore = "manual Release measurement"]
+    fn list_enter_release_baseline() {
+        const SIZE: usize = 1 << 20;
+        let body = "- item with some text, `code` and $x^2$\n\npara **bold** graph\n\n";
+        let mut end = body.repeat(SIZE / body.len());
+        end.push_str("- last");
+        let blank = format!("- \n{}  x", "  \n".repeat(SIZE / 3));
+        let task = format!("- [ ] \n{}  x", "\n".repeat(SIZE));
+        for (name, text, caret) in [
+            ("end of the note", &end, end.len()),
+            ("indented blanks below", &blank, 2),
+            ("blanks below a task", &task, 6),
+        ] {
+            let mut times: Vec<_> = (0..40)
+                .map(|_| {
+                    let start = std::time::Instant::now();
+                    std::hint::black_box(list_enter(text, caret));
+                    start.elapsed()
+                })
+                .collect();
+            times.sort_unstable();
+            eprintln!(
+                "{name}: p50 {:?} p95 {:?} max {:?}",
+                times[20], times[38], times[39]
+            );
+        }
+    }
+
     #[test]
     fn the_lookahead_stops_before_the_rest_of_the_note() {
         assert_eq!(following_content("  \n  text\nmore", false), Some((9, 2)));
