@@ -1237,6 +1237,30 @@ mod phase8_window_tests {
         );
     }
 
+    /// The last barrier does not trust the save before it: a note that needs saving again by then
+    /// is saved before the process goes, whether or not the configuration was written.
+    #[test]
+    fn a_note_unsaved_at_the_config_barrier_is_saved_before_the_exit() {
+        for succeeded in [true, false] {
+            let mut coordinator = coordinator(StableVisibility::Floating);
+            coordinator.state.lifecycle = LifecycleState::Quitting(QuitStage::AwaitingConfig);
+            let effects = coordinator.dispatch(WindowIntent::QuitBarrierCompleted {
+                barrier: QuitBarrier::Config,
+                succeeded,
+                guards: WindowGuardSnapshot {
+                    note_save_required: true,
+                    ..Default::default()
+                },
+            });
+            assert!(!effects.contains(&WindowEffect::ExitProcess));
+            assert!(effects.contains(&WindowEffect::RequestNoteSave(WindowSaveReason::Shutdown)));
+            assert_eq!(
+                coordinator.state().lifecycle(),
+                LifecycleState::Quitting(QuitStage::AwaitingNoteSave)
+            );
+        }
+    }
+
     #[test]
     fn config_failure_warns_but_reaches_ready_to_exit() {
         let mut coordinator = coordinator(StableVisibility::Floating);

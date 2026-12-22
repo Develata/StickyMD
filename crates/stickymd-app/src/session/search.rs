@@ -151,7 +151,8 @@ impl AppSession {
     /// first press with the selection elsewhere selects it instead (`replace_current_action`).
     /// Matches made stale by an edit are rescanned first.
     pub fn replace_current_match(&mut self, out: &mut ShellEffects) {
-        if !replacement_allowed(&self.search) {
+        // It goes to the coordinator itself, so it asks what `dispatch` asks.
+        if !replacement_allowed(&self.search) || !self.takes_edits() {
             return;
         }
         let generation = self.coordinator.view().generation;

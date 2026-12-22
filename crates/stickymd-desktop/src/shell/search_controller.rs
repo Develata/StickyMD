@@ -158,7 +158,12 @@ impl<H: Host> DesktopShell<H> {
         state: ElementState,
         button: MouseButton,
     ) -> bool {
-        if !self.app.search.open || state != ElementState::Pressed || button != MouseButton::Left {
+        // Input is off while the window hides or quits: like the toolbar, the panel takes no press.
+        if !self.app.search.open
+            || !self.shell_input_enabled
+            || state != ElementState::Pressed
+            || button != MouseButton::Left
+        {
             return false;
         }
         if self.app.search.is_composing() {

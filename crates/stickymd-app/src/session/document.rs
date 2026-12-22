@@ -46,7 +46,12 @@ impl AppSession {
         self.coordinator.snapshot()
     }
 
+    /// Carries out what the user asked for. A frozen note silently refuses an edit from any key or
+    /// button, before the clipboard is touched; what the workers change does not come this way.
     pub fn dispatch(&mut self, intent: AppIntent, out: &mut ShellEffects) {
+        if intent.edits_note() && !self.takes_edits() {
+            return;
+        }
         match self.coordinator.dispatch(intent) {
             Ok(effect) => self.apply_app_effect(effect, out),
             Err(error) => self.show_notice(Notice::editor_failure(&error), out),

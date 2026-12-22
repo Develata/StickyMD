@@ -36,8 +36,20 @@
   `shell::keyboard_owner_tests`、`shell::formula_hint_tests`、`preview::formula_hint::tests`；`source::scrollbar::tests`。
 - **虚拟机确认（2026-12-22，macOS，`571fa09`）：** 六处逐项复现原步骤，结果与合同一致。Windows 实机（Tab、AltGr、输入法与查找面板的键盘归属）未测。
 - **跨模型审查（Codex，2026-12-22）两轮：** 第一轮 1 个 BLOCKER 与 6 个 SHOULD_FIX，SHOULD_FIX 已修并补测试（激活失败只改了提示文字）；修复复审无 BLOCKER。
-  未修：退出已冻结编辑、等待设置保存时，查找面板的替换按钮仍能改正文，这次替换可能丢失（`main` 上已有，读代码确认，未复现，另行处理）；
+  退出已冻结编辑时查找面板的替换仍能改正文（`main` 上已有）：已复现并修复，见下一条；未修：
   全部替换为相同文字时正文与选区都不变；Windows 拒绝激活已可见窗口时没有提示（未验证）。
+
+2026-12-22 编辑冻结对每个入口相同（修复 `main` 上已有的丢失更新；USER 2026-12-22 要求先修再推送）：
+
+- **Plan：** `09` `dock-auto-hide`（冻结状态与入口）与 `tray-lifecycle`（GC 与配置两步完成时重新核对 note）；`05` `#recovery` 第 7 条不变。
+- **原因：** 键盘与 IME 先问 `mutation_allowed`，查找面板的替换与全部替换没有判定，工具栏 `$` 只看输入是否停用。前者在退出、等待隐藏时仍改正文，
+  落在最后一次保存之后、等待设置保存期间的替换随进程退出丢失；后者在恢复待处理或资产对账期间仍改正文（随后的恢复选择会覆盖它，磁盘文件不受影响）。
+- **代码：** `crates/stickymd-app/src/instruction/intent.rs`（`AppIntent::edits_note`，穷举）、`session/{mod,document,search}.rs`（`takes_edits` 是唯一判定，
+  `dispatch` 与 `replace_current_match` 共用）、`flow/window/lifecycle.rs`（配置屏障重新核对 note；退出期间被拒绝的隐藏不再恢复输入）；
+  `crates/stickymd-desktop/src/shell/search_controller.rs`（输入停用时面板不接受按下）。
+- **测试：** `session::decision_tests::a_frozen_note_refuses_every_edit`、`flow::window::{reducer,show_receipt_tests}` 各一项、`shell::frozen_note_tests`（真实按下路径，
+  三个按钮 × 退出、恢复、对账、输入停用的全部组合，以及退出三个阶段）；五处修改逐处还原时均有测试失败。
+- **未做：** 没有在运行中的应用里点按确认，只有上述走真实按下处理的测试。退出或恢复期间 Ctrl/Cmd+滚轮仍能改缩放，按住透明度滑块时 Cmd+Q 仍会预览透明度，都不涉及正文，未改。
 
 2026-11-27 拖选自动滚动（USER 2026-11-27 批准；源于长选区拖出窗口后无法继续的反馈；在分支 `fix/drag-select-autoscroll`，0.3.0 之后合入）：
 

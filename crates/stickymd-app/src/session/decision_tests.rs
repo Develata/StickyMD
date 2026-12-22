@@ -10,14 +10,14 @@ use crate::flow::window::geometry::{MonitorGeometry, MonitorIdentity, PhysicalRe
 use crate::flow::window::state::{
     DockEdge, StableVisibility, VisibilityState, WindowGuardSnapshot, WindowIntent,
 };
-use crate::instruction::WindowPreferenceIntent;
+use crate::instruction::{AppIntent, LineShift, LiteralSearchOptions, WindowPreferenceIntent};
 use crate::interaction::ImeSignal;
 use crate::interaction::rules::{SEARCH_COMPOSING, SearchViewChange};
 use crate::ports::{FailureKind, FrameFact};
-use stickymd_core::Selection;
+use stickymd_core::{EditKind, Selection};
 
 use super::tests::{run, session};
-use super::{AppSession, PreparedViewChange, SearchOpenStep, ZoomInput};
+use super::{AppSession, PreparedViewChange, SearchOpenStep, ViewFacts, ZoomInput};
 
 /// Search open on the first "a" of "a b a".
 fn searching() -> AppSession {
@@ -641,6 +641,169 @@ fn replacing_is_refused_while_it_is_not_allowed() {
         });
         assert!(seen.is_empty());
         assert_eq!(text(&session), "a b a");
+    }
+}
+
+/// Every edit a key or a button can ask for, with the text it makes of "a b a" when the last "a"
+/// was typed and the first one is selected. The clipboard is empty and there is nothing to redo.
+fn edits(session: &AppSession) -> [(AppIntent, &'static str); 10] {
+    let expected_generation = session.coordinator.view().generation;
+    let selection = Selection::new(0, 1);
+    let options = LiteralSearchOptions::default();
+    let timestamp_ms = 1;
+    [
+        (
+            AppIntent::Edit {
+                expected_generation,
+                selection,
+                inserted: "x".into(),
+                kind: EditKind::Typing,
+                timestamp_ms,
+            },
+            "x b a",
+        ),
+        (AppIntent::Undo, "a b "),
+        (AppIntent::Redo, "a b a"),
+        (
+            AppIntent::CutSelection {
+                expected_generation,
+                selection,
+                timestamp_ms,
+            },
+            " b a",
+        ),
+        (
+            AppIntent::PasteClipboard {
+                expected_generation,
+                selection,
+                timestamp_ms,
+            },
+            "a b a",
+        ),
+        (
+            AppIntent::ConvertLatexMathDelimiters {
+                expected_generation,
+                selection,
+                scope_to_selection: false,
+                timestamp_ms,
+            },
+            "a b a",
+        ),
+        (
+            AppIntent::ReplaceLiteralMatch {
+                expected_generation,
+                range: 0..1,
+                query: "a".into(),
+                replacement: "x".into(),
+                options,
+                timestamp_ms,
+            },
+            "x b a",
+        ),
+        (
+            AppIntent::ReplaceAllLiteral {
+                expected_generation,
+                selection,
+                query: "a".into(),
+                replacement: "x".into(),
+                options,
+                timestamp_ms,
+            },
+            "x b x",
+        ),
+        (
+            AppIntent::ShiftLines {
+                expected_generation,
+                selection,
+                shift: LineShift::Indent,
+                timestamp_ms,
+            },
+            "    a b a",
+        ),
+        (
+            AppIntent::InsertNewline {
+                expected_generation,
+                selection,
+                timestamp_ms,
+            },
+            "\n b a",
+        ),
+    ]
+}
+
+/// "a b a" with its last "a" typed, so there is something to undo and to save.
+fn typed() -> AppSession {
+    let mut session = session("a b ");
+    let intent = AppIntent::Edit {
+        expected_generation: session.coordinator.view().generation,
+        selection: Selection::caret(4),
+        inserted: "a".into(),
+        kind: EditKind::Typing,
+        timestamp_ms: 0,
+    };
+    run(&mut session, |session, out| session.dispatch(intent, out));
+    session
+}
+
+/// One gate for every edit: a frozen note refuses each of them without a word, whoever asks, and
+/// takes it when nothing freezes it. Copying is no edit.
+#[test]
+fn a_frozen_note_refuses_every_edit() {
+    type Freeze = fn(&mut AppSession);
+    let freezes: [(&str, Freeze); 4] = [
+        ("open", |_| {}),
+        ("image check", |session| {
+            session.assets.reconcile_pending = true;
+        }),
+        ("quit", |session| {
+            let guards = session.guards(ViewFacts::default());
+            run(session, |session, out| {
+                session.dispatch_window_intent(WindowIntent::TrayQuitRequested { guards }, out);
+            });
+        }),
+        ("hide waiting for the save", |session| {
+            let guards = session.guards(ViewFacts::default());
+            let close = WindowIntent::CloseRequested { now_ms: 0, guards };
+            run(session, |session, out| {
+                session.dispatch_window_intent(close, out);
+            });
+        }),
+    ];
+    for (name, freeze) in freezes {
+        let open = name == "open";
+        for index in 0..edits(&typed()).len() {
+            let mut session = typed();
+            freeze(&mut session);
+            let (intent, edited) = edits(&session)[index].clone();
+            assert!(intent.edits_note());
+            let label = format!("{name}: {intent:?}");
+            let seen = run(&mut session, |session, out| session.dispatch(intent, out));
+            assert_eq!(
+                text(&session),
+                if open { edited } else { "a b a" },
+                "{label}"
+            );
+            assert!(open || seen.is_empty(), "{label}: {seen:?}");
+        }
+
+        // Replace Current does not come through `dispatch`.
+        let mut session = typed();
+        let view = session.coordinator.view();
+        session
+            .search
+            .open(true, Some("a"), view.text, view.generation);
+        session.search.replacement = "x".into();
+        session.editor.selection = Selection::new(0, 1);
+        freeze(&mut session);
+        replace_current(&mut session);
+        let expected = if open { "x b a" } else { "a b a" };
+        assert_eq!(text(&session), expected, "{name}: replace current");
+
+        let copy = AppIntent::CopySelection {
+            expected_generation: session.coordinator.view().generation,
+            selection: Selection::new(0, 1),
+        };
+        assert!(!copy.edits_note());
     }
 }
 

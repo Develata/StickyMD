@@ -48,6 +48,8 @@ mod escape;
 mod export_runtime;
 #[cfg(test)]
 mod formula_hint_tests;
+#[cfg(test)]
+mod frozen_note_tests;
 mod guards;
 mod handler;
 #[cfg(any(test, feature = "testing"))]

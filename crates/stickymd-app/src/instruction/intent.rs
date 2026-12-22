@@ -85,6 +85,26 @@ pub enum AppIntent {
     },
 }
 
+impl AppIntent {
+    /// Whether carrying this out may change the note. A frozen note refuses these, whoever asks
+    /// (`AppSession::dispatch`).
+    pub const fn edits_note(&self) -> bool {
+        match self {
+            Self::Edit { .. }
+            | Self::Undo
+            | Self::Redo
+            | Self::CutSelection { .. }
+            | Self::PasteClipboard { .. }
+            | Self::ConvertLatexMathDelimiters { .. }
+            | Self::ReplaceLiteralMatch { .. }
+            | Self::ReplaceAllLiteral { .. }
+            | Self::ShiftLines { .. }
+            | Self::InsertNewline { .. } => true,
+            Self::CopySelection { .. } | Self::WriteClipboard { .. } => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaveReason {
     Manual,
