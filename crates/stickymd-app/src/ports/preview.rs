@@ -54,6 +54,8 @@ pub struct PreviewViewport {
     /// The notice bar's height over the viewport's bottom, in pixels: a document that fits
     /// above it does not scroll (plan 09 #vertical-scrollbars).
     pub notice_bar_px: f32,
+    /// Whether the notice bar covers a pending Reveal viewport.
+    pub notice_visible_for_reveal: bool,
     pub selection: PreviewSelection,
     pub theme: PreviewTheme,
 }

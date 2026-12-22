@@ -207,7 +207,7 @@ fn preview_scroll_uses_the_frames_end_and_missing_frames_keep_existing_rules() {
         false,
         false,
     );
-    assert_eq!(preview_y, 0.0);
+    assert_eq!(preview_y, 42.0);
 }
 
 /// P17-E03: in a Split, the Preview driven into its end room stays there and brings the Source

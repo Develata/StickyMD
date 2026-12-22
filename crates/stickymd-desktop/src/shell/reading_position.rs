@@ -2,20 +2,20 @@
 //!
 //! plan_ref: docs/plan/06_markdown_math_rendering.md#reading-position
 
-use stickymd_app::config::ViewMode;
+use stickymd_app::config::{ContentZoomPercent, ViewMode};
 use stickymd_render::preview::PreviewScrollTarget;
 use stickymd_render::scroll::ScrollAnchor;
 use winit::dpi::PhysicalSize;
 
 use super::DesktopShell;
+use crate::geometry::{PaneRect, geometry};
 use crate::host::Host;
 
 #[derive(Default)]
 pub(super) struct ReadingPositions {
     modes: [Position; 3],
-    previous_mode: Option<ViewMode>,
-    /// The window size and document scale the offsets were read under: they are pixels of it.
-    layout: Option<(PhysicalSize<u32>, f32)>,
+    previous: Option<ViewMode>,
+    layout: Option<(PhysicalSize<u32>, f64, ContentZoomPercent)>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -24,7 +24,7 @@ struct Position {
     preview: Option<f32>,
 }
 
-fn index(mode: ViewMode) -> usize {
+fn mode_index(mode: ViewMode) -> usize {
     match mode {
         ViewMode::Source => 0,
         ViewMode::Preview => 1,
@@ -39,77 +39,104 @@ pub(super) struct ViewPlacement {
 }
 
 impl<H: Host> DesktopShell<H> {
-    pub(super) fn reading_placement(&mut self, from: ViewMode, to: ViewMode) -> ViewPlacement {
-        let layout = self
-            .shell_view()
-            .map(|(size, _)| (size, self.document_scale_factor()));
+    pub(super) fn update_reading_layout(&mut self) {
+        let zoom = self.app.config().current().content_zoom_percent;
+        let layout = self.shell_view().map(|(size, dpi)| (size, dpi, zoom));
         if self.reading_positions.layout != layout {
             self.reading_positions = ReadingPositions {
                 layout,
                 ..ReadingPositions::default()
             };
         }
+    }
+
+    pub(super) fn reading_placement(&mut self, from: ViewMode, to: ViewMode) -> ViewPlacement {
+        self.update_reading_layout();
         let generation = self.app.coordinator().view().generation;
         let source = self
             .projection
             .as_ref()
-            .filter(|p| p.projected_generation() == generation);
+            .filter(|p| from != ViewMode::Preview && p.projected_generation() == generation);
         let frame = self
             .preview_frame
             .as_ref()
-            .filter(|f| f.generation() == generation);
+            .filter(|frame| from != ViewMode::Source && frame.generation() == generation);
         let sync = self.app.config().current().split_scroll_sync;
-        let mut saved = self.reading_positions.modes[index(to)];
-        let returning = self.reading_positions.previous_mode == Some(to);
-        if !returning {
-            // A pane that stays visible keeps its live offset.
-            if from != ViewMode::Preview {
-                saved.source = None;
-            }
-            if from != ViewMode::Source {
-                saved.preview = None;
-            }
+        let arriving = &mut self.reading_positions.modes[mode_index(to)];
+        if self.reading_positions.previous != Some(to) {
+            *arriving = Position::default();
         }
-        if to == ViewMode::Split && !sync && !returning {
-            saved = Position::default();
+        let saved = *arriving;
+        let (source_rewraps, preview_rewraps, preview_fills_old) = self
+            .reading_positions
+            .layout
+            .map_or((false, false, false), |(size, dpi, _)| {
+                let old = geometry(from, size, dpi as f32);
+                let new = geometry(to, size, dpi as f32);
+                let rewraps = |old: Option<PaneRect>, new: Option<PaneRect>| {
+                    old.zip(new)
+                        .is_some_and(|(old, new)| old.width != new.width)
+                };
+                (
+                    rewraps(old.source, new.source),
+                    rewraps(old.preview, new.preview),
+                    old.preview
+                        .zip(frame)
+                        .is_some_and(|(pane, frame)| super::render::fills_pane(frame, pane)),
+                )
+            });
+        self.reading_positions.previous = Some(from);
+        let leaving = &mut self.reading_positions.modes[mode_index(from)];
+        leaving.source = source.map(|p| {
+            let scroll = p.scroll();
+            (scroll.line, scroll.vertical, scroll.horizontal)
+        });
+        // A visit cut short before its restored frame arrived still has its exact offset.
+        if preview_fills_old {
+            leaving.preview = Some(self.preview_scroll_y);
         }
-        self.reading_positions.previous_mode = Some(from);
-        let leaving = &mut self.reading_positions.modes[index(from)];
-        *leaving = Position {
-            source: source.filter(|_| from != ViewMode::Preview).map(|p| {
-                let scroll = p.scroll();
-                (scroll.line, scroll.vertical, scroll.horizontal)
-            }),
-            // A visit that never showed its new frame has no new offset to remember.
-            preview: if from != ViewMode::Source && frame.is_some() {
-                Some(self.preview_scroll_y)
-            } else {
-                leaving.preview
-            },
-        };
-        let align_new_pane = from != ViewMode::Split && (to != ViewMode::Split || sync);
+
+        let source_anchor = || source.map(|p| p.scroll_anchor());
+        let preview_anchor =
+            || frame.and_then(|frame| frame.scroll_anchor_at_y(self.preview_scroll_y));
+        let align_new_pane = to != ViewMode::Split || sync;
         ViewPlacement {
             saved,
-            source_top: if align_new_pane && from == ViewMode::Preview && saved.source.is_none() {
-                frame.and_then(|frame| frame.scroll_anchor_at_y(frame.scroll_y()))
+            source_top: if saved.source.is_some() || to == ViewMode::Preview {
+                None
+            } else if source_rewraps {
+                source_anchor()
+            } else if from == ViewMode::Preview && align_new_pane {
+                preview_anchor()
             } else {
                 None
             },
-            preview_top: if align_new_pane && from == ViewMode::Source && saved.preview.is_none() {
-                source.map(|p| p.scroll_anchor())
+            preview_top: if saved.preview.is_some() || to == ViewMode::Source {
+                None
+            } else if preview_rewraps {
+                preview_anchor()
+            } else if from == ViewMode::Source && align_new_pane {
+                source_anchor()
             } else {
                 None
             },
         }
     }
 
-    pub(super) fn place_reading_view(&mut self, mode: ViewMode, placement: ViewPlacement) {
+    pub(super) fn place_reading_view(
+        &mut self,
+        from: ViewMode,
+        mode: ViewMode,
+        placement: ViewPlacement,
+    ) {
         if mode != ViewMode::Preview
             && let Some(source) = &mut self.projection
         {
             if let Some((line, vertical, horizontal)) = placement.saved.source {
                 source.restore_scroll(line, vertical, horizontal);
-            } else if let Some(anchor) = placement.source_top {
+            } else if let Some(anchor) = placement.source_top
+                && (from == ViewMode::Preview || source.scroll_anchor() != anchor)
+            {
                 let _ = source.scroll_to_anchor(anchor);
             }
             let scroll = source.scroll();

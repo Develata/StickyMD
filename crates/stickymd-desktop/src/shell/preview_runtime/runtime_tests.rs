@@ -38,6 +38,7 @@ fn receipt_application_rejects_every_stale_viewport_field_without_replacing_fram
         scroll_y: 420.0,
         alignment: None,
         notice_bar_px: 0.0,
+        notice_visible_for_reveal: false,
         selection: PreviewSelection {
             anchor: 2,
             active: 7,
@@ -188,6 +189,7 @@ fn horizontal_receipts_cannot_replace_a_newer_requested_offset() {
         scroll_y: 0.0,
         alignment: None,
         notice_bar_px: 0.0,
+        notice_visible_for_reveal: false,
         selection: PreviewSelection::default(),
         theme: PreviewTheme::Light,
     };

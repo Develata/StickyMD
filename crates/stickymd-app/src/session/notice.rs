@@ -66,12 +66,19 @@ impl AppSession {
 
     /// What the notice bar shows now, if anything.
     pub fn notice_view(&self) -> Option<NoticeView<'_>> {
-        self.notices.view(
-            &self.derived_notice_facts(),
-            self.persistence
-                .unresolved_failure()
-                .map(|fault| fault.text.as_str()),
-        )
+        self.notices
+            .view(&self.derived_notice_facts(), self.save_fault_text())
+    }
+
+    pub fn notice_is_visible(&self) -> bool {
+        self.notices
+            .is_visible(&self.derived_notice_facts(), self.save_fault_text())
+    }
+
+    fn save_fault_text(&self) -> Option<&str> {
+        self.persistence
+            .unresolved_failure()
+            .map(|fault| fault.text.as_str())
     }
 
     /// When the shown timed notice ends.

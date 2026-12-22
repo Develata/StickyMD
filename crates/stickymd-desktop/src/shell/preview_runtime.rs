@@ -6,12 +6,12 @@
 use stickymd_app::flow::PreviewFlowError;
 use stickymd_app::flow::notice::Notice;
 use stickymd_core::Generation;
-use stickymd_render::preview::{PreviewSelection, PreviewTheme};
+use stickymd_render::preview::{PreviewScrollTarget, PreviewSelection, PreviewTheme};
 use tiny_skia::Pixmap;
 use winit::dpi::PhysicalSize;
 
 use super::DesktopShell;
-use crate::geometry::{ViewGeometry, geometry};
+use crate::geometry::{PaneRect, ViewGeometry, geometry};
 use crate::host::{DesktopEvent, Host};
 use stickymd_app::config::ViewMode;
 use stickymd_app::execution::PreviewWorker;
@@ -70,7 +70,7 @@ impl<H: Host> DesktopShell<H> {
         self.preview_selection = PreviewSelection::default();
         self.sync_preedit();
         self.configure_viewports();
-        self.place_reading_view(mode, placement);
+        self.place_reading_view(from, mode, placement);
     }
 
     pub(super) fn on_preview_document_changed(
@@ -168,6 +168,7 @@ impl<H: Host> DesktopShell<H> {
     }
 
     pub(super) fn configure_viewports(&mut self) {
+        self.update_reading_layout();
         self.app.validate_preview_alignment();
         let Some(geometry) = self.view_geometry() else {
             return;
@@ -197,35 +198,37 @@ impl<H: Host> DesktopShell<H> {
         // Released frames mean a hidden window: a job now would lay out and paint a window-sized
         // pane for nothing. The show asks again for the current generation
         // (`show_preview_action`), and the schedule keeps no in-flight state to unblock.
-        if self.frames_released || self.app.preview_debouncing() {
+        if self.frames_released {
             return;
         }
-        match action {
+        let Some(pane) = self.view_geometry().and_then(|geometry| geometry.preview) else {
+            return;
+        };
+        if self.app.preview_debouncing()
+            && self
+                .preview_frame
+                .as_ref()
+                .is_some_and(|frame| super::render::fills_pane(frame, pane))
+        {
+            return;
+        }
+        let viewport = self.preview_viewport_for(pane);
+        let job = match action {
             PreviewAction::Build(generation) => {
                 let snapshot = self.app.coordinator().snapshot();
                 if snapshot.generation != generation {
                     return;
                 }
-                let Some(viewport) = self.preview_viewport() else {
-                    return;
-                };
-                self.ensure_preview_worker();
-                if let Some(worker) = self.app.preview_worker() {
-                    worker.submit(PreviewJob::Build { snapshot, viewport });
-                }
+                PreviewJob::Build { snapshot, viewport }
             }
-            PreviewAction::Relayout(generation) => {
-                let Some(viewport) = self.preview_viewport() else {
-                    return;
-                };
-                self.ensure_preview_worker();
-                if let Some(worker) = self.app.preview_worker() {
-                    worker.submit(PreviewJob::Relayout {
-                        generation,
-                        viewport,
-                    });
-                }
-            }
+            PreviewAction::Relayout(generation) => PreviewJob::Relayout {
+                generation,
+                viewport,
+            },
+        };
+        self.ensure_preview_worker();
+        if let Some(worker) = self.app.preview_worker() {
+            worker.submit(job);
         }
     }
 
@@ -260,8 +263,18 @@ impl<H: Host> DesktopShell<H> {
 
     pub(super) fn preview_viewport(&self) -> Option<PreviewViewport> {
         let pane = self.view_geometry()?.preview?;
+        Some(self.preview_viewport_for(pane))
+    }
+
+    fn preview_viewport_for(&self, pane: PaneRect) -> PreviewViewport {
         let scale = self.document_scale_factor();
-        Some(PreviewViewport {
+        let alignment = self.app.preview_alignment();
+        let notice_bar_px = crate::controls::NOTICE_BAR_HEIGHT_DIP
+            * self.shell_dpi().unwrap_or(1.0).max(0.5) as f32;
+        let notice_visible_for_reveal = alignment
+            .is_some_and(|a| matches!(a.target, PreviewScrollTarget::Reveal { .. }))
+            && self.app.notice_is_visible();
+        PreviewViewport {
             horizontal: self.preview_horizontal.offsets.for_layout(
                 self.app.coordinator().view().generation,
                 pane.width.max(1),
@@ -271,10 +284,9 @@ impl<H: Host> DesktopShell<H> {
             height_px: pane.height.max(1),
             scale,
             scroll_y: self.preview_scroll_y,
-            alignment: self.app.preview_alignment(),
-            // The bar is laid out in window DIP, whatever the Content Zoom (plan 09 #notices).
-            notice_bar_px: crate::controls::NOTICE_BAR_HEIGHT_DIP
-                * self.shell_dpi().unwrap_or(1.0) as f32,
+            alignment,
+            notice_bar_px,
+            notice_visible_for_reveal,
             selection: selection_for_generation(
                 self.preview_frame.as_ref().map(|frame| frame.generation()),
                 self.app.coordinator().view().generation,
@@ -285,7 +297,7 @@ impl<H: Host> DesktopShell<H> {
             } else {
                 PreviewTheme::Light
             },
-        })
+        }
     }
 }
 

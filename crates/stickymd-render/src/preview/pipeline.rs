@@ -87,7 +87,7 @@ pub struct PreviewPipeline {
     /// The notice bar's height over the viewport's bottom: a document that fits above it does
     /// not scroll (plan 09 #vertical-scrollbars).
     notice_bar_px: f32,
-    scroll_target: Option<super::PreviewScrollTarget>,
+    scroll_target: Option<(super::PreviewScrollTarget, bool)>,
     image_horizontal: super::PreviewHorizontalOffsets,
 }
 
@@ -108,8 +108,12 @@ impl PreviewPipeline {
     }
 
     /// Set the placement for the next worker request.
-    pub fn set_scroll_target(&mut self, target: Option<super::PreviewScrollTarget>) {
-        self.scroll_target = target;
+    pub fn set_scroll_target(
+        &mut self,
+        target: Option<super::PreviewScrollTarget>,
+        notice_visible: bool,
+    ) {
+        self.scroll_target = target.map(|target| (target, notice_visible));
     }
 
     pub fn new() -> Self {
@@ -355,11 +359,16 @@ impl PreviewPipeline {
         let effective_scroll = |layout: &LaidOutDocument| {
             let end = super::PreviewEnd::new(layout.height_px, viewport_height, notice_height);
             let scroll = end.clamp(scroll_y);
-            target.map_or(scroll, |target| {
+            target.map_or(scroll, |(target, notice_visible)| {
+                let visible_height = if notice_visible {
+                    (viewport_height - notice_height).max(0.0)
+                } else {
+                    viewport_height
+                };
                 end.clamp(
                     layout
                         .projection
-                        .aligned_scroll(layout, target, scroll, viewport_height),
+                        .aligned_scroll(layout, target, scroll, visible_height),
                 )
             })
         };
@@ -393,6 +402,7 @@ impl PreviewPipeline {
                 .ok_or(PreviewPipelineError::NoDocument)?;
             let tree = self.tree.as_ref().ok_or(PreviewPipelineError::NoDocument)?;
             let band = image_band(effective_scroll_y, height_px, scale);
+            let first_band = self.image_band == (0.0, 0.0);
             let refreshed = !needs_image_source_refresh
                 && self.layout.as_mut().is_some_and(|layout| {
                     layout.theme == theme
@@ -403,6 +413,7 @@ impl PreviewPipeline {
                                 &mut self.image_cache,
                                 band,
                                 &horizontal,
+                                first_band,
                             )
                         })
                 });
@@ -461,6 +472,10 @@ impl PreviewPipeline {
             ));
             self.layout_has_image_source = image_source_available;
             self.counters.layouts = self.counters.layouts.saturating_add(1);
+            if target.is_some() {
+                effective_scroll_y =
+                    effective_scroll(self.layout.as_ref().expect("installed layout"));
+            }
         }
         let layout = self
             .layout

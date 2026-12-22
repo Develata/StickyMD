@@ -77,26 +77,49 @@ impl TextLayout {
         Some((row.top, row.bottom()))
     }
 
-    /// The visual row for a byte in a directly mapped text span.
+    /// The shaped row of the nearest mapped text at or before the caret.
     pub(super) fn source_row(
         &self,
         source: &str,
         display: &str,
         byte: usize,
-    ) -> Option<(f32, f32)> {
-        let visual = self.segments.iter().find_map(|segment| {
-            let range = segment.source_range?;
-            if segment.object || byte < range.start || byte > range.end {
-                return None;
-            }
-            let text = range.text(source)?;
-            if segment.visual_range.len() != text.len()
-                || display.get(segment.selection_range.clone())? != text
-            {
-                return None;
-            }
-            Some(segment.visual_range.start + (byte - range.start).saturating_sub(1))
-        })?;
+    ) -> Option<(usize, (f32, f32))> {
+        let (at, visual) = self
+            .segments
+            .iter()
+            .filter_map(|segment| {
+                let range = segment.source_range?;
+                if segment.object || byte < range.start {
+                    return None;
+                }
+                let original = range.text(source)?;
+                let rendered = display.get(segment.selection_range.clone())?;
+                if segment.visual_range.len() != rendered.len() {
+                    return None;
+                }
+                // An escape can follow literal text within the same parser span.
+                let rendered = rendered.trim_end();
+                let mapped = if original.starts_with(rendered) {
+                    rendered.len()
+                } else {
+                    let prefix = original
+                        .bytes()
+                        .zip(rendered.bytes())
+                        .take_while(|(source, display)| source == display)
+                        .count();
+                    rendered.floor_char_boundary(prefix)
+                };
+                if mapped == 0 {
+                    return None;
+                }
+                let relative = (byte - range.start).min(mapped);
+                Some((
+                    range.start + relative,
+                    segment.visual_range.start + relative.saturating_sub(1),
+                ))
+            })
+            .rev()
+            .max_by_key(|(at, _)| *at)?;
         let index = self.shaped.rows.partition_point(|row| {
             self.shaped.run(row).is_some_and(|run| {
                 let end = run.glyphs.iter().map(|glyph| glyph.end).max().unwrap_or(0);
@@ -108,7 +131,7 @@ impl TextLayout {
             .rows
             .get(index)
             .or_else(|| self.shaped.rows.last())?;
-        Some((row.top, row.bottom()))
+        Some((at, (row.top, row.bottom())))
     }
 
     #[cfg(test)]

@@ -141,7 +141,7 @@ fn top_alignment_selects_the_lazy_image_band_before_the_first_paint() {
         line_ending: LineEnding::Lf,
     };
     let mut pipeline = PreviewPipeline::new();
-    pipeline.set_scroll_target(Some(super::super::PreviewScrollTarget::Top(anchor)));
+    pipeline.set_scroll_target(Some(super::super::PreviewScrollTarget::Top(anchor)), false);
     let frame = pipeline
         .build_with_image_source(
             &document,
@@ -182,9 +182,10 @@ fn reveal_finds_the_shaped_row_in_wrapped_text_and_the_line_in_fenced_code() {
             line_ending: LineEnding::Lf,
         };
         let mut pipeline = PreviewPipeline::new();
-        pipeline.set_scroll_target(Some(super::super::PreviewScrollTarget::Reveal {
-            source_byte,
-        }));
+        pipeline.set_scroll_target(
+            Some(super::super::PreviewScrollTarget::Reveal { source_byte }),
+            false,
+        );
         let frame = pipeline
             .build(
                 &document,
@@ -957,4 +958,108 @@ fn wide_table_images_release_hidden_columns_and_load_new_columns_without_relayou
     pipeline.set_horizontal_offsets(pipeline.horizontal_offsets.with_offset(code, 60.0));
     paint(&mut pipeline, &images, 0.0);
     assert_eq!(images.loads.get(), loads);
+}
+
+#[test]
+fn reveal_uses_the_whole_shaped_row_next_to_unmapped_markdown() {
+    for (before_caret, after_caret, expected_text) in [
+        ("TARGET `co", "de` ", "TARGET"),
+        ("TARGET \\*", " ", "TARGET"),
+        ("**TARGET**", "\n", "TARGET"),
+        ("**TARGET** ", "\n", "TARGET"),
+    ] {
+        let prefix = "wide enough to wrap ".repeat(100);
+        let source_byte = prefix.len() + before_caret.len();
+        let document = DocumentSnapshot {
+            text: Arc::from(format!(
+                "{prefix}{before_caret}{after_caret}[link](https://example.test/{}) {}",
+                "x".repeat(400),
+                "more wrapped words ".repeat(40)
+            )),
+            generation: Generation::initial(),
+            line_ending: LineEnding::Lf,
+        };
+        let mut pipeline = PreviewPipeline::new();
+        let reference = pipeline
+            .build(
+                &document,
+                400,
+                4000,
+                1.0,
+                0.0,
+                PreviewSelection::default(),
+                PreviewTheme::Light,
+            )
+            .unwrap();
+        let display = reference.text().find(expected_text).unwrap();
+        let row = reference
+            .index()
+            .boxes()
+            .iter()
+            .find(|item| item.selection_range.contains(&display))
+            .unwrap()
+            .rect;
+        assert!(row.y > 400.0, "{before_caret}");
+        pipeline.set_scroll_target(
+            Some(super::super::PreviewScrollTarget::Reveal { source_byte }),
+            false,
+        );
+        let frame = pipeline
+            .paint(
+                Generation::initial(),
+                400,
+                0.0,
+                PreviewSelection::default(),
+                PreviewTheme::Light,
+            )
+            .unwrap();
+        assert_eq!(frame.scroll_y() + 400.0, row.bottom(), "{before_caret}");
+    }
+}
+
+#[test]
+fn alignment_is_recomputed_when_the_image_band_changes_geometry() {
+    let images = Images::new();
+    let prefix = "![image](image.png)\n\n";
+    let document = DocumentSnapshot {
+        text: Arc::from(format!("{prefix}{}", "paragraph\n\n".repeat(100))),
+        generation: Generation::initial(),
+        line_ending: LineEnding::Lf,
+    };
+    let mut pipeline = build(&document, &images);
+    let anchor = crate::scroll::ScrollAnchor::point(prefix.len() + 50 * "paragraph\n\n".len());
+    let old = paint(&mut pipeline, &images, 0.0)
+        .y_for_scroll_anchor(anchor)
+        .unwrap();
+    *images.bytes.borrow_mut() = None;
+    pipeline.set_scroll_target(Some(super::super::PreviewScrollTarget::Top(anchor)), false);
+    let frame = paint(&mut pipeline, &images, 0.0);
+    let updated = frame.y_for_scroll_anchor(anchor).unwrap();
+    assert_eq!(pipeline.counters().layouts, 2);
+    assert_ne!(updated, old);
+    assert_eq!(frame.scroll_y(), updated);
+}
+
+#[test]
+fn a_fresh_targeted_build_with_a_missing_image_only_lays_out_once() {
+    let images = Images::new();
+    *images.bytes.borrow_mut() = None;
+    let document = fixture();
+    let anchor = crate::scroll::ScrollAnchor::point(document.text.find("Section 40").unwrap());
+    let mut pipeline = PreviewPipeline::new();
+    pipeline.set_scroll_target(Some(super::super::PreviewScrollTarget::Top(anchor)), false);
+    let frame = pipeline
+        .build_with_image_source(
+            &document,
+            640,
+            300,
+            1.0,
+            0.0,
+            PreviewSelection::default(),
+            PreviewTheme::Light,
+            Some(&images),
+        )
+        .unwrap();
+    assert_eq!(frame.scroll_y(), frame.y_for_scroll_anchor(anchor).unwrap());
+    assert_eq!(pipeline.counters().layouts, 1);
 }

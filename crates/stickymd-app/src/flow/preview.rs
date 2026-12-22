@@ -176,6 +176,12 @@ impl PreviewCoordinator {
         self.applied_generation
     }
 
+    /// A matching frame can arrive before the typing deadline when the pane needs a fill.
+    pub(super) fn consume_frame_request(&mut self) {
+        self.scheduled = None;
+        self.alignment = None;
+    }
+
     /// What a viewport change needs: a repaint of the applied layout, or the first build.
     pub fn viewport_action(&self, generation: Generation) -> PreviewAction {
         if self.applied_generation == Some(generation) {

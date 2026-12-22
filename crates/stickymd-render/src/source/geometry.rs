@@ -63,6 +63,10 @@ impl SourceProjection {
 
     /// Maps the viewport top to a generation-local canonical source byte.
     pub fn scroll_anchor(&self) -> ScrollAnchor {
+        let scroll = self.scroll();
+        if scroll.line == 0 && scroll.vertical == 0.0 {
+            return ScrollAnchor::point(0);
+        }
         let byte = self.hit_test(self.padding(), self.padding());
         ScrollAnchor::point(byte)
     }

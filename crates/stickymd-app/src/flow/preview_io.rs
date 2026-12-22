@@ -169,9 +169,9 @@ impl PreviewIo<'_> {
                     == PreviewAdmission::Apply =>
             {
                 *self.scroll_y = frame.scroll_y();
-                if viewport.alignment.take().is_some() {
-                    self.flow.cancel_alignment(true);
-                }
+                self.flow.consume_frame_request();
+                viewport.alignment = None;
+                viewport.notice_visible_for_reveal = false;
                 viewport.scroll_y = *self.scroll_y;
                 *self.selection = selection_for_generation(
                     self.frame.as_ref().map(|previous| previous.generation()),

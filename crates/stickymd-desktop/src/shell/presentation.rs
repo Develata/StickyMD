@@ -140,6 +140,7 @@ impl<H: Host> DesktopShell<H> {
         // Presses are counted by physical distance, and a DPI change comes through here.
         self.source_clicks.reset();
         if size.width == 0 || size.height == 0 {
+            self.update_reading_layout();
             return;
         }
         self.cancel_scrollbar_drag();

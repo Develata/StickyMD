@@ -59,19 +59,20 @@ impl ScrollApplication<'_> {
                     source_moved = source.scroll() != before;
                 }
             }
-            ScrollPane::Preview => match request {
-                ScrollRequest::Fraction(fraction) => {
-                    if let Some(frame) = self.frame {
+            ScrollPane::Preview => {
+                let Some(frame) = self.frame else {
+                    return false;
+                };
+                match request {
+                    ScrollRequest::Fraction(fraction) => {
                         *self.preview_y = preview_offset_at(fraction, frame.end());
                     }
+                    ScrollRequest::Pixels(pixels) => {
+                        *self.preview_y = preview_offset_by(*self.preview_y, pixels, frame.end());
+                    }
+                    ScrollRequest::Reveal(_) => {}
                 }
-                ScrollRequest::Pixels(pixels) => {
-                    *self.preview_y = self.frame.map_or(0.0, |frame| {
-                        preview_offset_by(*self.preview_y, pixels, frame.end())
-                    });
-                }
-                ScrollRequest::Reveal(_) => {}
-            },
+            }
         }
         let sync = mode == ViewMode::Split
             && sync_enabled

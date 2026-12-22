@@ -46,6 +46,9 @@ impl PreviewScrollIndex {
     pub fn anchor_at_y(&self, y: f32) -> Option<ScrollAnchor> {
         let index = self.anchors.partition_point(|anchor| anchor.bottom <= y);
         let anchor = self.anchors.get(index).or_else(|| self.anchors.last())?;
+        if y <= 0.0 {
+            return Some(ScrollAnchor::point(0));
+        }
         let height = (anchor.bottom - anchor.top).max(1.0);
         Some(ScrollAnchor::new(
             anchor.source_range.start,
@@ -56,6 +59,9 @@ impl PreviewScrollIndex {
 
     pub fn y_for_anchor(&self, anchor: ScrollAnchor) -> Option<f32> {
         let item = self.for_byte(anchor.source_byte)?;
+        if anchor == ScrollAnchor::point(0) {
+            return Some(0.0);
+        }
         let fraction = if anchor.source_end > anchor.source_byte {
             anchor.block_fraction
         } else {
@@ -90,18 +96,22 @@ impl PreviewScrollIndex {
         display: &str,
         byte: usize,
     ) -> Option<(f32, f32)> {
-        let anchor = self.for_byte(byte)?;
-        // A caret at a span's end belongs to the preceding visible text.
-        let previous = byte.checked_sub(1).and_then(|byte| self.for_byte(byte));
-        if let Some(previous) = previous.filter(|previous| previous.source_range.end == byte)
-            && let Some(band) = block_band(layout, previous.block, copy, display, byte)
-        {
-            return Some(band);
+        // A caret at a block's end still belongs to that block.
+        let index = self
+            .anchors
+            .partition_point(|anchor| anchor.source_range.end < byte);
+        let mut index = index.min(self.anchors.len().checked_sub(1)?);
+        if index > 0 && self.anchors[index].source_range.start > byte {
+            index -= 1;
         }
-        block_band(layout, anchor.block, copy, display, byte).or_else(|| {
-            let y = self.y_for_anchor(ScrollAnchor::point(byte))?;
-            Some((y, y))
-        })
+        self.anchors[..=index]
+            .iter()
+            .rev()
+            .find_map(|anchor| block_band(layout, anchor.block, copy, display, byte))
+            .or_else(|| {
+                let anchor = self.anchors[index];
+                Some((anchor.top, anchor.bottom))
+            })
     }
 }
 
@@ -113,28 +123,31 @@ fn block_band(
     byte: usize,
 ) -> Option<(f32, f32)> {
     let block = layout.blocks.get(block_index)?;
-    block
-        .boxes
-        .iter()
-        .find_map(|item| {
-            let range = item.source_range?;
-            (range.start <= byte && byte <= range.end)
-                .then(|| item.hit_row.unwrap_or((item.rect.y, item.rect.bottom())))
+    let literal_line = copy.literal_line(display, block_index, byte);
+    let text = block.chunks.iter().filter_map(|chunk| {
+        let LayoutContent::Text(text) = &chunk.content else {
+            return None;
+        };
+        let (at, (top, bottom)) = if let Some(line) = literal_line {
+            (byte, text.logical_row(line)?)
+        } else {
+            text.source_row(copy.source(), display, byte)?
+        };
+        Some((at, (chunk.y + top, chunk.y + bottom)))
+    });
+    let objects = block.boxes.iter().filter_map(|item| {
+        let range = item.source_range?;
+        (range.start <= byte).then(|| {
+            (
+                byte.min(range.end),
+                item.hit_row.unwrap_or((item.rect.y, item.rect.bottom())),
+            )
         })
-        .or_else(|| {
-            let literal_line = copy.literal_line(display, block_index, byte);
-            block.chunks.iter().find_map(|chunk| {
-                let LayoutContent::Text(text) = &chunk.content else {
-                    return None;
-                };
-                let (top, bottom) = if let Some(line) = literal_line {
-                    text.logical_row(line)
-                } else {
-                    text.source_row(copy.source(), display, byte)
-                }?;
-                Some((chunk.y + top, chunk.y + bottom))
-            })
-        })
+    });
+    objects
+        .chain(text)
+        .max_by_key(|(at, _)| *at)
+        .map(|(_, band)| band)
 }
 
 #[cfg(test)]

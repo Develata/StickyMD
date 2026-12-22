@@ -220,6 +220,7 @@ fn runtime_an_edit_keeps_a_source_drag_and_a_stale_preview_ends_its_own() {
             scroll_y: app.preview_scroll_y,
             alignment: None,
             notice_bar_px: 0.0,
+            notice_visible_for_reveal: false,
             selection: PreviewSelection::default(),
             theme: PreviewTheme::Light,
         };

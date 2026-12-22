@@ -316,10 +316,7 @@ impl<H: Host> DesktopShell<H> {
     }
 
     fn document_scale_factor(&self) -> f32 {
-        let dpi = self
-            .window
-            .as_ref()
-            .map_or(1.0, |window| window.scale_factor() as f32);
+        let dpi = self.shell_dpi().map_or(1.0, |dpi| dpi as f32);
         dpi * self.app.config().current().content_zoom_percent.factor()
     }
 

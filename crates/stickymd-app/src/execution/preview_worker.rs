@@ -208,7 +208,10 @@ fn execute(
     let viewport = job.viewport();
     pipeline.set_horizontal_offsets(viewport.horizontal);
     pipeline.set_notice_bar_height(viewport.notice_bar_px);
-    pipeline.set_scroll_target(viewport.alignment.map(|alignment| alignment.target));
+    pipeline.set_scroll_target(
+        viewport.alignment.map(|alignment| alignment.target),
+        viewport.notice_visible_for_reveal,
+    );
     match job {
         PreviewJob::Build { snapshot, viewport } => pipeline.build_with_image_source(
             &snapshot,
@@ -278,6 +281,7 @@ mod tests {
             scroll_y: 0.0,
             alignment: None,
             notice_bar_px: 0.0,
+            notice_visible_for_reveal: false,
             selection: PreviewSelection::default(),
             theme: PreviewTheme::Light,
         }
