@@ -98,6 +98,28 @@ impl SourceProjection {
         self.nearest_grapheme_boundary(byte)
     }
 
+    /// Where the character under the point starts. `hit_test` answers the nearest boundary, which
+    /// on a character's trailing half is its end; a word or line pick needs the character itself.
+    /// `boundary` is what a hit test answered for this point. It stays put at a line's start and
+    /// past a line's end.
+    pub fn character_under(&self, boundary: usize, x_px: f32, y_px: f32) -> usize {
+        let before = self.canonical[..boundary].chars().next_back();
+        if before.is_none_or(|character| character == '\n') {
+            return boundary;
+        }
+        let trailing_half = self.caret_rect(boundary).is_some_and(|caret| {
+            // A boundary at a wrapped row's end is laid out at the start of the row below.
+            caret.y > y_px || (caret.x > x_px && y_px < caret.y + caret.height)
+        });
+        if !trailing_half {
+            return boundary;
+        }
+        self.canonical[..boundary]
+            .grapheme_indices(true)
+            .next_back()
+            .map_or(boundary, |(start, _)| start)
+    }
+
     /// `hit_test` for a point that may lie above or below the visible rows, as a pointer dragged
     /// past the pane does (plan 09 #drag-selection-autoscroll). Past its runs cosmic-text answers
     /// the end of the last run's whole logical line, or byte 0 of the first run's line, which for

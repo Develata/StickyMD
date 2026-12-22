@@ -89,3 +89,37 @@ fn below_a_row_that_ends_its_line_the_hit_is_that_end() {
         );
     }
 }
+
+/// The character under the pointer is the same over both its halves, on a wrapped row's last
+/// character too, and there is none past a line's end.
+#[test]
+fn the_character_under_the_pointer_covers_both_its_halves() {
+    let text = format!("ab 中文🙂 e\u{301}x\n{}", "word ".repeat(40));
+    let projection = projection(&text);
+    let first_end = text.find('\n').unwrap();
+    // The window point of a laid out one, from the first caret.
+    let origin = projection.caret_rect(0).unwrap();
+    let mut checked = 0;
+    for run in projection.buffer.layout_runs() {
+        let line = if run.line_i == 0 { 0 } else { first_end + 1 };
+        for glyph in run.glyphs {
+            // A wrapped row's trailing blank may hang past the pane.
+            if &run.text[glyph.start..glyph.end] == " " {
+                continue;
+            }
+            for part in [0.2, 0.8] {
+                let x = origin.x + glyph.x + glyph.w * part;
+                let y = origin.y + run.line_top + 4.0;
+                let hit = projection.hit_test(x, y);
+                let under = projection.character_under(hit, x, y);
+                assert_eq!(under, line + glyph.start, "{part} of {glyph:?}");
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 100, "{checked}");
+    let past = (WIDTH as f32 - 2.0, origin.y + 4.0);
+    let hit = projection.hit_test(past.0, past.1);
+    assert_eq!(hit, first_end);
+    assert_eq!(projection.character_under(hit, past.0, past.1), first_end);
+}

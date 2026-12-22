@@ -17,7 +17,7 @@ use crate::input::Keymap;
 
 const SIZE: PhysicalSize<u32> = PhysicalSize::new(900, 600);
 
-fn press_key(
+pub(super) fn press_key(
     app: &mut HeadlessApp,
     modifiers: ModifiersState,
     code: KeyCode,
@@ -37,7 +37,7 @@ fn press_key(
     app.modifiers = ModifiersState::empty();
 }
 
-fn plain(app: &mut HeadlessApp, code: KeyCode, text: Option<&'static str>) {
+pub(super) fn plain(app: &mut HeadlessApp, code: KeyCode, text: Option<&'static str>) {
     press_key(app, ModifiersState::empty(), code, text);
 }
 
@@ -55,12 +55,15 @@ fn click_query(app: &mut HeadlessApp) {
     click(app, f64::from(field.x) + 2.0, f64::from(field.y) + 5.0);
 }
 
-fn note(app: &HeadlessApp) -> &str {
+pub(super) fn note(app: &HeadlessApp) -> &str {
     app.app.coordinator().view().text
 }
 
-fn in_view(text: &str, mode: ViewMode) -> HeadlessApp {
-    let mut app = fixture(text);
+pub(super) fn in_view(text: &str, mode: ViewMode) -> HeadlessApp {
+    shown(fixture(text), mode)
+}
+
+pub(super) fn shown(mut app: HeadlessApp, mode: ViewMode) -> HeadlessApp {
     app.headless_view = Some((SIZE, 1.0));
     app.app.config.update(|c| c.view_mode = mode).unwrap();
     app.app.editor.focused = true;
@@ -77,7 +80,7 @@ fn searching(mode: ViewMode) -> HeadlessApp {
     app
 }
 
-fn compose_in_note(app: &mut HeadlessApp) {
+pub(super) fn compose_in_note(app: &mut HeadlessApp) {
     let generation = app.app.coordinator().view().generation;
     app.app.editor.handle_ime(ImeSignal::Enabled, generation, 1);
     app.app.editor.handle_ime(

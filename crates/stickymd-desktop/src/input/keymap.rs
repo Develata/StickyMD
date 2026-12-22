@@ -62,8 +62,19 @@ pub enum KeyCommand {
     OpenReplace,
     Undo,
     Redo,
-    LineBoundary { end: bool },
-    DocumentBoundary { end: bool },
+    LineBoundary {
+        end: bool,
+    },
+    DocumentBoundary {
+        end: bool,
+    },
+    /// A word-wise caret step (plan 07 #common-editing).
+    Word {
+        forward: bool,
+    },
+    DeleteWord {
+        forward: bool,
+    },
     Quit,
 }
 
@@ -82,6 +93,17 @@ fn ctrl_command_key(code: Option<KeyCode>, modifiers: ModifiersState) -> Option<
         Some(KeyCode::KeyY) => Some(KeyCommand::Redo),
         Some(KeyCode::Home) => Some(KeyCommand::DocumentBoundary { end: false }),
         Some(KeyCode::End) => Some(KeyCommand::DocumentBoundary { end: true }),
+        _ => word_command(code),
+    }
+}
+
+/// The word keys, once the desktop's word modifier is held: Ctrl on Windows, Option on macOS.
+fn word_command(code: Option<KeyCode>) -> Option<KeyCommand> {
+    match code? {
+        KeyCode::ArrowLeft => Some(KeyCommand::Word { forward: false }),
+        KeyCode::ArrowRight => Some(KeyCommand::Word { forward: true }),
+        KeyCode::Backspace => Some(KeyCommand::DeleteWord { forward: false }),
+        KeyCode::Delete => Some(KeyCommand::DeleteWord { forward: true }),
         _ => None,
     }
 }
@@ -97,6 +119,9 @@ fn cmd_command_key(code: Option<KeyCode>, modifiers: ModifiersState) -> Option<K
         && !modifiers.control_key()
     {
         return Some(KeyCommand::OpenReplace);
+    }
+    if modifiers.alt_key() && !modifiers.super_key() && !modifiers.control_key() {
+        return word_command(code);
     }
     if !cmd_shortcut_held(modifiers) {
         return None;
@@ -304,6 +329,16 @@ mod tests {
         );
     }
 
+    const WORD_KEYS: [(KeyCode, KeyCommand); 4] = [
+        (KeyCode::ArrowLeft, KeyCommand::Word { forward: false }),
+        (KeyCode::ArrowRight, KeyCommand::Word { forward: true }),
+        (
+            KeyCode::Backspace,
+            KeyCommand::DeleteWord { forward: false },
+        ),
+        (KeyCode::Delete, KeyCommand::DeleteWord { forward: true }),
+    ];
+
     /// Pins the Windows keys now that they come from a table.
     #[test]
     fn the_ctrl_table_keeps_the_windows_commands() {
@@ -338,13 +373,34 @@ mod tests {
         assert!(!(table.shortcut_held)(ctrl | ModifiersState::ALT));
         assert!(!(table.shortcut_held)(ModifiersState::SUPER));
         assert_eq!((table.command_key)(Some(KeyCode::KeyQ), ctrl), None);
-        assert_eq!((table.command_key)(Some(KeyCode::ArrowLeft), ctrl), None);
+        // AltGr with a word key is not a word step.
+        for (code, command) in WORD_KEYS {
+            assert_eq!((table.command_key)(Some(code), ctrl), Some(command));
+            for modifiers in [
+                ModifiersState::empty(),
+                ModifiersState::ALT,
+                ctrl | ModifiersState::ALT,
+            ] {
+                assert_eq!((table.command_key)(Some(code), modifiers), None);
+            }
+        }
     }
 
     #[test]
     fn the_cmd_table_follows_macos_conventions() {
         let table = Keymap::cmd_standard();
         let cmd = ModifiersState::SUPER;
+        for (code, command) in WORD_KEYS {
+            let option = ModifiersState::ALT;
+            assert_eq!((table.command_key)(Some(code), option), Some(command));
+            assert_eq!(
+                (table.command_key)(Some(code), option | ModifiersState::SHIFT),
+                Some(command)
+            );
+            for modifiers in [ModifiersState::CONTROL, option | cmd] {
+                assert_eq!((table.command_key)(Some(code), modifiers), None);
+            }
+        }
         let key = |code, modifiers| (table.command_key)(Some(code), modifiers);
         assert_eq!(key(KeyCode::KeyF, cmd), Some(KeyCommand::OpenFind));
         assert_eq!(

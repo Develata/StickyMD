@@ -10,7 +10,6 @@
 //!
 //! plan_ref: docs/plan/09_windows_shell.md#drag-selection-autoscroll
 
-use stickymd_core::Selection;
 use winit::dpi::PhysicalPosition;
 
 use super::DesktopShell;
@@ -61,8 +60,10 @@ impl<H: Host> DesktopShell<H> {
             return;
         };
         let (x, y) = clamped_local(pane, position);
-        let active = projection.hit_test_visible(x, y);
-        self.app.editor.selection = Selection::new(self.app.editor.selection.anchor.byte, active);
+        let hit = projection.hit_test_visible(x, y);
+        let under = projection.character_under(hit, x, y);
+        let (editor, text) = self.app.editor_over_text();
+        editor.drag_selection(text, (hit, under));
         self.after_caret_move();
     }
 

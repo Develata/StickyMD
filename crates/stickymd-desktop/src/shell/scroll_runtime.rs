@@ -185,7 +185,7 @@ impl<H: Host> DesktopShell<H> {
         }
     }
 
-    fn scroll_pane_to_fraction(&mut self, pane: ScrollPane, fraction: f64) {
+    pub(super) fn scroll_pane_to_fraction(&mut self, pane: ScrollPane, fraction: f64) {
         self.apply_pane_scroll(pane, ScrollRequest::Fraction(fraction));
     }
 

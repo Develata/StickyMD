@@ -71,6 +71,13 @@ pub enum AppIntent {
         shift: LineShift,
         timestamp_ms: u64,
     },
+    /// Enter: a line break, the next marker in a list item, or the end of the list in an empty one
+    /// (plan 07 #common-editing).
+    InsertNewline {
+        expected_generation: Generation,
+        selection: Selection,
+        timestamp_ms: u64,
+    },
     /// Clipboard-only projection effect. It never reads or mutates canonical
     /// document text and is used by read-only Preview selection.
     WriteClipboard {

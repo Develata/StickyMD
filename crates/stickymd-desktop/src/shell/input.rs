@@ -9,6 +9,7 @@ use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 use super::DesktopShell;
 use crate::host::Host;
 use crate::input::{ClipboardAlias, KeyCommand, WindowKey, ZoomCommand, is_escape};
+use crate::scroll::{ScrollPane, page_pixels};
 use stickymd_app::config::ContentZoomPercent;
 use stickymd_app::instruction::{
     AppIntent, INDENT, LineShift, PersistenceIntent, PreviewIntent, WindowPreferenceIntent,
@@ -197,7 +198,7 @@ impl<H: Host> DesktopShell<H> {
         }
 
         if self.preview_focused {
-            self.handle_preview_key(code, shortcut, shift);
+            self.handle_preview_key(code, command, shortcut, shift);
             return;
         }
 
@@ -224,6 +225,24 @@ impl<H: Host> DesktopShell<H> {
                 let (editor, text) = self.app.editor_over_text();
                 editor.move_line_boundary(text, end, shift);
                 self.after_presentation_change();
+                return;
+            }
+            Some(KeyCommand::Word { forward }) => {
+                let (editor, text) = self.app.editor_over_text();
+                editor.move_word(text, forward, shift);
+                self.after_presentation_change();
+                return;
+            }
+            Some(KeyCommand::DeleteWord { forward }) => {
+                let intent = self.app.editor.delete_word(
+                    self.app.coordinator().view().text,
+                    forward,
+                    generation,
+                    timestamp_ms,
+                );
+                if let Some(intent) = intent {
+                    self.dispatch(intent);
+                }
                 return;
             }
             _ => {}
@@ -276,6 +295,10 @@ impl<H: Host> DesktopShell<H> {
                 self.move_vertical(direction, shift);
                 return;
             }
+            Some(KeyCode::PageUp | KeyCode::PageDown) => {
+                self.move_page(code == Some(KeyCode::PageDown), shift);
+                return;
+            }
             Some(KeyCode::Home) | Some(KeyCode::End) => {
                 let (editor, text) = self.app.editor_over_text();
                 editor.move_line_boundary(text, code == Some(KeyCode::End), shift);
@@ -284,12 +307,11 @@ impl<H: Host> DesktopShell<H> {
             }
             Some(KeyCode::Enter) | Some(KeyCode::NumpadEnter) => {
                 if !self.app.editor.is_composing() {
-                    self.dispatch(self.app.editor.insert(
-                        generation,
-                        "\n",
-                        EditKind::Newline,
+                    self.dispatch(AppIntent::InsertNewline {
+                        expected_generation: generation,
+                        selection: self.app.editor.selection,
                         timestamp_ms,
-                    ));
+                    });
                 }
                 return;
             }
@@ -420,6 +442,44 @@ impl<H: Host> DesktopShell<H> {
                 AppIntent::Redo
             });
         }
+    }
+
+    /// PageUp/PageDown: the viewport pages through the shared scroll path, Split sync included, and
+    /// the caret keeps its place in it. With no page left to turn the caret goes to the end of the
+    /// document on that side (plan 07 #common-editing).
+    fn move_page(&mut self, down: bool, extend: bool) {
+        if self.app.editor.is_composing() {
+            return;
+        }
+        let Some(pane) = self.view_geometry().and_then(|geometry| geometry.source) else {
+            return;
+        };
+        let Some(projection) = &mut self.projection else {
+            return;
+        };
+        let active = self.app.editor.selection.active.byte;
+        if projection.caret_rect(active).is_none() {
+            let _ = projection.ensure_caret_visible(active);
+        }
+        let Some(caret) = projection.caret_rect(active) else {
+            return;
+        };
+        let preferred_x = self.app.editor.preferred_x.unwrap_or(caret.x);
+        let direction = if down { 1.0 } else { -1.0 };
+        self.scroll_pane_by(ScrollPane::Source, page_pixels(direction, pane.height));
+        let Some(projection) = &self.projection else {
+            return;
+        };
+        let paged = projection.hit_test_visible(preferred_x, caret.y + caret.height * 0.5);
+        let target = match down {
+            true if paged > active => paged,
+            true => self.app.coordinator().view().text.len(),
+            false if paged < active => paged,
+            false => 0,
+        };
+        self.app.editor.move_to(target, extend);
+        self.app.editor.preferred_x = Some(preferred_x);
+        self.after_presentation_change();
     }
 
     fn move_vertical(&mut self, direction: i32, extend: bool) {

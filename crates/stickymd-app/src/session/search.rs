@@ -49,11 +49,13 @@ impl AppSession {
             SearchOpenAction::Close => return SearchOpenStep::Close,
             SearchOpenAction::TakeKeyboard => {
                 self.focus_search(out);
+                self.search.mark_field();
                 return SearchOpenStep::Done;
             }
             SearchOpenAction::ExpandReplace => {
                 self.search.show_replace();
                 self.focus_search(out);
+                self.search.mark_field();
                 return SearchOpenStep::Done;
             }
             SearchOpenAction::Open { replace } => replace,
@@ -78,6 +80,7 @@ impl AppSession {
                 self.search.show_replace();
             }
             self.focus_search(out);
+            self.search.mark_field();
             return;
         }
         self.open_search_on_selection(replace, out);
@@ -88,6 +91,8 @@ impl AppSession {
     pub fn focus_search(&mut self, out: &mut ShellEffects) {
         if !self.search.has_keyboard() {
             self.search.take_keyboard();
+            // The note's selection is the user's own by now; an edited query looks on from there.
+            self.search.start_from(self.editor.selection.start());
             // Closing the panel then returns the keyboard to the note, as after opening it.
             out.push(ShellEffect::SourceFocused);
             out.push(ShellEffect::KeyboardOwnerChanged);
@@ -107,6 +112,9 @@ impl AppSession {
             .map(str::to_owned);
         self.search
             .open(replace, selected.as_deref(), view.text, view.generation);
+        // The match in hand, or the first after the caret, rather than the first of the note.
+        self.search.activate_at(self.editor.selection.start());
+        self.search.mark_field();
         self.select_active_match(out);
         out.push(ShellEffect::KeyboardOwnerChanged);
         out.push(ShellEffect::ImeAreaChanged);

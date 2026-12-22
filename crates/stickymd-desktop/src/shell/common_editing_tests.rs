@@ -1,0 +1,329 @@
+//! The common editing operations through real key and pointer events (plan 07 #common-editing).
+//!
+//! plan_ref: docs/plan/07_editor_and_ime.md#common-editing
+
+use stickymd_app::config::ViewMode;
+use stickymd_app::interaction::SearchField;
+use stickymd_app::ports::PreviewCompletion;
+use stickymd_core::Selection;
+use stickymd_render::preview::PreviewPipeline;
+use stickymd_render::source::SourceProjection;
+use winit::event::{ElementState, MouseButton};
+use winit::keyboard::{KeyCode, ModifiersState};
+
+use super::headless_tests::{HeadlessApp, TestClock, clocked_fixture_with};
+use super::keyboard_owner_tests::{
+    compose_in_note as compose, in_view, note, plain, press_key, shown,
+};
+use crate::input::Keymap;
+
+const NONE: ModifiersState = ModifiersState::empty();
+const SHIFT: ModifiersState = ModifiersState::SHIFT;
+const CTRL: ModifiersState = ModifiersState::CONTROL;
+
+fn clocked(text: &str) -> (HeadlessApp, TestClock) {
+    let (app, clock) = clocked_fixture_with(text);
+    (drawn(shown(app, ViewMode::Source)), clock)
+}
+
+/// With the note laid out in its pane, which a hit test and a page need.
+fn drawn(mut app: HeadlessApp) -> HeadlessApp {
+    let pane = app.view_geometry().unwrap().source.unwrap();
+    app.projection = Some(SourceProjection::new(
+        &app.app.coordinator().snapshot(),
+        pane.width,
+        pane.height,
+        1.0,
+    ));
+    app
+}
+
+/// The window position over the middle of the character that starts at `byte`.
+fn over(app: &mut HeadlessApp, byte: usize) -> (f64, f64) {
+    let pane = app.view_geometry().unwrap().source.unwrap();
+    let projection = app.projection.as_mut().unwrap();
+    let caret = projection.caret_rect(byte).unwrap();
+    (
+        f64::from(pane.x) + f64::from(caret.x) + 3.0,
+        f64::from(pane.y) + f64::from(caret.y + caret.height * 0.5),
+    )
+}
+
+fn press_at(app: &mut HeadlessApp, at: (f64, f64)) {
+    app.cursor_position = at.into();
+    app.handle_mouse_button(ElementState::Pressed, MouseButton::Left);
+}
+
+fn release(app: &mut HeadlessApp) {
+    app.handle_mouse_button(ElementState::Released, MouseButton::Left);
+}
+
+fn click_at(app: &mut HeadlessApp, clock: &TestClock, now: u64, at: (f64, f64)) -> Selection {
+    clock.set(now);
+    press_at(app, at);
+    release(app);
+    app.app.editor.selection
+}
+
+#[test]
+fn two_presses_select_the_word_and_three_the_line() {
+    let (mut app, clock) = clocked("one two\nthree");
+    let at = over(&mut app, 5);
+    click_at(&mut app, &clock, 1_000, at);
+    assert!(app.app.editor.selection.is_collapsed());
+    assert_eq!(
+        click_at(&mut app, &clock, 1_200, at),
+        Selection::new(4, 7),
+        "word"
+    );
+    assert_eq!(
+        click_at(&mut app, &clock, 1_400, at),
+        Selection::new(0, 8),
+        "line"
+    );
+    assert!(click_at(&mut app, &clock, 1_600, at).is_collapsed());
+    // Too late, too far, or with Shift between: each press counts from one again.
+    assert!(click_at(&mut app, &clock, 3_000, at).is_collapsed());
+    let far = over(&mut app, 1);
+    assert!(click_at(&mut app, &clock, 3_100, far).is_collapsed());
+    app.modifiers = SHIFT;
+    click_at(&mut app, &clock, 3_200, far);
+    app.modifiers = NONE;
+    assert!(click_at(&mut app, &clock, 3_300, far).is_collapsed());
+}
+
+/// A pointer that trembles after a double press keeps the word; a real drag extends by words on
+/// either side of it.
+#[test]
+fn a_drag_from_a_double_press_extends_by_words() {
+    let (mut app, clock) = clocked("one two three");
+    let at = over(&mut app, 5);
+    click_at(&mut app, &clock, 1_000, at);
+    clock.set(1_100);
+    press_at(&mut app, at);
+    assert_eq!(app.app.editor.selection, Selection::new(4, 7));
+    app.extend_source_selection((at.0 - 2.0, at.1).into());
+    assert_eq!(app.app.editor.selection, Selection::new(4, 7));
+    let right = over(&mut app, 9);
+    app.extend_source_selection(right.into());
+    assert_eq!(app.app.editor.selection, Selection::new(4, 13));
+    let left = over(&mut app, 1);
+    app.extend_source_selection(left.into());
+    assert_eq!(app.app.editor.selection, Selection::new(7, 0));
+    release(&mut app);
+}
+
+/// The press that ends a composition is a single one, however soon it follows another.
+#[test]
+fn a_press_that_ends_a_composition_is_no_double_press() {
+    let (mut app, clock) = clocked("one two");
+    let at = over(&mut app, 5);
+    click_at(&mut app, &clock, 1_000, at);
+    compose(&mut app);
+    assert!(click_at(&mut app, &clock, 1_100, at).is_collapsed());
+    assert!(!app.app.editor.is_composing());
+}
+
+#[test]
+fn word_keys_move_extend_and_delete() {
+    let mut app = in_view("one 中文字 two", ViewMode::Source);
+    app.app.editor.selection = Selection::caret(0);
+    press_key(&mut app, CTRL, KeyCode::ArrowRight, None);
+    assert_eq!(app.app.editor.selection, Selection::caret(3));
+    press_key(&mut app, CTRL | SHIFT, KeyCode::ArrowRight, None);
+    assert_eq!(app.app.editor.selection, Selection::new(3, 13));
+    press_key(&mut app, CTRL, KeyCode::Backspace, None);
+    assert_eq!(note(&app), "one two");
+    app.app.editor.selection = Selection::caret(7);
+    press_key(&mut app, CTRL, KeyCode::Backspace, None);
+    press_key(&mut app, CTRL, KeyCode::Backspace, None);
+    assert_eq!(note(&app), "");
+    // Nothing left to delete is no change and no undo step; each word was one.
+    let generation = app.app.coordinator().view().generation;
+    press_key(&mut app, CTRL, KeyCode::Backspace, None);
+    press_key(&mut app, CTRL, KeyCode::Delete, None);
+    assert_eq!(app.app.coordinator().view().generation, generation);
+    press_key(&mut app, CTRL, KeyCode::KeyZ, None);
+    assert_eq!(note(&app), "one ");
+    press_key(&mut app, CTRL, KeyCode::KeyZ, None);
+    assert_eq!(note(&app), "one two");
+}
+
+/// Option on macOS moves by words; Windows' AltGr is not Ctrl, and a composition keeps its keys.
+#[test]
+fn word_keys_belong_to_their_table() {
+    let mut app = in_view("one two", ViewMode::Source);
+    app.app.editor.selection = Selection::caret(7);
+    let alt_gr = CTRL | ModifiersState::ALT;
+    press_key(&mut app, alt_gr, KeyCode::ArrowLeft, None);
+    assert_ne!(app.app.editor.selection, Selection::caret(4));
+    app.host.keymap = Keymap::cmd_standard();
+    app.app.editor.selection = Selection::caret(7);
+    press_key(&mut app, ModifiersState::ALT, KeyCode::ArrowLeft, None);
+    assert_eq!(app.app.editor.selection, Selection::caret(4));
+    compose(&mut app);
+    press_key(&mut app, ModifiersState::ALT, KeyCode::ArrowLeft, None);
+    press_key(&mut app, ModifiersState::ALT, KeyCode::Backspace, None);
+    press_key(&mut app, NONE, KeyCode::PageDown, None);
+    assert_eq!(app.app.editor.selection, Selection::caret(4));
+    assert_eq!(note(&app), "one two");
+}
+
+#[test]
+fn enter_continues_a_list_and_leaves_it_from_an_empty_item() {
+    let mut app = in_view("1. one", ViewMode::Source);
+    app.app.editor.selection = Selection::caret(6);
+    plain(&mut app, KeyCode::Enter, None);
+    assert_eq!(note(&app), "1. one\n2. ");
+    assert_eq!(app.app.editor.selection, Selection::caret(10));
+    plain(&mut app, KeyCode::Enter, None);
+    assert_eq!(note(&app), "1. one\n");
+    assert_eq!(app.app.editor.selection, Selection::caret(7));
+    plain(&mut app, KeyCode::Enter, None);
+    assert_eq!(note(&app), "1. one\n\n");
+    for expected in ["1. one\n", "1. one\n2. ", "1. one"] {
+        press_key(&mut app, CTRL, KeyCode::KeyZ, None);
+        assert_eq!(note(&app), expected);
+    }
+    // A selection is replaced by a plain break.
+    app.app.editor.selection = Selection::new(3, 6);
+    plain(&mut app, KeyCode::Enter, None);
+    assert_eq!(note(&app), "1. \n");
+}
+
+/// The view and the caret page together; at the end of the scroll the caret goes to the end.
+#[test]
+fn page_keys_move_the_view_and_the_caret() {
+    let text = (0..200).map(|n| format!("line {n}\n")).collect::<String>();
+    let mut app = drawn(in_view(&text, ViewMode::Source));
+    app.app.editor.selection = Selection::caret(2);
+    let top = |app: &HeadlessApp| app.projection.as_ref().unwrap().scroll().line;
+    plain(&mut app, KeyCode::PageDown, None);
+    let paged = app.app.editor.selection.active.byte;
+    let line = text[..paged].matches('\n').count();
+    assert!(top(&app) > 5, "the view moved");
+    assert!(line > 5 && line < 100, "one page, not more: {line}");
+    let start = text[..paged].rfind('\n').unwrap() + 1;
+    assert_eq!(paged - start, 2, "the column stays");
+
+    press_key(&mut app, SHIFT, KeyCode::PageDown, None);
+    assert_eq!(app.app.editor.selection.anchor.byte, paged);
+    assert!(app.app.editor.selection.active.byte > paged);
+    for _ in 0..40 {
+        plain(&mut app, KeyCode::PageDown, None);
+    }
+    assert_eq!(app.app.editor.selection, Selection::caret(text.len()));
+    for _ in 0..40 {
+        plain(&mut app, KeyCode::PageUp, None);
+    }
+    assert_eq!(app.app.editor.selection, Selection::caret(0));
+}
+
+/// Opening on the fourth match keeps the fourth, a refined query looks on from there, and the old
+/// query is replaced by what is typed.
+#[test]
+fn find_starts_at_the_selection_and_replaces_the_old_query() {
+    let mut app = in_view("ab ab ab ab ax", ViewMode::Source);
+    app.app.editor.selection = Selection::new(9, 11);
+    press_key(&mut app, CTRL, KeyCode::KeyF, None);
+    assert_eq!(app.app.search.query, "ab");
+    assert_eq!(app.app.search.match_summary(), (4, 4, false));
+    assert_eq!(app.app.editor.selection, Selection::new(9, 11));
+    plain(&mut app, KeyCode::KeyA, Some("a"));
+    assert_eq!(app.app.search.query, "a", "typed over the old query");
+    assert_eq!(app.app.search.match_summary(), (4, 5, false));
+    plain(&mut app, KeyCode::KeyX, Some("x"));
+    assert_eq!(app.app.search.query, "ax", "the mark is gone");
+    assert_eq!(app.app.search.match_summary(), (1, 1, false));
+    plain(&mut app, KeyCode::Escape, None);
+
+    // A caret inside the fourth match opens on it as well.
+    app.app.editor.selection = Selection::new(9, 11);
+    press_key(&mut app, CTRL, KeyCode::KeyF, None);
+    plain(&mut app, KeyCode::Escape, None);
+    app.app.editor.selection = Selection::caret(10);
+    press_key(&mut app, CTRL, KeyCode::KeyF, None);
+    assert_eq!(app.app.search.match_summary(), (4, 4, false));
+}
+
+/// An arrow or a press on the field only takes the mark away; Backspace empties the field; a
+/// cancelled composition brings the text and its mark back.
+#[test]
+fn the_mark_goes_with_the_cursor_and_survives_a_cancelled_composition() {
+    let open = || {
+        let mut app = in_view("ab ab", ViewMode::Source);
+        app.app.editor.selection = Selection::new(0, 2);
+        press_key(&mut app, CTRL, KeyCode::KeyF, None);
+        app
+    };
+    let mut app = open();
+    plain(&mut app, KeyCode::ArrowRight, None);
+    plain(&mut app, KeyCode::KeyC, Some("c"));
+    assert_eq!(app.app.search.query, "abc");
+    let mut app = open();
+    plain(&mut app, KeyCode::ArrowLeft, None);
+    plain(&mut app, KeyCode::KeyC, Some("c"));
+    assert_eq!(app.app.search.query, "cab");
+    let mut app = open();
+    plain(&mut app, KeyCode::Backspace, None);
+    assert_eq!(app.app.search.query, "");
+
+    let mut app = open();
+    app.app.search.set_preedit("zh".into(), Some((0, 2)));
+    let field = SearchField::Query;
+    assert_eq!(app.app.search.composed_field(field).0, "zh");
+    app.app.search.set_preedit(String::new(), None);
+    assert_eq!(app.app.search.composed_field(field).0, "ab");
+    assert!(app.app.search.field_is_marked(field));
+    app.handle_ime(winit::event::Ime::Commit("中".into()));
+    assert_eq!(app.app.search.query, "中");
+}
+
+/// The keys scroll Preview through the shared path: the same amounts as the wheel and the track,
+/// the document's own end, and Source follows with sync on. Source keeps its caret.
+#[test]
+fn keys_scroll_the_preview() {
+    let mut app = drawn(in_view(&"paragraph\n\n".repeat(200), ViewMode::Split));
+    let viewport = app.preview_viewport().unwrap();
+    let frame = PreviewPipeline::new()
+        .build(
+            &app.app.coordinator().snapshot(),
+            viewport.width_px,
+            viewport.height_px,
+            viewport.scale,
+            0.0,
+            viewport.selection,
+            viewport.theme,
+        )
+        .unwrap();
+    let end = frame.end().max_scroll;
+    let generation = app.app.coordinator().view().generation;
+    app.handle_preview_completion(PreviewCompletion {
+        generation,
+        viewport: viewport.clone(),
+        result: Ok(frame),
+    });
+    app.preview_focused = true;
+    let page = viewport.height_px as f32 * 0.9;
+    for (modifiers, code, expected) in [
+        (NONE, KeyCode::ArrowDown, 48.0),
+        (NONE, KeyCode::PageDown, 48.0 + page),
+        (SHIFT, KeyCode::Space, 48.0),
+        (NONE, KeyCode::ArrowUp, 0.0),
+        (NONE, KeyCode::End, end),
+        (CTRL, KeyCode::Home, 0.0),
+        (NONE, KeyCode::Space, page),
+    ] {
+        press_key(&mut app, modifiers, code, None);
+        assert!(
+            (app.preview_scroll_y - expected).abs() < 1.0,
+            "{code:?}: {} is not {expected}",
+            app.preview_scroll_y
+        );
+    }
+    assert!(
+        app.projection.as_ref().unwrap().scroll().line > 0,
+        "Source followed"
+    );
+    assert_eq!(app.app.editor.selection, Selection::caret(0));
+}

@@ -327,6 +327,16 @@ pub fn paint_search_overlay(
     if let Some(projection) = projection {
         let query_spec = layout.field_spec(SearchField::Query, scale);
         if search.field_has_keyboard(SearchField::Query) {
+            if search.field_is_marked(SearchField::Query) {
+                projection.paint_ui_field_mark(
+                    pixmap,
+                    &query_display,
+                    search.query.len(),
+                    query_cursor,
+                    query_spec,
+                    source_theme,
+                );
+            }
             projection.paint_ui_text_field(
                 pixmap,
                 &query_display,
@@ -340,6 +350,16 @@ pub fn paint_search_overlay(
         if search.replace_visible {
             let replacement_spec = layout.field_spec(SearchField::Replacement, scale);
             if search.field_has_keyboard(SearchField::Replacement) {
+                if search.field_is_marked(SearchField::Replacement) {
+                    projection.paint_ui_field_mark(
+                        pixmap,
+                        &replacement,
+                        search.replacement.len(),
+                        replacement_cursor,
+                        replacement_spec,
+                        source_theme,
+                    );
+                }
                 projection.paint_ui_text_field(
                     pixmap,
                     &replacement,

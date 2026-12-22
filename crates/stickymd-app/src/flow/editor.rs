@@ -8,6 +8,7 @@ use stickymd_core::{
     AssetEffect, CursorSnapshot, DocumentError, DocumentSnapshot, DocumentState, EditKind,
     EditMeta, EditRequest, ExternalFileFact, Generation, Hash32, Selection, TextDelta,
 };
+use stickymd_render::list_continuation::{ListEnter, list_enter};
 use stickymd_render::math_action::run_math_action;
 use stickymd_render::preview::SemanticConversionError;
 use thiserror::Error;
@@ -321,6 +322,31 @@ impl<C: ClipboardPort> EditorCoordinator<C> {
                     CursorSnapshot::new(selection),
                     CursorSnapshot::new(shifted.selection),
                     EditMeta::new(EditKind::Other, timestamp_ms),
+                ))
+            }
+            AppIntent::InsertNewline {
+                expected_generation,
+                selection,
+                timestamp_ms,
+            } => {
+                self.require_generation(expected_generation)?;
+                let special = selection
+                    .is_collapsed()
+                    .then(|| list_enter(self.document.text(), selection.active.byte))
+                    .flatten();
+                let (range, inserted) = match special {
+                    Some(ListEnter::End(marker)) => (marker, String::new()),
+                    Some(ListEnter::Continue(next)) => (selection.normalized_range(), next),
+                    None => (selection.normalized_range(), "\n".to_owned()),
+                };
+                let caret = Selection::caret(range.start + inserted.len());
+                self.commit(EditRequest::new(
+                    expected_generation,
+                    range,
+                    inserted,
+                    CursorSnapshot::new(selection),
+                    CursorSnapshot::new(caret),
+                    EditMeta::new(EditKind::Newline, timestamp_ms),
                 ))
             }
             AppIntent::WriteClipboard { text } => {

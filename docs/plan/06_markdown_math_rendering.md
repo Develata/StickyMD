@@ -381,6 +381,29 @@ row y / height（由所在 visible row 持有）
   并合并为每次 redraw 最多一次 target update。
 - Preview generation 落后于 Document 时暂停同步并保留两侧位置；没有精确 range 的节点使用最近
   稳定 source block 与 block 内比例，不得猜测或修改 canonical text。
+- 打字时跟随（待 USER 确认）：同步开启时，编辑防抖后重建的 Preview 若看不到该次编辑后 caret 所在位置，就滚动到刚好露出它，
+  已能看到时不滚动。同步关闭时不跟随。这次滚动不反过来移动 Source。跟随目标绑定该次编辑的 generation；在新帧接纳之前手动滚动
+  任一窗格、关闭同步或切换视图，目标即作废，迟到的回执不恢复它。
+
+<a id="reading-position"></a>
+### 视图切换保留阅读位置（待 USER 确认）
+
+- 从 Source 切到 Preview、从 Preview 切到 Source 时，新视图的顶端对应旧视图顶端的 source 位置，用 Split 同步的同一个 anchor 映射。
+  从单视图切到 Split 时，同步开启则新出现的一侧按同样方式对齐，关闭则用它自己保存的位置；从 Split 切出时，留下的一侧不动。
+- 来回切换而没有滚动或编辑时，回到原来的确切位置，不因往返换算漂移。
+- 只用与当前文档同一 generation 的 Preview 帧换算；没有这样的帧或没有 anchor 时，新视图保持自己原来的位置。
+- 切换只移动视口，不改变 caret、选区、generation 或 dirty。恢复停放的 Search 时，选区照旧跟随 active match，
+  但视口以阅读位置为准，不滚到该 match。
+- 对齐目标随排版任务交给 worker，在排版完成、绘制之前换算成滚动位置，所以不先显示旧位置再跳转。目标绑定 generation：
+  文档再次改变、用户滚动 Preview、切换视图时作废。每次提交任务都带上当时有效的目标，回执原样回显请求，实际滚动位置随帧返回；
+  只有与当前请求一致的帧被接纳时才更新滚动位置并消费目标，所以任务合并不丢目标，对齐也不会让帧反复被拒。
+
+<a id="preview-keyboard-scroll"></a>
+### Preview 键盘滚动（待 USER 确认）
+
+- 键盘归 Preview 时：↑ / ↓ 滚动一个滚轮行（48 px），PageUp / PageDown 与 Shift+Space / Space 向上 / 向下滚动一屏（与点击滚动条轨道空白相同），Home / End 到文首 / 文末；
+  文首 / 文末的平台组合键（Ctrl+Home / End，Cmd+↑ / ↓）同义。
+- 走既有的窗格滚动路径，末端与 Split 同步照旧；不改变 Preview 选区。
 
 ---
 

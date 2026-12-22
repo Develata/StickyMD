@@ -376,6 +376,7 @@ const EVERY_SESSION: &[&str] = &[
     "crates/stickymd-desktop/src/shell/hot_path_tests.rs",
     "crates/stickymd-desktop/src/shell/input.rs",
     "crates/stickymd-desktop/src/shell/keyboard_owner_tests.rs",
+    "crates/stickymd-desktop/src/shell/common_editing_tests.rs",
     "crates/stickymd-desktop/src/shell/lifecycle.rs",
     "crates/stickymd-desktop/src/shell/lifecycle/runtime_tests.rs",
     "crates/stickymd-desktop/src/shell/mod.rs",
@@ -543,8 +544,10 @@ const FEATURE_SOURCES: &[(&str, u64)] = &[
         PREVIEW | MATH | IMAGES,
     ),
     ("crates/stickymd-app/src/interaction/navigation.rs", EDITOR),
+    ("crates/stickymd-app/src/interaction/words.rs", EDITOR),
     ("crates/stickymd-app/src/source_search.rs", EDITOR),
     ("crates/stickymd-app/src/line_shift.rs", EDITOR),
+    ("crates/stickymd-render/src/list_continuation.rs", EDITOR),
     // Paste reads encoded images from the clipboard and stages them as managed assets.
     (
         "crates/stickymd-app/src/flow/clipboard.rs",

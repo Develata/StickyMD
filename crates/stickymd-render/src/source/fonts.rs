@@ -110,6 +110,12 @@ pub fn segment_script_runs(text: &str) -> Vec<ScriptRun> {
     runs
 }
 
+/// Whether `character` is of a script written without spaces between words, by the same rule as
+/// the CJK font runs; word selection joins such characters (plan 07 #common-editing).
+pub fn is_cjk(character: char) -> bool {
+    classify(character) == Some(ScriptClass::Cjk)
+}
+
 fn classify(character: char) -> Option<ScriptClass> {
     match character.script() {
         Script::Han | Script::Hangul | Script::Hiragana | Script::Katakana | Script::Bopomofo => {

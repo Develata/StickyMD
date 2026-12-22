@@ -241,6 +241,39 @@ impl SourceProjection {
         Some(caret)
     }
 
+    /// Paints the selection colour behind the first `marked` bytes of a field, for
+    /// `paint_ui_text_field` with the same arguments to paint its text over; clipped to the field.
+    pub fn paint_ui_field_mark(
+        &mut self,
+        pixmap: &mut Pixmap,
+        text: &str,
+        marked: usize,
+        cursor: usize,
+        spec: UiTextSpec,
+        theme: SourceTheme,
+    ) {
+        let Some((offset, caret)) = self.shape_ui_text_field(text, cursor, spec) else {
+            return;
+        };
+        let Some(run) = self.ui_buffer.layout_runs().next() else {
+            return;
+        };
+        let edge = |byte| run.cursor_position(&Cursor::new(0, byte));
+        let (Some(start), Some(end)) = (edge(0), edge(marked)) else {
+            return;
+        };
+        let place = |x: f32| (spec.x + x - offset).clamp(spec.x, spec.x + spec.width);
+        let (left, right) = (place(start.min(end)), place(start.max(end)));
+        rect(
+            pixmap,
+            left,
+            caret.y,
+            right - left,
+            caret.height,
+            SourcePalette::for_theme(theme).selection,
+        );
+    }
+
     /// Returns the caret rectangle using the same shaping and horizontal
     /// offset as `paint_ui_text_field`.
     pub fn ui_text_field_caret(
@@ -733,6 +766,39 @@ mod tests {
                 .expect("field hit");
             assert_eq!(hit, cursor, "cursor {cursor}");
         }
+    }
+
+    /// The mark covers the marked bytes and nothing after them, and stays inside the field when
+    /// the text overflows it.
+    #[test]
+    fn a_field_mark_covers_its_bytes_inside_the_field() {
+        let snapshot = DocumentSnapshot {
+            text: Arc::from(""),
+            generation: Generation::initial(),
+            line_ending: LineEnding::Lf,
+        };
+        let mut projection = SourceProjection::new(&snapshot, 400, 80, 1.0);
+        let spec = UiTextSpec {
+            x: 12.0,
+            y: 8.0,
+            width: 162.0,
+            scale: 1.0,
+        };
+        let mut marked_columns = |text: &str, marked: usize| {
+            let mut pixmap = Pixmap::new(400, 80).unwrap();
+            projection.paint_ui_field_mark(&mut pixmap, text, marked, 0, spec, SourceTheme::Light);
+            let columns = (0..400u32)
+                .filter(|x| (0..80).any(|y| pixmap.pixel(*x, y).unwrap().alpha() > 0))
+                .collect::<Vec<_>>();
+            (columns.first().copied(), columns.last().copied())
+        };
+        let (start, end) = marked_columns("old [1/3]", 3);
+        let (_, whole) = marked_columns("old [1/3]", 9);
+        assert_eq!(start, Some(12));
+        assert!(end > start && end < whole, "{end:?} {whole:?}");
+        let long = "w".repeat(200);
+        assert_eq!(marked_columns(&long, 200), (Some(12), Some(173)));
+        assert_eq!(marked_columns("old", 0), (None, None));
     }
 
     #[test]

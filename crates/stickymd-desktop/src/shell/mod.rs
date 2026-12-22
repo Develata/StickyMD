@@ -21,6 +21,7 @@ use winit::window::{Theme, Window};
 use crate::controls::{ControlLayout, ControlState};
 use crate::frame::SoftwareSurface;
 use crate::host::{EventSink, Host};
+use crate::input::ClickCounter;
 use crate::scroll::ScrollbarInteraction;
 use crate::title::{PLAIN, QuitCancelNotice};
 use stickymd_app::config::ViewMode;
@@ -40,6 +41,8 @@ macro_rules! press_probe {
 }
 
 mod caret_runtime;
+#[cfg(test)]
+mod common_editing_tests;
 mod drag_autoscroll;
 mod escape;
 mod export_runtime;
@@ -183,6 +186,7 @@ pub struct DesktopShell<H: Host> {
     /// A display change waits for the native message that raised it to return.
     display_recovery_due: bool,
     zoom_wheel: pointer::ZoomWheelAccumulator,
+    source_clicks: ClickCounter,
 }
 
 impl<H: Host> DesktopShell<H> {
@@ -270,6 +274,7 @@ impl<H: Host> DesktopShell<H> {
             move_resize_active: false,
             display_recovery_due: false,
             zoom_wheel: pointer::ZoomWheelAccumulator::default(),
+            source_clicks: ClickCounter::default(),
         };
         // Every startup warning shows; a waiting recovery shows below them in the derived layer.
         for warning in startup_warnings {
@@ -408,10 +413,8 @@ mod tests {
             let document = DocumentState::loaded(source, LineEnding::Lf, None);
             let mut coordinator = EditorCoordinator::new(document, MemoryClipboard);
             let generation = coordinator.view().generation;
-            let mut session = EditorSession {
-                selection,
-                ..EditorSession::default()
-            };
+            let mut session = EditorSession::default();
+            session.selection = selection;
             session.handle_ime(ImeSignal::Enabled, generation, 0);
             session.handle_ime(
                 ImeSignal::Preedit {
