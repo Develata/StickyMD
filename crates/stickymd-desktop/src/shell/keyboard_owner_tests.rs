@@ -313,8 +313,15 @@ fn typing_in_the_note_rescans_and_moves_no_selection() {
 /// the panel gives it the keyboard back.
 #[test]
 fn the_panel_answers_esc_shift_f3_and_a_press_from_the_note() {
-    let mut app = searching(ViewMode::Source);
+    let mut app = in_view("a b a", ViewMode::Source);
+    app.app.editor.selection = Selection::new(0, 1);
+    press_key(&mut app, ModifiersState::CONTROL, KeyCode::KeyF, None);
     app.yield_search_keyboard();
+    app.app.editor.selection = Selection::caret(5);
+    plain(&mut app, KeyCode::KeyA, Some("a"));
+    assert_eq!(app.app.search.match_summary(), (1, 3, false));
+    press_key(&mut app, ModifiersState::SHIFT, KeyCode::F3, None);
+    assert_eq!(app.app.editor.selection, Selection::new(5, 6));
     press_key(&mut app, ModifiersState::SHIFT, KeyCode::F3, None);
     assert_eq!(app.app.editor.selection, Selection::new(4, 5));
     assert!(!app.app.search.has_keyboard());
