@@ -1,6 +1,6 @@
 # coverage-matrix.md - 契约覆盖矩阵
 
-2026-12-22 常用编辑操作（USER 2026-12-22 同意补齐，细则待 USER 确认；在分支 `feat/common-editing`）：
+2026-12-22 常用编辑操作（USER 2026-12-22 同意补齐，细则 USER 2026-12-23 批准；在分支 `feat/common-editing`）：
 
 - **Plan：** `07` `common-editing`（选词选行、按词移动与删除、翻页、续列表）、`source-find-replace`（查找起点、整段待替换）、`macos-input`（键表）；
   `06` `reading-position`（切换视图保留位置）、`split-scroll-sync`（打字时跟随）、`preview-keyboard-scroll`。

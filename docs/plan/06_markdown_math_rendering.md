@@ -206,7 +206,7 @@ Assets Phase，当前 foundation 只显示安全 placeholder、alt 与路径/远
 切换纯 Preview：立即刷新；可暂显旧预览；新结果原子替换；过期结果丢弃
 ```
 
-例外（待 USER 确认）：窗格里没有能填满它的帧时（首帧未到，或窗格刚改变大小），构建不等 debounce，否则持续输入会让窗格一直空白或缺一块。
+例外（USER 批准 2026-12-23）：窗格里没有能填满它的帧时（首帧未到，或窗格刚改变大小），构建不等 debounce，否则持续输入会让窗格一直空白或缺一块。
 同时仍至多一个构建在途，填满窗格的帧到达后恢复 debounce。
 
 Preview 只读，但必须支持：鼠标选择文字、Ctrl+C、滚动、点击允许的链接、
@@ -382,15 +382,15 @@ row y / height（由所在 visible row 持有）
 - 不得直接绑定滚动条百分比。标题、换行、表格、公式与图片会让两侧高度非线性变化。
 - anchor index 随现有布局以 O(blocks) 构建；每次映射用二分查找 O(log blocks)、O(1) 临时空间，
   并合并为每次 redraw 最多一次 target update。
-- 重新排版期间的滚动（待 USER 确认）：generation 相同而 Preview 正按新的宽度或缩放重新排版时，期间滚动 Source，新帧以 Source 当时的顶端对齐。
+- 重新排版期间的滚动（USER 批准 2026-12-23）：generation 相同而 Preview 正按新的宽度或缩放重新排版时，期间滚动 Source，新帧以 Source 当时的顶端对齐。
 - Preview generation 落后于 Document 时暂停同步并保留两侧位置；没有精确 range 的节点使用最近
   稳定 source block 与 block 内比例，不得猜测或修改 canonical text。
-- 打字时跟随（待 USER 确认）：同步开启时，编辑防抖后重建的 Preview 若看不到该次编辑后 caret 所在位置，就滚动到刚好露出它所在的整行，
+- 打字时跟随（USER 批准 2026-12-23）：同步开启时，编辑防抖后重建的 Preview 若看不到该次编辑后 caret 所在位置，就滚动到刚好露出它所在的整行，
   已能看到时不滚动；被通知条盖住的部分不算能看到。caret 处没有直接对应的渲染文字（如行内代码、转义、强调标记旁）时，取它之前最近的对应文字所在行。同步关闭时不跟随。这次滚动不反过来移动 Source。跟随目标绑定该次编辑的 generation；在新帧接纳之前手动滚动
   任一窗格、关闭同步或切换视图，目标即作废，迟到的回执不恢复它。
 
 <a id="reading-position"></a>
-### 视图切换保留阅读位置（待 USER 确认）
+### 视图切换保留阅读位置（USER 批准 2026-12-23）
 
 - 从 Source 切到 Preview、从 Preview 切到 Source 时，新视图的顶端对应旧视图顶端的 source 位置，用 Split 同步的同一个 anchor 映射。
   从单视图切到 Split 时，同步开启则新出现的一侧按同样方式对齐，关闭则用它自己保存的位置。进出 Split 时，留下的一侧顶端内容不变：
@@ -405,7 +405,7 @@ row y / height（由所在 visible row 持有）
   只有与当前请求一致的帧被接纳时才更新滚动位置并消费目标，所以任务合并不丢目标，对齐也不会让帧反复被拒。
 
 <a id="preview-keyboard-scroll"></a>
-### Preview 键盘滚动（待 USER 确认）
+### Preview 键盘滚动（USER 批准 2026-12-23）
 
 - 键盘归 Preview 时：↑ / ↓ 滚动一个滚轮行（48 px），PageUp / PageDown 与 Shift+Space / Space 向上 / 向下滚动一屏（与点击滚动条轨道空白相同），Home / End 到文首 / 文末；
   文首 / 文末的平台组合键（Ctrl+Home / End，Cmd+↑ / ↓）同义。
