@@ -156,6 +156,7 @@ fn a_frame_without_the_formula_there_takes_its_reason() {
                 kind: EditKind::Typing,
                 timestamp_ms: 0,
             });
+            assert!(app.formula_hint().is_none(), "the frame is of the old text");
         } else {
             app.preview_scroll_y = 60.0;
         }

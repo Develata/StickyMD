@@ -333,6 +333,10 @@ fn the_panel_answers_esc_shift_f3_and_a_press_from_the_note() {
         .take_while(|at| layout.hit((*at).into(), false).is_some())
         .last()
         .unwrap();
+    assert!(
+        f64::from(field.y) - edge.1 > 4.0,
+        "the panel reaches past it"
+    );
     click(&mut app, edge.0, edge.1);
     assert!(app.app.search.has_keyboard());
     assert_eq!(app.app.editor.selection, Selection::new(4, 5));

@@ -816,12 +816,15 @@ mod tests {
         assert_ne!(marked, plain, "the mark is drawn");
         search.yield_keyboard();
         let yielded = field(&search);
-        assert_ne!(yielded, plain, "the field gives up its caret and colour");
-        search.take_keyboard();
-        assert_eq!(
-            field(&search),
-            plain,
-            "and takes them back without the mark"
+        assert_ne!(
+            yielded.last(),
+            plain.last(),
+            "the field gives up its colour"
         );
+        search.take_keyboard();
+        assert_eq!(field(&search), plain, "and takes it back without the mark");
+        // Without the keyboard it looks as the field beside the focused one does: no caret either.
+        search.focused = SearchField::Replacement;
+        assert_eq!(field(&search), yielded);
     }
 }

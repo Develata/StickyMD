@@ -1195,27 +1195,56 @@ mod tests {
         assert_eq!(projection.scroll().line, 8);
     }
 
-    /// Laying out is what an edit costs (all of a 1 MiB note took 465 ms, one screen 25 ms): an
-    /// edit of every line lays out one screen, wherever the caret is, and the rest when it shows.
+    /// Laying out is what an edit costs (all of a 1 MiB note took 465 ms, one screen 25 ms): one
+    /// key or an edit of every line lays out one screen, wherever the caret is, and the rest when
+    /// it shows.
     #[test]
     fn an_edit_of_the_whole_note_lays_out_only_what_shows() {
         let text = numbered(5_000);
-        for caret_at_end in [false, true] {
-            let mut document = DocumentState::loaded(&text, LineEnding::Lf, None);
-            let mut projection = SourceProjection::new(&document.snapshot(), 500, 400, 1.0);
-            let indented = text.replace("line", "    line");
-            replace(&mut document, &mut projection, 0..text.len(), &indented);
-            let caret = if caret_at_end { indented.len() } else { 0 };
-            projection.ensure_caret_visible(caret).unwrap();
-            assert!(shown_lines(&mut projection).len() >= 15);
-            assert!(projection.caret_rect(caret).is_some());
-            let lines = projection.buffer.lines.iter();
-            let laid_out = lines.filter(|line| line.layout_opt().is_some()).count();
-            assert!(
-                laid_out < 80,
-                "{laid_out} lines, caret at end {caret_at_end}"
-            );
+        let indented = text.replace("line", "    line");
+        for (range, new) in [(0..0, "x"), (0..text.len(), indented.as_str())] {
+            for caret_at_end in [false, true] {
+                let mut document = DocumentState::loaded(&text, LineEnding::Lf, None);
+                let mut projection = SourceProjection::new(&document.snapshot(), 500, 400, 1.0);
+                replace(&mut document, &mut projection, range.clone(), new);
+                let caret = if caret_at_end {
+                    document.text().len()
+                } else {
+                    0
+                };
+                projection.ensure_caret_visible(caret).unwrap();
+                assert!(shown_lines(&mut projection).len() >= 15);
+                assert!(projection.caret_rect(caret).is_some());
+                let lines = projection.buffer.lines.iter();
+                let laid_out = lines.filter(|line| line.layout_opt().is_some()).count();
+                assert!(
+                    laid_out < 80,
+                    "{laid_out} lines, caret at end {caret_at_end}"
+                );
+            }
         }
+    }
+
+    /// A reload that shortens the paragraph in view shows it from where it still fills the window.
+    #[test]
+    fn a_reload_of_one_paragraph_leaves_no_space_below_it() {
+        let text = "word ".repeat(3_000);
+        let mut document = DocumentState::loaded(&text, LineEnding::Lf, None);
+        let mut projection = SourceProjection::new(&document.snapshot(), 500, 400, 1.0);
+        projection.scroll_by(100.0);
+        assert!(projection.scroll().vertical > 50.0);
+        document
+            .edit(EditRequest::new(
+                document.generation(),
+                300..text.len(),
+                "",
+                CursorSnapshot::caret(0),
+                CursorSnapshot::caret(0),
+                EditMeta::new(EditKind::Other, 10),
+            ))
+            .unwrap();
+        projection.resync(&document.snapshot()).unwrap();
+        assert_eq!(projection.scroll().vertical, 0.0);
     }
 
     #[test]
