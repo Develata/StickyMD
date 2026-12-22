@@ -1014,3 +1014,145 @@ fn undo_paste_and_replace_all_follow_their_edit_caret() {
         assert!(app.app.preview_alignment().is_none());
     }
 }
+
+/// A frame that shows can be scrolled by hand while a newer one is on its way: the place the view
+/// was entered with gives way, and the late frame does not bring it back.
+#[test]
+fn a_preview_scrolled_by_hand_voids_a_pending_top() {
+    let (mut app, _, recv) = fixture(&note(), ViewMode::Split);
+    app.request_preview_relayout();
+    admit(&mut app, &recv);
+    app.app
+        .align_preview(PreviewScrollTarget::Top(ScrollAnchor::point(900)));
+    app.request_preview_relayout();
+    let late = receive(&recv);
+    assert!(late.viewport.alignment.is_some());
+    let pane = app.view_geometry().unwrap().preview.unwrap();
+    app.cursor_position = (f64::from(pane.x) + 5.0, f64::from(pane.y) + 5.0).into();
+    app.handle_scroll(MouseScrollDelta::LineDelta(0.0, -1.0));
+    let scrolled = app.preview_scroll_y;
+    assert!(scrolled > 0.0);
+    assert!(app.app.preview_alignment().is_none());
+    app.handle_preview_completion(late);
+    assert_eq!(app.preview_scroll_y, scrolled);
+}
+
+/// A horizontal scroll of a block is a scroll of Preview: it voids the pending place and what was
+/// remembered for the way back.
+#[test]
+fn a_horizontal_scroll_voids_what_was_pending_and_remembered() {
+    let text = format!("{}\n```\n{}\n```\n", note(), "wide ".repeat(200));
+    let (mut app, _, recv) = fixture(&text, ViewMode::Split);
+    app.request_preview_relayout();
+    admit(&mut app, &recv);
+    app.scroll_pane_to_fraction(ScrollPane::Preview, 1.0);
+    while app.preview_frame.as_ref().unwrap().scroll_y() != app.preview_scroll_y {
+        admit(&mut app, &recv);
+    }
+    app.update_reading_layout();
+    app.reading_positions.previous = Some(ViewMode::Preview);
+    app.app
+        .align_preview(PreviewScrollTarget::Top(ScrollAnchor::point(900)));
+    let pane = app.view_geometry().unwrap().preview.unwrap();
+    let mut scrolled = false;
+    for y in (5..pane.height).step_by(8) {
+        app.cursor_position = (f64::from(pane.x) + 40.0, f64::from(pane.y) + f64::from(y)).into();
+        app.handle_scroll(MouseScrollDelta::LineDelta(-2.0, 0.0));
+        if app.preview_horizontal.offsets != Default::default() {
+            scrolled = true;
+            break;
+        }
+    }
+    assert!(scrolled, "no block took the horizontal scroll");
+    assert!(app.app.preview_alignment().is_none());
+    assert!(app.reading_positions.previous.is_none());
+}
+
+/// Typing before the first frame arrives asks for one build, not one a key.
+#[test]
+fn typing_before_the_first_frame_keeps_one_build_on_its_way() {
+    let (mut app, clock, recv) = fixture(&note(), ViewMode::Source);
+    switch(&mut app, ViewMode::Split);
+    for at in 0..8 {
+        settle(&mut app, &clock, 100 * at);
+        edit(&mut app, 0);
+    }
+    assert_eq!(submitted(&app), 1);
+    let first = receive(&recv);
+    app.handle_preview_completion(first);
+    assert_eq!(
+        submitted(&app),
+        2,
+        "the newest text follows the stale frame"
+    );
+    admit(&mut app, &recv);
+    assert!(app.preview_frame.is_some());
+}
+
+/// The edited row inside the pane but under the notice bar is not in view: Preview scrolls it out
+/// from under the bar.
+#[test]
+fn a_row_under_the_notice_bar_is_brought_above_it() {
+    let rows: String = (100..200).map(|i| format!("row {i}\n")).collect();
+    for noticed in [false, true] {
+        let (mut app, clock, recv) = fixture(&format!("```\n{rows}```\n"), ViewMode::Split);
+        app.request_preview_relayout();
+        admit(&mut app, &recv);
+        let height = app.view_geometry().unwrap().preview.unwrap().height as f32;
+        let frame = app.preview_frame.as_ref().unwrap();
+        let bottom = |row: &str| {
+            let at = frame.text().find(row).unwrap();
+            let boxes = frame.index().boxes().iter();
+            boxes
+                .filter(|item| item.selection_range.contains(&at))
+                .map(|item| item.rect.bottom())
+                .fold(0.0, f32::max)
+        };
+        // The last row the pane holds whole, with the leading below it, ends under the bar.
+        let row = rows
+            .lines()
+            .take_while(|row| bottom(row) <= height - 8.0)
+            .last()
+            .unwrap();
+        assert!(bottom(row) > height - 34.0);
+        let byte = app.app.snapshot().text.find(row).unwrap() + 2;
+        edit(&mut app, byte);
+        if noticed {
+            app.app.notify(stickymd_app::flow::notice::Notice::Saved);
+            assert!(app.notice_bar_layout().is_some());
+        }
+        settle(&mut app, &clock, 1_000);
+        let completion = receive(&recv);
+        let scrolled = completion.result.as_ref().unwrap().scroll_y() > 0.0;
+        assert_eq!(scrolled, noticed);
+    }
+}
+
+/// Outside changes keep Source inside the note: a reload that shortens it, and a window that grows.
+#[test]
+fn a_shorter_note_or_a_taller_window_shows_no_space_past_the_end() {
+    let (mut app, _, _recv) = fixture(&note(), ViewMode::Source);
+    app.scroll_pane_to_fraction(ScrollPane::Source, 1.0);
+    let end = app.projection.as_ref().unwrap().scroll().line;
+    app.app.editor.selection = Selection::caret(app.app.snapshot().text.len());
+    let requested_base = app.app.coordinator().view().base_disk_hash;
+    let shorter: String = (0..40).map(|i| format!("Paragraph {i}\n\n")).collect();
+    app.handle_io_completion(IoCompletion::Note(NoteReceipt::External {
+        requested_base,
+        result: Ok(ExternalFileState::Present(external(&shorter))),
+    }));
+    assert_eq!(app.app.snapshot().text.as_ref(), shorter);
+    let at_end = |app: &mut HeadlessApp| {
+        let source = app.projection.as_mut().unwrap();
+        let shown = source.scroll();
+        source.scroll_to_fraction(1.0);
+        assert!(source.scroll_metrics().fraction > 0.99);
+        assert_eq!(source.scroll(), shown);
+        shown.line
+    };
+    let reloaded = at_end(&mut app);
+    assert!(reloaded < end);
+    app.headless_view = Some(((900, 900).into(), 1.0));
+    app.configure_viewports();
+    assert!(at_end(&mut app) < reloaded);
+}

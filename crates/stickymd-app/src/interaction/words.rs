@@ -216,6 +216,42 @@ pub fn line_at(text: &str, byte: usize) -> Range<usize> {
 mod tests {
     use super::*;
 
+    /// A step segments only the blank-delimited piece around it: beside a megabyte of ordinary text
+    /// it costs what it costs in a short line, and in one piece without a blank it grows no faster
+    /// than the piece. Ratios within one run, so the host's speed cancels; 100 KiB without a blank
+    /// also stays under the 25 ms of plan 10.
+    #[test]
+    #[ignore = "Release-only word steps over long lines"]
+    fn phase19_word_steps_stay_linear() {
+        const RUNS: usize = 15;
+        let median = |unit: &str, size: usize| {
+            let text = unit.repeat(size / unit.len());
+            let middle = text.len() / 2 / unit.len() * unit.len();
+            let mut times: Vec<_> = (0..RUNS)
+                .map(|_| {
+                    let start = std::time::Instant::now();
+                    for forward in [false, true] {
+                        std::hint::black_box(word_step(&text, middle, forward));
+                    }
+                    start.elapsed().as_secs_f64() * 1e3
+                })
+                .collect();
+            times.sort_by(f64::total_cmp);
+            times[RUNS / 2]
+        };
+        for unit in ["\u{6c49}", "a", "\u{6c49}\u{5b57}abc,"] {
+            let (short, long) = (median(unit, 100 << 10), median(unit, 1600 << 10));
+            eprintln!(
+                "phase19 word_step {unit}: 100 KiB {short:.3} ms, 16 times that {long:.3} ms"
+            );
+            assert!(long <= short * 48.0, "{unit}: {long} over {short}");
+            assert!(short < 25.0, "{unit}: {short}");
+        }
+        let blanks = median("one two ", 1 << 20);
+        eprintln!("phase19 word_step in 1 MiB with blanks: {blanks:.4} ms");
+        assert!(blanks < 1.0, "{blanks}");
+    }
+
     fn stop(text: &str, byte: usize, forward: bool) -> usize {
         word_step(text, byte, forward).active.byte
     }
@@ -292,6 +328,12 @@ mod tests {
         assert_eq!(line_at("ab\ncd", 2), 0..3);
         assert_eq!(line_at("ab\ncd", 4), 3..5);
         assert_eq!(line_at("", 0), 0..0);
+    }
+
+    #[test]
+    fn kana_and_hangul_run_together_as_ideographs_do() {
+        assert_eq!(word("漢字かなカナ です", ""), "漢字かなカナ");
+        assert_eq!(word("한글문장 뒤", ""), "한글문장");
     }
 
     #[test]

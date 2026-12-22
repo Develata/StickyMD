@@ -451,3 +451,151 @@ fn keys_scroll_the_preview() {
     );
     assert_eq!(app.app.editor.selection, Selection::caret(0));
 }
+
+/// Without Shift a word step starts from the selection's active end, whichever end that is.
+#[test]
+fn a_word_step_leaves_a_selection_from_its_active_end() {
+    let text = "one two three four";
+    for (anchor, active, back, on) in [(4, 13, 8, 18), (13, 4, 0, 7)] {
+        for (code, expected) in [(KeyCode::ArrowLeft, back), (KeyCode::ArrowRight, on)] {
+            let mut app = in_view(text, ViewMode::Source);
+            app.app.editor.selection = Selection::new(anchor, active);
+            press_key(&mut app, CTRL, code, None);
+            assert_eq!(
+                app.app.editor.selection,
+                Selection::caret(expected),
+                "{code:?} from {anchor}..{active}"
+            );
+        }
+    }
+}
+
+/// Between two words a double press takes the blanks, and in Preview it selects no word of the
+/// note.
+#[test]
+fn a_double_press_takes_blanks_and_leaves_the_note_alone_in_preview() {
+    let (mut app, clock) = clocked("one   two");
+    let at = over(&mut app, 4);
+    click_at(&mut app, &clock, 1_000, at);
+    assert_eq!(click_at(&mut app, &clock, 1_100, at), Selection::new(3, 6));
+    let (mut app, _) = split_with_preview("one two\n\nthree four\n");
+    app.app.editor.selection = Selection::caret(5);
+    let pane = app.view_geometry().unwrap().preview.unwrap();
+    for _ in 0..2 {
+        press_at(
+            &mut app,
+            (f64::from(pane.x) + 40.0, f64::from(pane.y) + 30.0),
+        );
+        release(&mut app);
+    }
+    assert!(app.preview_focused);
+    assert_eq!(app.app.editor.selection, Selection::caret(5));
+}
+
+/// A drag from a triple press extends by whole lines on either side of the first one.
+#[test]
+fn a_drag_from_a_triple_press_extends_by_lines() {
+    let text = "one\ntwo\nthree\nfour";
+    let (mut app, clock) = clocked(text);
+    let at = over(&mut app, 9);
+    click_at(&mut app, &clock, 1_000, at);
+    click_at(&mut app, &clock, 1_100, at);
+    clock.set(1_200);
+    press_at(&mut app, at);
+    assert_eq!(app.app.editor.selection, Selection::new(8, 14));
+    for (byte, expected) in [
+        (1, Selection::new(14, 0)),
+        (5, Selection::new(14, 4)),
+        (9, Selection::new(8, 14)),
+        (15, Selection::new(8, 18)),
+    ] {
+        let to = over(&mut app, byte);
+        app.extend_source_selection(to.into());
+        assert_eq!(app.app.editor.selection, expected, "at {byte}");
+    }
+    release(&mut app);
+}
+
+/// A caret scrolled out of view is shown first: the page is the one from the caret, not from what
+/// the window showed.
+#[test]
+fn a_page_starts_at_a_caret_that_is_out_of_view() {
+    let text = "paragraph\n\n".repeat(200);
+    let paged = |scrolled: bool| {
+        let (mut app, _) = split_with_preview(&text);
+        app.app.editor.selection = Selection::caret(0);
+        if scrolled {
+            app.scroll_pane_by(ScrollPane::Source, 3_000.0);
+        }
+        plain(&mut app, KeyCode::PageDown, None);
+        let source = app.projection.as_ref().unwrap().scroll();
+        assert!(source.line > 5);
+        (app.app.editor.selection, source.line)
+    };
+    let (near, from_view) = (paged(false), paged(true));
+    assert_eq!(near, from_view);
+}
+
+/// The next item is numbered; the ones below it keep the numbers the user gave them.
+#[test]
+fn enter_in_a_numbered_list_renumbers_nothing_below() {
+    let mut app = in_view("1. a\n2. b\n3. c", ViewMode::Source);
+    app.app.editor.selection = Selection::caret(4);
+    plain(&mut app, KeyCode::Enter, None);
+    assert_eq!(note(&app), "1. a\n2. \n2. b\n3. c");
+}
+
+/// A composition keeps every editing key: none of them changes the note, the caret or the view.
+#[test]
+fn a_composition_keeps_the_editing_keys() {
+    let text = format!("- item one\n{}", "line\n".repeat(200));
+    for (modifiers, code) in [
+        (NONE, KeyCode::Enter),
+        (NONE, KeyCode::Backspace),
+        (NONE, KeyCode::Delete),
+        (NONE, KeyCode::Tab),
+        (SHIFT, KeyCode::Tab),
+        (CTRL, KeyCode::Backspace),
+        (CTRL, KeyCode::Delete),
+        (CTRL, KeyCode::ArrowLeft),
+        (CTRL | SHIFT, KeyCode::ArrowRight),
+        (NONE, KeyCode::PageDown),
+        (NONE, KeyCode::PageUp),
+        (SHIFT, KeyCode::PageDown),
+        (NONE, KeyCode::ArrowDown),
+        (NONE, KeyCode::Home),
+    ] {
+        let mut app = drawn(in_view(&text, ViewMode::Source));
+        app.app.editor.selection = Selection::caret(6);
+        compose(&mut app);
+        let view = app.projection.as_ref().unwrap().scroll();
+        press_key(&mut app, modifiers, code, None);
+        assert_eq!(note(&app), text, "{code:?}");
+        assert_eq!(app.app.editor.selection, Selection::caret(6), "{code:?}");
+        assert_eq!(app.projection.as_ref().unwrap().scroll(), view, "{code:?}");
+        assert!(app.app.editor.is_composing(), "{code:?}");
+    }
+}
+
+/// The scroll keys leave the text selected in Preview selected.
+#[test]
+fn keys_that_scroll_the_preview_keep_its_selection() {
+    let (mut app, _) = split_with_preview(&"paragraph\n\n".repeat(200));
+    app.preview_focused = true;
+    app.preview_selection = stickymd_render::preview::PreviewSelection {
+        anchor: 2,
+        active: 7,
+    };
+    let selected = app.preview_selection;
+    for (modifiers, code) in [
+        (NONE, KeyCode::ArrowDown),
+        (NONE, KeyCode::PageDown),
+        (SHIFT, KeyCode::Space),
+        (NONE, KeyCode::End),
+        (NONE, KeyCode::Home),
+        (CTRL, KeyCode::End),
+    ] {
+        press_key(&mut app, modifiers, code, None);
+        assert_eq!(app.preview_selection, selected, "{code:?}");
+    }
+}

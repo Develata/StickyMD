@@ -293,33 +293,52 @@ mod tests {
         );
     }
 
-    /// Release timing of Enter on a 1 MiB note, against the 33 ms target of plan 10.
+    /// Enter in an item asks Comrak about the note up to that line, and that parse is all it may
+    /// cost: against a parse of the same note in the same run, whatever the host's speed, a search
+    /// over the items or the blanks that grows faster than the note shows at once. The longest
+    /// wait, a list of 260,000 items, is no real note, so only the ordinary one has a time bound:
+    /// the 50 ms of plan 10 for its median.
     #[test]
-    #[ignore = "manual Release measurement"]
-    fn list_enter_release_baseline() {
+    #[ignore = "Release-only one MiB list Enter against a parse of the same note"]
+    fn phase19_list_enter_costs_one_parse() {
         const SIZE: usize = 1 << 20;
+        const RUNS: usize = 15;
+        let parse = |text: &str| {
+            let start = std::time::Instant::now();
+            let arena = Arena::new();
+            std::hint::black_box(parse_document(
+                &arena,
+                text,
+                &crate::preview::markdown_options(),
+            ));
+            start.elapsed()
+        };
         let body = "- item with some text, `code` and $x^2$\n\npara **bold** graph\n\n";
-        let mut end = body.repeat(SIZE / body.len());
-        end.push_str("- last");
-        let blank = format!("- \n{}  x", "  \n".repeat(SIZE / 3));
+        let ordinary = body.repeat(SIZE / body.len()) + "- last";
+        let one_list = "- a\n".repeat(SIZE / 4) + "- a";
+        let blanks = format!("- \n{}  x", "  \n".repeat(SIZE / 3));
         let task = format!("- [ ] \n{}  x", "\n".repeat(SIZE));
         for (name, text, caret) in [
-            ("end of the note", &end, end.len()),
-            ("indented blanks below", &blank, 2),
+            ("ordinary", &ordinary, ordinary.len()),
+            ("one list", &one_list, one_list.len()),
+            ("blanks below", &blanks, 2),
             ("blanks below a task", &task, 6),
         ] {
-            let mut times: Vec<_> = (0..40)
-                .map(|_| {
-                    let start = std::time::Instant::now();
-                    std::hint::black_box(list_enter(text, caret));
-                    start.elapsed()
-                })
-                .collect();
-            times.sort_unstable();
-            eprintln!(
-                "{name}: p50 {:?} p95 {:?} max {:?}",
-                times[20], times[38], times[39]
-            );
+            let (mut parses, mut enters) = (Vec::new(), Vec::new());
+            for _ in 0..RUNS {
+                parses.push(parse(text));
+                let start = std::time::Instant::now();
+                std::hint::black_box(list_enter(text, caret));
+                enters.push(start.elapsed());
+            }
+            parses.sort_unstable();
+            enters.sort_unstable();
+            let (parsed, entered) = (parses[RUNS / 2], enters[RUNS / 2]);
+            eprintln!("phase19 list_enter {name}: median {entered:?}, parse {parsed:?}");
+            assert!(entered <= parsed * 3, "{name}: {entered:?} over {parsed:?}");
+            if name == "ordinary" {
+                assert!(entered.as_millis() < 50, "{entered:?}");
+            }
         }
     }
 
@@ -337,6 +356,7 @@ mod tests {
     fn what_only_looks_like_an_item_gets_a_plain_break() {
         for marked in [
             "text|",
+            "```math\n- a|\n```",
             "-no blank|",
             "3.14|",
             // Before or inside the marker the line is pushed down.

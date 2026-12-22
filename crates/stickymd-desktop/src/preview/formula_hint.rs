@@ -112,6 +112,42 @@ mod tests {
         }
     }
 
+    /// A long reason wraps in a box no wider than the pane and at most three lines high.
+    #[test]
+    fn a_long_reason_stays_in_the_pane_and_in_three_lines() {
+        let snapshot =
+            stickymd_core::DocumentState::loaded("", stickymd_core::LineEnding::Lf, None)
+                .snapshot();
+        let mut projection = SourceProjection::new(&snapshot, 500, 340, 1.0);
+        let mut painted = |reason: &str| {
+            let mut pixmap = Pixmap::new(500, 340).unwrap();
+            paint_formula_hint(
+                &mut pixmap,
+                &mut projection,
+                reason,
+                formula(150.0, 100.0),
+                BOUNDS,
+                1.0,
+                false,
+            );
+            let mut rows = std::collections::BTreeSet::new();
+            for (at, pixel) in pixmap.pixels().iter().enumerate() {
+                if pixel.alpha() > 0 {
+                    let (x, y) = ((at % 500) as f32, (at / 500) as f32);
+                    assert!((BOUNDS.left..BOUNDS.right).contains(&x), "{x}");
+                    assert!((BOUNDS.top..BOUNDS.bottom).contains(&y), "{y}");
+                    rows.insert(at / 500);
+                }
+            }
+            rows.len() as f32
+        };
+        let one = painted("reason");
+        let many = painted(&"a reason that goes on ".repeat(40));
+        let line = one - 2.0 * PADDING_DIP;
+        assert!(line > 8.0);
+        assert!((many - one - 2.0 * line).abs() < 3.0, "{one} then {many}");
+    }
+
     /// Below the formula where it fits, else above, and never outside the pane.
     #[test]
     fn the_box_sits_beside_its_formula_and_inside_the_pane() {
