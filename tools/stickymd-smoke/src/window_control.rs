@@ -375,8 +375,8 @@ pub(crate) fn focus_split_preview(window: WindowHandle) -> Result<(), String> {
     wait_for_window_activation(window)
 }
 
-pub(crate) fn scroll_preview_down(window: WindowHandle, notches: u32) -> Result<(), String> {
-    focus_split_preview(window)?;
+/// Puts the pointer over Preview, which takes the wheel under it in Preview and in Split.
+fn point_at_preview(window: WindowHandle) -> Result<(), String> {
     let rect = window_rect(window)?;
     let x = rect
         .x
@@ -384,7 +384,38 @@ pub(crate) fn scroll_preview_down(window: WindowHandle, notches: u32) -> Result<
     let y = rect
         .y
         .saturating_add(i32::try_from(rect.height / 2).unwrap_or(i32::MAX));
-    move_physical_cursor(x, y, "route preview wheel input")?;
+    move_physical_cursor(x, y, "route preview wheel input")
+}
+
+/// Scrolls Preview down by `notches`, `per_step` at a time with a `pause` after each, so that it
+/// draws on the way. The one click, if the window is not in front yet, lands on the first line of the
+/// note, so that line must be neither an image nor a link. The window still has to be in front at the
+/// end, or the wheel may have gone elsewhere.
+pub(crate) fn scroll_preview_at_pace(
+    window: WindowHandle,
+    notches: u32,
+    per_step: u32,
+    pause: Duration,
+) -> Result<(), String> {
+    activate_window_for_physical_input(window)?;
+    wait_for_window_activation(window)?;
+    point_at_preview(window)?;
+    let mut remaining = notches;
+    while remaining > 0 {
+        let step = remaining.min(per_step.max(1));
+        let turned = i32::try_from(step)
+            .map_err(|_| format!("preview scroll step of {step} notches exceeds i32"))?;
+        scroll_wheel(-turned)?;
+        remaining -= step;
+        thread::sleep(pause);
+    }
+    wait_for_window_activation(window)
+        .map_err(|error| format!("StickyMD lost the foreground while Preview scrolled: {error}"))
+}
+
+pub(crate) fn scroll_preview_down(window: WindowHandle, notches: u32) -> Result<(), String> {
+    focus_split_preview(window)?;
+    point_at_preview(window)?;
     let mut remaining = notches;
     while remaining > 0 {
         let batch = remaining.min(20);

@@ -1978,16 +1978,7 @@ fn prepare_resource_layout_with_seed(
         fixture.push_str("4K image:\n\n![large](images/large.bmp)\n\n");
     }
     if image_fixture == ImageResourceFixture::SaturatedCache {
-        const IMAGE_COUNT: usize = 420;
-        fs::create_dir_all(note_directory.join("images"))
-            .map_err(|error| format!("cannot create saturated-cache fixture directory: {error}"))?;
-        fixture.push_str("Cache saturation: ");
-        for index in 0..IMAGE_COUNT {
-            let leaf = format!("cache-{index}.bmp");
-            write_bmp(&note_directory.join("images").join(&leaf), 128, 128, index)?;
-            fixture.push_str(&format!("![cache-{index}](images/{leaf})"));
-        }
-        fixture.push_str("\n\n");
+        fixture = crate::resource_plan::saturation::write(&note_directory, padding_seed)?;
     }
     if fixture.len() < 20 * 1024 {
         while fixture.len() < 20 * 1024 {

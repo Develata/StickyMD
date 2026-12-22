@@ -172,7 +172,9 @@ fn path_domains(path: &str) -> u64 {
     if path == "tests/fixtures/performance/typical-note-seed.md" {
         return PERFORMANCE_HARNESS;
     }
-    if path == "tests/fixtures/performance/resource-note-seed.md" {
+    if path == "tests/fixtures/performance/resource-note-seed.md"
+        || path == "tests/fixtures/performance/image_cache_saturation.rs"
+    {
         return RESOURCES_HARNESS;
     }
     if is_non_behavior_document(path) || is_judgement_projection(path) || is_manual_only(path) {

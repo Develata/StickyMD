@@ -41,7 +41,7 @@ from the [release checklist](../release-checklist.md).
 | P07-A16 | 10 Phase 7 performance | Automated | 1 MiB full/incremental scan, 10-file paste, scaled decode and 20-reference export Release baselines via [`phase-07.ps1 -Performance`](../../tools/smoke/phase-07.ps1) | AUTOMATED PASS |
 | P07-A17 | 11 runtime local-image smoke | Automated | copied Release local-image Preview process/source/user-file survival via [`phase-07.ps1 -Runtime`](../../tools/smoke/phase-07.ps1) | AUTOMATED PASS |
 | P07-A18 | 11 governance/CI | Automated | Rust smoke Phase 07 route, all-phase CI, plan-ref/unsafe/dependency checks and locked workspace tests | AUTOMATED PASS |
-| P07-A19 | 10 image process resources | Automated | copied Release no-image/lazy/1/12/4K/Preview+Split saturated-cache plus same-process Preview→Source release, five runs each (reruns after 2026-12-21: two or five, `11` #resource-early-stop) and selected 60-second idle CPU via [`phase-07.ps1 -Resources`](../../tools/smoke/phase-07.ps1) | AUTOMATED PASS |
+| P07-A19 | 10 image process resources; 11 #resource-image-saturation | Automated | copied Release no-image/lazy/1/12/4K cases, Preview and Split with the image cache filled by scrolling past 630 distinct images, and the same process after Preview→Source; two or five runs each (`11` #resource-early-stop) and selected 60-second idle CPU via [`phase-07.ps1 -Resources`](../../tools/smoke/phase-07.ps1). That the scroll fills the cache is proven by the replay in `crates/stickymd-desktop/tests/image_cache_saturation.rs`. Receipts from before 2026-12-22 did not scroll and measured a cache that was not full (1.9–7.0 MiB, by DPI) | NOT TESTED |
 | P07-A20 | 08 lifecycle races | Automated | unique request identity, newer-request downgrade, quit-time input freeze, paste→latest-save→safe-GC decision sequence, already-running old-sync→latest-reference convergence, durable+runtime reference union, typed external-reload→projection+asset-reconcile effect and deferred-delete fallbacks | AUTOMATED PASS |
 | P07-M01 | AC-010 real clipboard sources | Manual | Snipping Tool, Paint, Explorer PNG/JPEG and browser-copy format receipts required | NOT TESTED |
 | P07-M02 | AC-010/011 real paste and history | Manual | Windowed paste → undo → redo → restart matrix with visible diagnostics required | NOT TESTED |
@@ -160,9 +160,9 @@ obligation.
 | P07-D097 | image-paste benchmark | Automated | A16 ten-file staged Release receipt | AUTOMATED PASS |
 | P07-D098 | decode benchmark | Automated | A16 inspect/decode-resize/cache Release receipt | AUTOMATED PASS |
 | P07-D099 | export benchmark | Automated | A16 20-reference Release receipt | AUTOMATED PASS |
-| P07-D100 | image-cache process-memory matrix | Automated | A19 no-image/small/saturated/Source-after-Preview matrix, five runs or as A19 states for reruns | AUTOMATED PASS |
+| P07-D100 | image-cache process-memory matrix | Automated | A19 no-image/small/filled/Source-after-Preview matrix, two or five runs; earlier receipts as A19 states | NOT TESTED |
 | P07-D101 | 4K image steady and peak memory | Automated | A19 4K receipt, five runs or as A19 states for reruns | AUTOMATED PASS |
-| P07-D102 | selected 60-second idle CPU | Automated | A19 Source/Preview/Split/saturated/after-release receipt | AUTOMATED PASS |
+| P07-D102 | selected 60-second idle CPU | Automated | A19 Source/Preview/Split/filled/after-release receipt; earlier receipts as A19 states | NOT TESTED |
 | P07-D103 | binary delta | Automated | dependency report and Release artifact byte count | AUTOMATED PASS |
 | P07-D104 | advance AC-010 | Automated | A04-A06 automated transaction core; real producers remain M01/M02 | AUTOMATED PASS |
 | P07-D105 | advance AC-011 | Automated | A03/A07/A08 lifecycle transaction core; real visible/crash rows remain M02/M06 | AUTOMATED PASS |

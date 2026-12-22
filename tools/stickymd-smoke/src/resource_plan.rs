@@ -11,6 +11,8 @@ pub(crate) mod progress;
 // Only the Windows executor takes these readings.
 #[cfg(any(windows, test))]
 pub(crate) mod readings;
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub(crate) mod saturation;
 #[cfg(test)]
 pub(crate) mod tests;
 pub(crate) mod window_comparison;
@@ -64,6 +66,8 @@ pub(crate) struct ResourceCase {
     pub(crate) image_count: usize,
     pub(crate) image_fixture: ImageResourceFixture,
     pub(crate) measure_cpu: bool,
+    /// Preview was scrolled past every image before the warm-up (`saturation`).
+    pub(crate) scrolled: bool,
     pub(crate) transition: Transition,
 }
 
@@ -81,6 +85,7 @@ const fn case(
         image_count: images,
         image_fixture: ImageResourceFixture::None,
         measure_cpu: cpu,
+        scrolled: false,
         transition: Transition::Fresh,
     }
 }
@@ -89,6 +94,11 @@ impl ResourceCase {
     const fn image(mut self, fixture: ImageResourceFixture) -> Self {
         self.image_fixture = fixture;
         self
+    }
+    /// The note that can fill the image cache, scrolled so that it does.
+    const fn saturated(mut self) -> Self {
+        self.scrolled = true;
+        self.image(ImageResourceFixture::SaturatedCache)
     }
     const fn release(mut self) -> Self {
         self.transition = Transition::PreviewToSource;
@@ -126,12 +136,21 @@ impl ResourceCase {
     /// The fixed waits of one run.
     pub(crate) fn run_wait_seconds(self) -> u64 {
         WARMUP_SECONDS
+            + self.scroll_wait_seconds()
             + if self.measure_cpu { CPU_SECONDS } else { 0 }
             + if self.transition == Transition::PreviewToSource {
                 5
             } else {
                 0
             }
+    }
+
+    pub(crate) fn scroll_wait_seconds(self) -> u64 {
+        if self.scrolled {
+            saturation::wait_seconds(self.view_mode)
+        } else {
+            0
+        }
     }
 
     /// The plan's three 20 KiB baseline gates also apply to their exact aliases.
@@ -178,12 +197,10 @@ const IMAGES: &[ResourceCase] = &[
     case("preview-12-images", "preview", 0, 12, true),
     case("split-12-images", "split", 0, 12, true),
     case("preview-4k-image", "preview", 0, 0, false).image(ImageResourceFixture::FourK),
-    case("preview-image-cache-saturated", "preview", 0, 0, true)
-        .image(ImageResourceFixture::SaturatedCache),
-    case("split-image-cache-saturated", "split", 0, 0, true)
-        .image(ImageResourceFixture::SaturatedCache),
+    case("preview-image-cache-saturated", "preview", 0, 0, true).saturated(),
+    case("split-image-cache-saturated", "split", 0, 0, true).saturated(),
     case("source-after-preview-cache-release", "preview", 0, 0, true)
-        .image(ImageResourceFixture::SaturatedCache)
+        .saturated()
         .release(),
 ];
 

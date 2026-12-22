@@ -226,8 +226,9 @@ active/trash 文件不得互相覆盖或删除。
 Preview 与 Export 只通过 app execution-domain resolver 解释 Comrak 给出的 local image
 destination。相对路径以 `note/` 为基准；绝对路径、`../`、percent-encoded 路径及 `file:`
 路径只用于显式读取，绝不因此获得 managed ownership 或写入权限。Preview 的全局布局阶段
-只打开 seekable reader 读取格式与尺寸元数据；只有图片进入 viewport 上下 300 DIP 邻域后，
-才读取完整 bounded encoded bytes、计算内容哈希并解码缩放 raster。
+只打开 seekable reader 读取格式与尺寸元数据；只有图片进入 viewport 上下的解码邻域后，
+才读取完整 bounded encoded bytes、计算内容哈希并解码缩放 raster。邻域在上下两侧各为 300 DIP 与一个
+viewport 高度中的较大者（USER 批准 2026-12-22）。
 
 同一次 layout/viewport refresh 内，同一 destination 的尺寸探测与实际内容读取可以去重；
 临时去重索引在该次操作结束时释放，不建立跨刷新文件事实缓存。位图 key 仍由实际读取内容
@@ -255,8 +256,9 @@ HTTP/HTTPS 图片：不发起网络请求、不下载、不缓存；Preview 显�
 导出可复制超限原文件，但预览不解码。
 
 所有尺寸乘法必须 checked；解码前先检查 encoded size 与 metadata dimensions。
-解码 cache 只保存 viewport 及上下 300 DIP 邻域需要的缩放 raster，按实际 RGBA
-bytes + 保守固定 entry metadata 估值计费，并以 16 MiB LRU 与 512-entry 双重上限
+只有解码邻域内的图片才解码并进入 cache（邻域见[本地图片只读边界](#local-image-read-boundary)）；
+离开邻域的缩放 raster 可以留在 cache 中，直到 LRU 淘汰它，往回滚动时不必重新解码（USER 批准 2026-12-22）。
+cache 按实际 RGBA bytes + 保守固定 entry metadata 估值计费，并以 16 MiB LRU 与 512-entry 双重上限
 约束内存。被当前 layout chunk 引用的 raster 仍属于 live cache bytes：LRU 不能只移除
 map entry 后让外部 `Arc` 逃逸预算；预算不足时后续图片保持 placeholder，直到旧 layout
 释放并允许淘汰。替换 layout 前先释放旧 raster leases。

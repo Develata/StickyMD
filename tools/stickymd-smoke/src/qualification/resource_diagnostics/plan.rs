@@ -261,7 +261,7 @@ mod tests {
                 - Unit::Group(ResourceModule::Zoom).minimum_wait_seconds()
         );
         assert!(checked.len() < units.len());
-        assert_eq!(plan.maximum, 11185 - 4050);
+        assert_eq!(plan.maximum, 11580 - 4050);
         assert!(
             plan.rows
                 .iter()

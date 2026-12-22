@@ -222,13 +222,14 @@ fn a_receipt_of_another_protocol_is_refused() {
 }
 
 /// Worked out by hand from the registry. Math alone holds only cases without a limit once its
-/// shared ones are taken out, and Images has three of them.
+/// shared ones are taken out, and Images has three of them. The scrolls of Images add 15, 49 and 15
+/// seconds a run.
 #[test]
 fn the_fixed_waits_match_the_registry_by_hand() {
     for (module, minimum, maximum) in [
         (ResourceModule::SourcePreview, 540, 1350),
         (ResourceModule::Math, 180, 180),
-        (ResourceModule::Images, 1270, 2905),
+        (ResourceModule::Images, 1428, 3300),
         (ResourceModule::Window, 1080, 2700),
         (ResourceModule::Zoom, 1620, 4050),
     ] {
@@ -240,6 +241,6 @@ fn the_fixed_waits_match_the_registry_by_hand() {
         assert_eq!(added(minimum_wait_seconds), minimum, "{}", module.name());
         assert_eq!(added(maximum_wait_seconds), maximum, "{}", module.name());
     }
-    assert_eq!(minimum_wait_seconds(&GROUPS, true, None), 4690);
-    assert_eq!(maximum_wait_seconds(&GROUPS, true, None), 11185);
+    assert_eq!(minimum_wait_seconds(&GROUPS, true, None), 4848);
+    assert_eq!(maximum_wait_seconds(&GROUPS, true, None), 11580);
 }
