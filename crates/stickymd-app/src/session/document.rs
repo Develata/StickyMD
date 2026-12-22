@@ -116,7 +116,8 @@ impl AppSession {
     pub(super) fn resync_projection(&mut self, out: &mut ShellEffects) {
         let snapshot = self.coordinator.snapshot();
         let generation = snapshot.generation;
-        self.editor.selection = clamp_selection(&snapshot.text, self.editor.selection);
+        self.editor
+            .accept_document_selection(clamp_selection(&snapshot.text, self.editor.selection));
         self.search.refresh(&snapshot.text, generation);
         out.push(ShellEffect::Projection(ProjectionChange::FullResync(
             snapshot,

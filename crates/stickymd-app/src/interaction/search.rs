@@ -32,6 +32,8 @@ pub struct SearchSession {
     /// Where the match for an edited query is looked for: the selection the panel opened on, then
     /// each match navigated to or replaced. A place in the note, not a match.
     origin: usize,
+    /// The text `origin` is a place in. Unlike `generation` it survives parking.
+    origin_generation: Option<Generation>,
     /// The focused field's whole text is marked: what is typed next replaces it. Not a selection;
     /// it is all of the text or nothing.
     marked: bool,
@@ -62,6 +64,7 @@ impl Default for SearchSession {
             matches: Vec::new(),
             active: None,
             origin: 0,
+            origin_generation: None,
             marked: false,
             query_cursor: 0,
             replacement_cursor: 0,
@@ -178,7 +181,8 @@ impl SearchSession {
             return;
         }
         let result = find_literal_matches(text, &self.query, self.options());
-        let note_changed = self.generation.replace(generation) != Some(generation);
+        self.generation = Some(generation);
+        let note_changed = self.origin_generation.replace(generation) != Some(generation);
         self.matches = result.ranges;
         self.truncated = result.truncated;
         self.active = match (self.active, self.matches.is_empty()) {
@@ -262,6 +266,13 @@ impl SearchSession {
     fn search_again(&mut self, text: &str, generation: Generation) {
         self.refresh(text, generation);
         self.activate_from(self.origin);
+    }
+
+    /// The active match was replaced and the text it became ends at `end`: the first match from
+    /// there on is active, and an edited query is looked for from it.
+    pub fn activate_after_replaced(&mut self, end: usize) {
+        self.activate_from(end);
+        self.origin = self.active_range().map_or(end, |range| range.start);
     }
 
     /// An edited query is looked for from `byte` on; the active match stays.
@@ -598,6 +609,29 @@ mod tests {
         session.resume(parked, "kept", Generation::initial());
         assert!(!session.is_composing());
         assert_eq!(session.query, "kept");
+    }
+
+    #[test]
+    fn a_visit_to_preview_keeps_the_place_only_while_the_text_is_the_same() {
+        let text = "ab cd ab";
+        let opened = || {
+            let mut session = SearchSession::default();
+            session.open(false, Some("ab"), text, Generation::initial());
+            session.next(false);
+            session.insert("z", text, Generation::initial());
+            assert_eq!(session.active_range(), None, "abz is nowhere");
+            session.park().unwrap()
+        };
+        for (generation, expected) in [
+            (Generation::initial(), 6..8),
+            (Generation::initial().checked_next().unwrap(), 0..2),
+        ] {
+            let mut session = SearchSession::default();
+            session.resume(opened(), text, generation);
+            session.backspace(text, generation);
+            assert_eq!(session.query, "ab");
+            assert_eq!(session.active_range(), Some(expected));
+        }
     }
 
     #[test]

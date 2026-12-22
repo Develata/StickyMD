@@ -109,16 +109,36 @@ impl SourceProjection {
     /// Where the character under the point starts. `hit_test` answers the nearest boundary, which
     /// on a character's trailing half is its end; a word or line pick needs the character itself.
     /// `boundary` is what a hit test answered for this point. It stays put at a line's start and
-    /// past a line's end.
+    /// past a line's end. In right-to-left text the trailing half is the left one, so the glyph
+    /// under the point decides, not its side. O(visible rows).
     pub fn character_under(&self, boundary: usize, x_px: f32, y_px: f32) -> usize {
         let before = self.canonical[..boundary].chars().next_back();
         if before.is_none_or(|character| character == '\n') {
             return boundary;
         }
-        let trailing_half = self.caret_rect(boundary).is_some_and(|caret| {
-            // A boundary at a wrapped row's end is laid out at the start of the row below.
-            caret.y > y_px || (caret.x > x_px && y_px < caret.y + caret.height)
-        });
+        let (x, y) = (x_px - self.padding(), y_px - self.padding());
+        let glyph = self
+            .buffer
+            .layout_runs()
+            .find(|run| (run.line_top..run.line_top + run.line_height).contains(&y))
+            .and_then(|run| {
+                let glyph = run
+                    .glyphs
+                    .iter()
+                    .find(|glyph| (glyph.x..glyph.x + glyph.w).contains(&x))?;
+                let byte = |index| self.global_byte(Cursor::new(run.line_i, index));
+                Some((byte(glyph.start)..byte(glyph.end), glyph.level.is_rtl()))
+            });
+        let caret = self.caret_rect(boundary);
+        let trailing_half = match glyph {
+            Some((cluster, _)) if boundary >= cluster.end => true,
+            Some((cluster, _)) if boundary <= cluster.start => false,
+            // Inside a ligature the caret stands between two characters of the one glyph.
+            Some((_, rtl)) => caret.is_some_and(|caret| (caret.x > x_px) != rtl),
+            // Past a wrapped row's end: the boundary there is laid out at the start of the row
+            // below.
+            None => caret.is_some_and(|caret| caret.y > y_px),
+        };
         if !trailing_half {
             return boundary;
         }

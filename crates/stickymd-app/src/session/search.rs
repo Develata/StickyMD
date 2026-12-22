@@ -199,7 +199,7 @@ impl AppSession {
     /// inserted text, so while a later match exists a replacement that contains the query is not
     /// replaced again in place. It is selected, so each further press replaces one match.
     pub(super) fn after_match_replaced(&mut self, end: usize, out: &mut ShellEffects) {
-        self.search.activate_from(end);
+        self.search.activate_after_replaced(end);
         self.select_active_match(out);
     }
 

@@ -193,6 +193,11 @@ impl<H: Host> DesktopShell<H> {
         self.apply_pane_scroll(pane, ScrollRequest::Pixels(pixels), false);
     }
 
+    /// Shows the caret at `byte` before a page is turned from it; Split's Preview follows.
+    pub(super) fn reveal_source_caret(&mut self, byte: usize) {
+        self.apply_pane_scroll(ScrollPane::Source, ScrollRequest::Reveal(byte), false);
+    }
+
     pub(super) fn scroll_selection_drag(&mut self, pane: ScrollPane, pixels: f32) {
         self.apply_pane_scroll(pane, ScrollRequest::Pixels(pixels), true);
     }

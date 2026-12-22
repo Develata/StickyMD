@@ -40,10 +40,10 @@ pub fn list_enter(text: &str, caret: usize) -> Option<ListEnter> {
         return None;
     }
     let line_number = text[..line_start].matches('\n').count() + 1;
-    if !starts_item(head, line_number) {
+    if !starts_text_item(head, line_number) {
         return None;
     }
-    if line[marker.len..].trim().is_empty() {
+    if blanks(&line[marker.len..]) == line.len() - marker.len {
         return Some(ListEnter::End(line_start..line_end));
     }
     Some(ListEnter::Continue(format!("\n{}", marker.next)))
@@ -104,16 +104,26 @@ fn blanks(text: &str) -> usize {
     text.len() - text.trim_start_matches([' ', '\t']).len()
 }
 
-fn starts_item(text: &str, line: usize) -> bool {
+/// Whether an item starts on `line`, the text's last, and opens with neither code nor HTML: what
+/// follows such a marker is literal, a task box included.
+fn starts_text_item(text: &str, line: usize) -> bool {
     let arena = Arena::new();
     let root = parse_document(&arena, text, &crate::preview::markdown_options());
-    item_starts_at(root, line)
+    item_at(root, line).is_some_and(|item| {
+        item.first_child().is_none_or(|first| {
+            !matches!(
+                first.data.borrow().value,
+                NodeValue::CodeBlock(_) | NodeValue::HtmlBlock(_)
+            )
+        })
+    })
 }
 
-/// Whether an item below `node` starts on `line`. Only containers that cover the line are
-/// entered. The depth is bounded by the line's own markers and indent.
-fn item_starts_at<'a>(node: &'a AstNode<'a>, line: usize) -> bool {
-    node.children().any(|child| {
+/// The outermost item below `node` that starts on `line`: the one of the line's first marker. Only
+/// containers that cover the line are entered. The depth is bounded by the line's own markers and
+/// indent.
+fn item_at<'a>(node: &'a AstNode<'a>, line: usize) -> Option<&'a AstNode<'a>> {
+    node.children().find_map(|child| {
         let (lines, is_item) = {
             let data = child.data.borrow();
             (
@@ -121,8 +131,13 @@ fn item_starts_at<'a>(node: &'a AstNode<'a>, line: usize) -> bool {
                 matches!(data.value, NodeValue::Item(_) | NodeValue::TaskItem(_)),
             )
         };
-        (is_item && *lines.start() == line)
-            || (lines.contains(&line) && item_starts_at(child, line))
+        if is_item && *lines.start() == line {
+            Some(child)
+        } else if lines.contains(&line) {
+            item_at(child, line)
+        } else {
+            None
+        }
     })
 }
 
@@ -168,6 +183,14 @@ mod tests {
         assert_eq!(enter("1. a\n2. |\n"), Some(ListEnter::End(5..8)));
         assert_eq!(enter("- a\n  - b\n  - |"), Some(ListEnter::End(10..14)));
         assert_eq!(enter("- [ ] a\n- [ ] |"), Some(ListEnter::End(8..14)));
+        assert_eq!(enter("- a\n-  \t|"), Some(ListEnter::End(4..8)));
+        // Only spaces and tabs are nothing: other blanks are the user's text.
+        for text in ["- \u{a0}|", "- \u{3000}|", "- [ ] \u{a0}|"] {
+            assert!(
+                matches!(enter(text), Some(ListEnter::Continue(_))),
+                "{text:?}"
+            );
+        }
     }
 
     #[test]
@@ -190,6 +213,12 @@ mod tests {
             "> - quoted|",
             "1234567890. ten digits|",
             "a\rb\n- one|",
+            // What the marker is followed by is code or HTML, not a task box or text.
+            "-     [x]|",
+            "-     code|",
+            "- a\n-\t\t[ ]|",
+            "- ```rust|",
+            "- <div>|",
             // Under a paragraph a lone dash underlines a heading.
             "- a\n  - |",
         ] {

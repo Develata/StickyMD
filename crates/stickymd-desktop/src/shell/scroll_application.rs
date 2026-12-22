@@ -14,6 +14,8 @@ use stickymd_app::interaction::EditorSession;
 pub(super) enum ScrollRequest {
     Fraction(f64),
     Pixels(f32),
+    /// Source only: just far enough to show the caret at this byte, if it is not in view.
+    Reveal(usize),
 }
 
 /// Borrowed projections, never the canonical coordinator or a mutable frame.
@@ -50,6 +52,9 @@ impl ScrollApplication<'_> {
                         ScrollRequest::Pixels(pixels) => {
                             source.scroll_by(pixels);
                         }
+                        ScrollRequest::Reveal(caret) => {
+                            let _ = source.ensure_caret_visible(caret);
+                        }
                     }
                     source_moved = source.scroll() != before;
                 }
@@ -65,6 +70,7 @@ impl ScrollApplication<'_> {
                         preview_offset_by(*self.preview_y, pixels, frame.end())
                     });
                 }
+                ScrollRequest::Reveal(_) => {}
             },
         }
         let sync = mode == ViewMode::Split

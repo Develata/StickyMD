@@ -137,6 +137,8 @@ impl<H: Host> DesktopShell<H> {
     pub(super) fn resize(&mut self, size: PhysicalSize<u32>) {
         // Any viewport size change ends a selection drag, a minimize (zero size) included.
         self.end_selection_drags();
+        // Presses are counted by physical distance, and a DPI change comes through here.
+        self.source_clicks.reset();
         if size.width == 0 || size.height == 0 {
             return;
         }

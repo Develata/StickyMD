@@ -776,3 +776,24 @@ fn the_tray_toggles_a_shown_window_and_shows_a_hidden_one() {
         VisibilityState::Presented(StableVisibility::Floating)
     );
 }
+
+/// After a replacement an edited query is looked for from the next match, not from the text put in.
+#[test]
+fn an_edited_query_looks_on_from_the_match_after_a_replacement() {
+    let mut session = session("cat xx cat xx cat");
+    let view = session.coordinator.view();
+    session
+        .search
+        .open(true, Some("cat"), view.text, view.generation);
+    session.search.replacement = "dog".to_owned();
+    session.editor.selection = Selection::new(0, 3);
+    run(&mut session, |session, out| {
+        session.replace_current_match(out);
+    });
+    let view = session.coordinator.view();
+    assert_eq!(view.text, "dog xx cat xx cat");
+    assert_eq!(session.search.active_range(), Some(7..10));
+    session.search.query = "x".to_owned();
+    session.search.toggle_case(view.text, view.generation);
+    assert_eq!(session.search.active_range(), Some(11..12));
+}

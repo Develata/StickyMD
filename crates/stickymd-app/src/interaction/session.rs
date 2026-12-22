@@ -380,7 +380,11 @@ impl EditorSession {
         };
     }
 
+    /// The note's text changed, and `selection` belongs to the new one. A drag by word or line
+    /// that is still held goes on from it by character: the word it started from is a range of the
+    /// old text.
     pub fn accept_document_selection(&mut self, selection: Selection) {
+        self.drag_unit = SelectionUnit::Character;
         self.selection = selection;
         self.preferred_x = None;
         self.caret_visible = true;

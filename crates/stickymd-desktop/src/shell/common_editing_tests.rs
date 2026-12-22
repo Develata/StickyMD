@@ -16,6 +16,7 @@ use super::keyboard_owner_tests::{
     compose_in_note as compose, in_view, note, plain, press_key, shown,
 };
 use crate::input::Keymap;
+use crate::scroll::ScrollPane;
 
 const NONE: ModifiersState = ModifiersState::empty();
 const SHIFT: ModifiersState = ModifiersState::SHIFT;
@@ -65,6 +66,31 @@ fn click_at(app: &mut HeadlessApp, clock: &TestClock, now: u64, at: (f64, f64)) 
     app.app.editor.selection
 }
 
+/// Split with both panes laid out and Preview's frame current. Also Preview's last offset.
+fn split_with_preview(text: &str) -> (HeadlessApp, f32) {
+    let mut app = drawn(in_view(text, ViewMode::Split));
+    let viewport = app.preview_viewport().unwrap();
+    let frame = PreviewPipeline::new()
+        .build(
+            &app.app.coordinator().snapshot(),
+            viewport.width_px,
+            viewport.height_px,
+            viewport.scale,
+            0.0,
+            viewport.selection,
+            viewport.theme,
+        )
+        .unwrap();
+    let end = frame.end().max_scroll;
+    let generation = app.app.coordinator().view().generation;
+    app.handle_preview_completion(PreviewCompletion {
+        generation,
+        viewport,
+        result: Ok(frame),
+    });
+    (app, end)
+}
+
 #[test]
 fn two_presses_select_the_word_and_three_the_line() {
     let (mut app, clock) = clocked("one two\nthree");
@@ -111,6 +137,57 @@ fn a_drag_from_a_double_press_extends_by_words() {
     app.extend_source_selection(left.into());
     assert_eq!(app.app.editor.selection, Selection::new(7, 0));
     release(&mut app);
+}
+
+/// Typing while the button is still held changes the text under the drag: it goes on from the new
+/// caret, never from the old word's place.
+#[test]
+fn typing_during_a_word_drag_leaves_no_old_range_behind() {
+    let (mut app, clock) = clocked("alpha bravo charlie");
+    let at = over(&mut app, 7);
+    click_at(&mut app, &clock, 1_000, at);
+    clock.set(1_100);
+    press_at(&mut app, at);
+    assert_eq!(app.app.editor.selection, Selection::new(6, 11));
+    plain(&mut app, KeyCode::KeyX, Some("X"));
+    assert_eq!(note(&app), "alpha X charlie");
+    let mut app = drawn(app);
+    let at = over(&mut app, 10);
+    app.extend_source_selection(at.into());
+    assert_eq!(app.app.editor.selection, Selection::new(7, 10));
+}
+
+/// Two presses are a double one only when nothing came between them.
+#[test]
+fn anything_between_two_presses_starts_them_over() {
+    type Between = fn(&mut HeadlessApp);
+    let cases: [(&str, Between); 4] = [
+        ("nothing", |_| {}),
+        ("another button", |app| {
+            app.handle_mouse_button(ElementState::Pressed, MouseButton::Right);
+            app.handle_mouse_button(ElementState::Released, MouseButton::Right);
+        }),
+        ("focus loss", |app| app.end_view_focus()),
+        ("resize or DPI", |app| {
+            let (size, _) = app.shell_view().unwrap();
+            app.resize(size);
+        }),
+    ];
+    for (name, between) in cases {
+        let (mut app, clock) = clocked("one two");
+        let at = over(&mut app, 5);
+        click_at(&mut app, &clock, 1_000, at);
+        between(&mut app);
+        let mut app = drawn(app);
+        let single = click_at(&mut app, &clock, 1_100, at).is_collapsed();
+        assert_eq!(single, name != "nothing", "{name}");
+    }
+    // A press on the toolbar in between counts as well.
+    let (mut app, clock) = clocked("one two");
+    let at = over(&mut app, 5);
+    click_at(&mut app, &clock, 1_000, at);
+    click_at(&mut app, &clock, 1_050, (300.0, 4.0));
+    assert!(click_at(&mut app, &clock, 1_100, at).is_collapsed());
 }
 
 /// The press that ends a composition is a single one, however soon it follows another.
@@ -219,6 +296,40 @@ fn page_keys_move_the_view_and_the_caret() {
     assert_eq!(app.app.editor.selection, Selection::caret(0));
 }
 
+/// A page is 90 % of the pane, and a caret that is out of view is shown first; Split's Preview
+/// follows even when no page is left to turn after that.
+#[test]
+fn a_page_is_nine_tenths_and_split_follows_a_caret_out_of_view() {
+    let text = "paragraph\n\n".repeat(200);
+    let mut app = drawn(in_view(&text, ViewMode::Source));
+    let height = app.view_geometry().unwrap().source.unwrap().height as f32;
+    app.app.editor.selection = Selection::caret(0);
+    plain(&mut app, KeyCode::PageDown, None);
+    let paged = app.app.editor.selection.active.byte;
+    let line = |byte: usize| text[..byte].matches('\n').count() as f32;
+    let row_height = app
+        .projection
+        .as_ref()
+        .unwrap()
+        .caret_rect(paged)
+        .unwrap()
+        .height;
+    assert!(
+        (line(paged) * row_height - height * 0.9).abs() <= row_height,
+        "{} rows of {row_height} in {height}",
+        line(paged)
+    );
+
+    let (mut app, _) = split_with_preview(&text);
+    app.app.editor.selection = Selection::caret(0);
+    app.scroll_pane_by(ScrollPane::Source, 1_500.0);
+    assert!(app.preview_scroll_y > 100.0);
+    plain(&mut app, KeyCode::PageUp, None);
+    assert_eq!(app.projection.as_ref().unwrap().scroll().line, 0);
+    // The first paragraph is at the top, with or without the padding above it.
+    assert!(app.preview_scroll_y < 48.0, "{}", app.preview_scroll_y);
+}
+
 /// Opening on the fourth match keeps the fourth, a refined query looks on from there, and the old
 /// query is replaced by what is typed.
 #[test]
@@ -283,28 +394,9 @@ fn the_mark_goes_with_the_cursor_and_survives_a_cancelled_composition() {
 /// the document's own end, and Source follows with sync on. Source keeps its caret.
 #[test]
 fn keys_scroll_the_preview() {
-    let mut app = drawn(in_view(&"paragraph\n\n".repeat(200), ViewMode::Split));
-    let viewport = app.preview_viewport().unwrap();
-    let frame = PreviewPipeline::new()
-        .build(
-            &app.app.coordinator().snapshot(),
-            viewport.width_px,
-            viewport.height_px,
-            viewport.scale,
-            0.0,
-            viewport.selection,
-            viewport.theme,
-        )
-        .unwrap();
-    let end = frame.end().max_scroll;
-    let generation = app.app.coordinator().view().generation;
-    app.handle_preview_completion(PreviewCompletion {
-        generation,
-        viewport: viewport.clone(),
-        result: Ok(frame),
-    });
+    let (mut app, end) = split_with_preview(&"paragraph\n\n".repeat(200));
+    let page = app.preview_viewport().unwrap().height_px as f32 * 0.9;
     app.preview_focused = true;
-    let page = viewport.height_px as f32 * 0.9;
     for (modifiers, code, expected) in [
         (NONE, KeyCode::ArrowDown, 48.0),
         (NONE, KeyCode::PageDown, 48.0 + page),

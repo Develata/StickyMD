@@ -123,3 +123,22 @@ fn the_character_under_the_pointer_covers_both_its_halves() {
     assert_eq!(hit, first_end);
     assert_eq!(projection.character_under(hit, past.0, past.1), first_end);
 }
+
+/// In right-to-left text the character's trailing half is its left one.
+#[test]
+fn the_character_under_the_pointer_follows_right_to_left_text() {
+    let text = "אב גד abc דה";
+    let projection = projection(text);
+    let padding = projection.padding();
+    let run = projection.buffer.layout_runs().next().unwrap();
+    assert!(run.glyphs.iter().any(|glyph| glyph.level.is_rtl()));
+    assert!(run.glyphs.iter().any(|glyph| !glyph.level.is_rtl()));
+    for glyph in run.glyphs {
+        for part in [0.2, 0.8] {
+            let (x, y) = (padding + glyph.x + glyph.w * part, padding + 4.0);
+            let hit = projection.hit_test(x, y);
+            let under = projection.character_under(hit, x, y);
+            assert_eq!(under, glyph.start, "{part} of {glyph:?}");
+        }
+    }
+}

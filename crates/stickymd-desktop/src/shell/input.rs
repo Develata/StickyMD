@@ -454,14 +454,12 @@ impl<H: Host> DesktopShell<H> {
         let Some(pane) = self.view_geometry().and_then(|geometry| geometry.source) else {
             return;
         };
-        let Some(projection) = &mut self.projection else {
-            return;
-        };
         let active = self.app.editor.selection.active.byte;
-        if projection.caret_rect(active).is_none() {
-            let _ = projection.ensure_caret_visible(active);
+        let caret_rect = |shell: &Self| shell.projection.as_ref()?.caret_rect(active);
+        if caret_rect(self).is_none() {
+            self.reveal_source_caret(active);
         }
-        let Some(caret) = projection.caret_rect(active) else {
+        let Some(caret) = caret_rect(self) else {
             return;
         };
         let preferred_x = self.app.editor.preferred_x.unwrap_or(caret.x);

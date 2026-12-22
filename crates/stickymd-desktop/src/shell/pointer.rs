@@ -25,6 +25,11 @@ impl<H: Host> DesktopShell<H> {
         {
             return;
         }
+        // Only presses on the note follow on each other: any other one in between starts them over.
+        let source_clicks = match state {
+            ElementState::Pressed => std::mem::take(&mut self.source_clicks),
+            ElementState::Released => Default::default(),
+        };
         // A press whose release never arrived is dropped, so no later release copies for it.
         if state == ElementState::Pressed && button == MouseButton::Left {
             self.copy_rail.press = None;
@@ -99,9 +104,9 @@ impl<H: Host> DesktopShell<H> {
                 self.preview_focused = false;
                 self.yield_search_keyboard();
                 self.sync_ime_allowed();
-                if self.app.editor.is_composing() {
-                    // This press ends a composition; the presses before it count for nothing.
-                    self.source_clicks.reset();
+                // A press that ends a composition is a single one, whatever came before it.
+                if !self.app.editor.is_composing() {
+                    self.source_clicks = source_clicks;
                 }
                 self.app.editor.cancel_preedit();
                 self.press_source_selection(source_position);
