@@ -1379,7 +1379,7 @@ mod tests {
         // Outdenting the same lines is one step as well.
         coordinator.dispatch(AppIntent::Redo).unwrap();
         let indented = coordinator.view().generation;
-        coordinator
+        let outdented = coordinator
             .dispatch(AppIntent::ShiftLines {
                 expected_generation: indented,
                 selection: Selection::new(5, 14),
@@ -1387,6 +1387,10 @@ mod tests {
                 timestamp_ms: 50,
             })
             .unwrap();
+        assert!(matches!(
+            outdented,
+            AppEffect::DocumentChanged { selection: moved, .. } if moved == selection
+        ));
         assert_eq!(coordinator.view().text, "one\ntwo\nthree");
         assert_eq!(coordinator.view().generation.value(), indented.value() + 1);
         coordinator.dispatch(AppIntent::Undo).unwrap();

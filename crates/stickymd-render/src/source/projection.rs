@@ -1243,6 +1243,16 @@ mod tests {
             let scroll = projection.scroll();
             assert_eq!((scroll.line, scroll.vertical), (line, 0.0), "{new:?}");
         }
+        // Left with fewer rows, though more than one: its last row is at the top.
+        let mut document = DocumentState::loaded(&text, LineEnding::Lf, None);
+        let mut projection = SourceProjection::new(&document.snapshot(), 500, 200, 1.0);
+        projection.scroll_to_line_for_test(50, 100.0);
+        replace(&mut document, &mut projection, start + 150..end, "");
+        let height = projection.scroll_line_height(50);
+        let row = projection.buffer.metrics().line_height;
+        assert!(height > row * 1.5 && height <= 100.0, "{height}");
+        let scroll = projection.scroll();
+        assert_eq!((scroll.line, scroll.vertical), (50, height - row));
     }
 
     /// Laying out is what an edit costs (all of a 1 MiB note took 465 ms, one screen 25 ms): one

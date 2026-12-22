@@ -1128,8 +1128,6 @@ fn a_row_under_the_notice_bar_is_brought_above_it() {
         assert_eq!(frame.scroll_y() > 0.0, noticed);
         if noticed {
             // Just above the bar, with the leading below the row.
-            let at = frame.text().find(&row[..2]).unwrap();
-            assert!(at < frame.text().len());
             let edited = format!("{}x{}", &row[..2], &row[2..]);
             let at = frame.text().find(&edited).unwrap();
             let boxes = frame.index().boxes().iter();

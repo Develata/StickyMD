@@ -297,7 +297,7 @@ mod tests {
     /// cost: twice a parse of the same note in the same run is a second parse or a search that
     /// grows faster than the note, whatever the host's speed. Near the top of the note it costs
     /// next to nothing, and on a line that starts no item it asks nobody. 100 ms is only a bound
-    /// on fluency for a slow host; here the ordinary note takes 13 ms of the 50 plan 10 allows.
+    /// on fluency for a slow host; on the machine it was written on the ordinary note takes 10 to 13 ms of the 50 plan 10 allows.
     #[test]
     #[ignore = "Release-only one MiB list Enter against a parse of the same note"]
     fn phase19_list_enter_costs_one_parse() {

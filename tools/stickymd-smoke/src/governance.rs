@@ -1037,7 +1037,7 @@ fn verify_cited_tests(root: &Path, matrix: &Path) -> Result<(), String> {
     for (index, line) in content.lines().enumerate() {
         for (path, name) in cited_tests(line) {
             let source = read_text(&root.join(path))?;
-            if !declares_test(&source, name)? {
+            if !declares_test(path, &source, name)? {
                 return Err(format!(
                     "{}:{} cites the test `{name}`, which {path} does not have",
                     matrix.display(),
@@ -1074,14 +1074,29 @@ fn cited_tests(line: &str) -> Vec<(&str, &str)> {
         .collect()
 }
 
-/// Whether `source` has a function `name` with a plain `#[test]` among its attributes, or a public
-/// one: a case the hosts share, which each runs from a test of its own (`shell/storage_conformance`,
-/// `testing/contracts`). Reads tokens, so a comment, a string or a private helper is no test.
-fn declares_test(source: &str, name: &str) -> Result<bool, String> {
+/// Whether `source`, the file at `path`, has a function `name` with a plain `#[test]` among its
+/// attributes. A public function also counts in the two places that hold cases the hosts share,
+/// which each runs from a test of its own. Reads tokens, so a comment, a string or a helper of that
+/// name is no test.
+fn declares_test(path: &str, source: &str, name: &str) -> Result<bool, String> {
+    let shared = path.ends_with("/storage_conformance.rs") || path.contains("/testing/");
     let tokens = rust_source::tokens(source)?;
     Ok(tokens.windows(2).enumerate().any(|(at, pair)| {
+        if pair != ["fn", name] {
+            return false;
+        }
         let mut before = &tokens[..at];
-        let mut test = before.last() == Some(&"pub");
+        // `pub`, or `pub(…)`.
+        if before.last() == Some(&")")
+            && let Some(open) = before.iter().rposition(|token| *token == "(")
+        {
+            before = &before[..open];
+        }
+        let mut test = false;
+        if let Some(private) = before.strip_suffix(&["pub"]) {
+            test = shared;
+            before = private;
+        }
         // Walk back over the attributes, `# [ … ]` each.
         while before.last() == Some(&"]")
             && let Some(open) = before.iter().rposition(|token| *token == "#")
@@ -1089,7 +1104,7 @@ fn declares_test(source: &str, name: &str) -> Result<bool, String> {
             test |= before[open..] == ["#", "[", "test", "]"];
             before = &before[..open];
         }
-        pair == ["fn", name] && test
+        test
     }))
 }
 
@@ -1920,10 +1935,17 @@ mod tests {
     #[test]
     fn a_cited_test_must_be_in_the_file_it_is_cited_from() {
         let dir = std::env::temp_dir().join(format!("stickymd-cited-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("src")).unwrap();
-        let source = "#[test]\n#[ignore = \"slow\"]\nfn it_holds() {}\n#[test]\nfn it_holds_too() {}\n\
-                      pub fn shared() {}\n// #[test] fn commented() {}\nfn helper() { \"#[test] fn quoted()\"; }\n";
+        std::fs::create_dir_all(dir.join("src/testing")).unwrap();
+        let source = "#[test]\n#[ignore = \"slow\"]\nfn it_holds() {}\n\
+                      #[cfg(unix)]\n#[test]\npub(crate) fn it_holds_too() {}\n\
+                      pub fn product() {}\n// #[test] fn commented() {}\n\
+                      fn helper() { r#\"#[test] fn quoted()\"#; }\n";
         std::fs::write(dir.join("src/a.rs"), source).unwrap();
+        std::fs::write(
+            dir.join("src/testing/b.rs"),
+            "pub fn shared() {}\nfn own() {}",
+        )
+        .unwrap();
         let matrix = dir.join("phase.md");
         let verdict = |row: &str| {
             std::fs::write(&matrix, row).unwrap();
@@ -1931,7 +1953,7 @@ mod tests {
         };
         assert_eq!(
             verdict(
-                "| P1 | `src/a.rs:9` `it_holds`; `src/a.rs:2-5` `it_holds_too`; `src/a.rs:6` `shared` |"
+                "| P1 | `src/a.rs:9` `it_holds`; `src/a.rs:2-5` `it_holds_too`; `src/testing/b.rs:1` `shared` |"
             ),
             Ok(())
         );
@@ -1945,6 +1967,8 @@ mod tests {
             "| P1 | `src/a.rs:1` `it_hold` |",
             "| P1 | `src/a.rs:1-3` `renamed` |",
             "| P1 | `src/a.rs:1` `helper` |",
+            "| P1 | `src/a.rs:1` `product` |",
+            "| P1 | `src/testing/b.rs:1` `own` |",
             "| P1 | `src/a.rs:1` `commented` |",
             "| P1 | `src/a.rs:1` `quoted` |",
             "| P1 | `src/b.rs:1` `it_holds` |",
