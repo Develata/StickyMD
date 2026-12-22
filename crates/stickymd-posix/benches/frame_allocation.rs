@@ -1,8 +1,9 @@
-//! What the large-block allocator costs a frame. softbuffer 0.4.8's CoreGraphics backend
-//! allocates a zeroed frame on every present, fills it, and frees the previous one when the layer
-//! takes the new image. This times that lifecycle under the system allocator and under
-//! `LargeMappedAllocator` with its spare (`spare`, the visible window) and without it (`unmap`, as
-//! while hidden), at the default and the Split window sizes (scale 2).
+//! What the large-block allocator costs a frame. Preview allocates a zeroed pane for every paint,
+//! fills it, and frees the previous one when the shell takes the new frame. This times that
+//! lifecycle under the system allocator and under `LargeMappedAllocator` with its spare (`spare`,
+//! while Preview is shown) and without it (`unmap`, otherwise), for whole windows of the default and
+//! the Split size at scale 2, which bound a pane. `unmap` less `spare` is also what the first frame after a return to
+//! Preview costs once.
 //!
 //! plan_ref: docs/plan/10_performance_reliability.md#macos-gates
 

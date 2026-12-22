@@ -324,7 +324,7 @@ USER 批准（2026-11-10，[决定报告](../report/2026-11-09-macos-platform-de
 | Cmd+Q | 窗口聚焦时走同一退出屏障（图标不可见时托盘这条路径不存在） |
 | 系统主题 | winit `ThemeChanged` |
 | 帧呈现 | `Host::presents_frames` 为真（`06` 帧呈现）。宿主在窗口根图层下建一个子图层：锚点 (0,0)、`geometryFlipped`、左上对齐、不透明，每次提交时同步根图层的 bounds 与缩放。整帧转成 BGRA 写进 IOSurface，再设为子图层内容。缓冲规则如下：<br>• 最多 3 个；色彩空间取 deviceRGB 的属性表（本机序列化为 sRGB），颜色匹配与 softbuffer 图像的 deviceRGB 一致，由单元测试固定；<br>• 只写既不是当前内容、也不在合成器使用中（`IOSurfaceIsInUse`）的一个；<br>• 没有可写的且已满 3 个时，本帧暂缓；<br>• 换尺寸时先建好并写好新缓冲，再替换内容；<br>• 创建、设置色彩空间或加锁失败都报告为失败，不崩溃，旧内容保留。<br>（USER 批准 2026-11-14，[方案 B 报告](../report/2026-11-14-macos-plan-b-iosurface.md)） |
-| 隐藏时的帧存储 | `Host::releases_hidden_frames` 为真：`ReleaseHiddenCaches` 之后整窗画布缩为 1×1，`hidden_frames_released(true)` 让呈现器释放全部 IOSurface、清空图层内容，并让分配器停用备用块；隐藏期间不绘制、不提交预览任务（已在 worker 中的任务见 `10`）、不重建帧存储；`ShowWindow` 先 `hidden_frames_released(false)`，按窗口尺寸重建并尝试完整提交一帧（失败仍显示，并请求重绘），再 `show`；显示失败（回到 `HiddenToTray`）的 `ShowRejected` 再次释放，聚焦失败的不释放。Windows 不释放（USER 批准 2026-11-13，`10` macOS 门，[报告](../report/2026-11-13-macos-memory-optimization.md)） |
+| 隐藏时的帧存储 | `Host::releases_hidden_frames` 为真：`ReleaseHiddenCaches` 之后整窗画布缩为 1×1，`hidden_frames_released(true)` 让呈现器释放全部 IOSurface、清空图层内容；分配器的备用块另由 `Host::preview_frames_wanted` 控制，隐藏时随之停用（`10`）；隐藏期间不绘制、不提交预览任务（已在 worker 中的任务见 `10`）、不重建帧存储；`ShowWindow` 先 `hidden_frames_released(false)`，按窗口尺寸重建并尝试完整提交一帧（失败仍显示，并请求重绘），再 `show`；显示失败（回到 `HiddenToTray`）的 `ShowRejected` 再次释放，聚焦失败的不释放。Windows 不释放（USER 批准 2026-11-13，`10` macOS 门，[报告](../report/2026-11-13-macos-memory-optimization.md)） |
 
 **托盘不可用：** 创建失败时走无托盘路径（Failure Paths），策略切回 `Regular`。创建成功但图标被系统或用户隐藏时无法可靠发现，隐藏仍然允许，因为再次打开 `.app` 能发出 reopen。
 

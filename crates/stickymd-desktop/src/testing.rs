@@ -59,6 +59,7 @@ pub enum HostCall {
         height: u32,
     },
     HiddenFramesReleased(bool),
+    PreviewFramesWanted(bool),
     PresentedFrame {
         width: u32,
         height: u32,
@@ -374,6 +375,10 @@ impl Host for FakeHost {
 
     fn hidden_frames_released(&mut self, released: bool) {
         self.record(HostCall::HiddenFramesReleased(released));
+    }
+
+    fn preview_frames_wanted(&mut self, wanted: bool) {
+        self.record(HostCall::PreviewFramesWanted(wanted));
     }
 
     fn presents_frames(&self) -> bool {
