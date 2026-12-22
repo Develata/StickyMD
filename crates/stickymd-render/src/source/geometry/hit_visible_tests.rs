@@ -142,3 +142,34 @@ fn the_character_under_the_pointer_follows_right_to_left_text() {
         }
     }
 }
+
+#[test]
+fn the_character_under_each_part_of_a_lam_alef_ligature() {
+    let projection = projection("لا");
+    let run = projection.buffer.layout_runs().next().unwrap();
+    let Some(glyph) = run
+        .glyphs
+        .iter()
+        .find(|glyph| glyph.start == 0 && glyph.end == "لا".len())
+    else {
+        // The visual-slot test below also runs on systems without a lam-alef ligature.
+        return;
+    };
+    let padding = projection.padding();
+    for (part, expected) in [(0.125, 2), (0.375, 2), (0.625, 0), (0.875, 0)] {
+        let (x, y) = (padding + glyph.x + glyph.w * part, padding + 4.0);
+        assert_eq!(
+            projection.character_under(projection.hit_test(x, y), x, y),
+            expected,
+            "{part}"
+        );
+    }
+}
+
+#[test]
+fn visual_slots_in_a_ligature_follow_its_direction() {
+    for (fraction, ltr, rtl) in [(0.0, 0, 4), (0.45, 3, 3), (0.9, 4, 0)] {
+        assert_eq!(cluster_character("e\u{301}xy", fraction, false), ltr);
+        assert_eq!(cluster_character("e\u{301}xy", fraction, true), rtl);
+    }
+}

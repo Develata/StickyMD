@@ -36,7 +36,7 @@ pub fn logical_line_end(text: &str, byte: usize) -> usize {
         .map_or(text.len(), |offset| byte + offset)
 }
 
-fn floor_char_boundary(text: &str, byte: usize) -> usize {
+pub(super) fn floor_char_boundary(text: &str, byte: usize) -> usize {
     let mut byte = byte.min(text.len());
     while !text.is_char_boundary(byte) {
         byte -= 1;

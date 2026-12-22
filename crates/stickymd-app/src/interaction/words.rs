@@ -5,10 +5,13 @@
 
 use std::ops::Range;
 
+use stickymd_core::Selection;
 use stickymd_render::source::is_cjk;
-use unicode_segmentation::UnicodeSegmentation;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
-use super::navigation::{logical_line_end, logical_line_start, previous_grapheme_boundary};
+use super::navigation::{
+    floor_char_boundary, logical_line_end, logical_line_start, previous_grapheme_boundary,
+};
 
 /// Adjacent UAX #29 segments of one class are one word, except that `Single` segments stay as they
 /// are: UAX #29 already joined the letters, digits, underscores and apostrophes of each, and an
@@ -21,10 +24,14 @@ enum Class {
 }
 
 fn class_of(segment: &str) -> Class {
-    match segment.chars().next() {
-        Some(first) if is_cjk(first) => Class::Cjk,
-        Some(first) if is_punctuation(first) => Class::Punctuation,
-        _ => Class::Single,
+    let mut chars = segment.chars();
+    let first = chars.next().expect("word segments are nonempty");
+    if is_punctuation(first) && chars.all(is_punctuation) {
+        Class::Punctuation
+    } else if first.is_alphanumeric() && is_cjk(first) {
+        Class::Cjk
+    } else {
+        Class::Single
     }
 }
 
@@ -32,11 +39,37 @@ fn class_of(segment: &str) -> Class {
 fn is_punctuation(character: char) -> bool {
     match character {
         '_' => false,
-        '\u{a1}'..='\u{bf}'
-        | '\u{2010}'..='\u{205e}'
-        | '\u{3001}'..='\u{303f}'
-        | '\u{fe10}'..='\u{fe6f}'
-        | '\u{ff01}'..='\u{ff65}' => !character.is_alphanumeric(),
+        '\u{a1}'
+        | '\u{a7}'
+        | '\u{ab}'
+        | '\u{b6}'..='\u{b7}'
+        | '\u{bb}'
+        | '\u{bf}'
+        | '\u{2010}'..='\u{2027}'
+        | '\u{2030}'..='\u{2043}'
+        | '\u{2045}'..='\u{2051}'
+        | '\u{2053}'..='\u{205e}'
+        | '\u{3001}'..='\u{3003}'
+        | '\u{3008}'..='\u{3011}'
+        | '\u{3014}'..='\u{301f}'
+        | '\u{3030}'
+        | '\u{303d}'
+        | '\u{fe10}'..='\u{fe19}'
+        | '\u{fe30}'..='\u{fe52}'
+        | '\u{fe54}'..='\u{fe61}'
+        | '\u{fe63}'
+        | '\u{fe68}'
+        | '\u{fe6a}'..='\u{fe6b}'
+        | '\u{ff01}'..='\u{ff03}'
+        | '\u{ff05}'..='\u{ff0a}'
+        | '\u{ff0c}'..='\u{ff0f}'
+        | '\u{ff1a}'..='\u{ff1b}'
+        | '\u{ff1f}'..='\u{ff20}'
+        | '\u{ff3b}'..='\u{ff3d}'
+        | '\u{ff3f}'
+        | '\u{ff5b}'
+        | '\u{ff5d}'
+        | '\u{ff5f}'..='\u{ff65}' => true,
         _ => character.is_ascii_punctuation(),
     }
 }
@@ -46,92 +79,131 @@ fn is_blank(grapheme: &str) -> bool {
     grapheme.chars().all(char::is_whitespace)
 }
 
+fn at_line_start(text: &str, byte: usize) -> bool {
+    byte == 0 || text.as_bytes()[byte - 1] == b'\n'
+}
+
+fn at_line_end(text: &str, byte: usize) -> bool {
+    byte == text.len() || text.as_bytes()[byte] == b'\n'
+}
+
+fn grapheme_interior(text: &str, byte: usize) -> Option<Range<usize>> {
+    let cursor = || GraphemeCursor::new(byte, text.len(), true);
+    // LF is a line edge of its own, even after a literal CR.
+    if at_line_end(text, byte) || cursor().is_boundary(text, 0).expect("full text") {
+        return None;
+    }
+    let start = cursor().prev_boundary(text, 0).expect("full text")?;
+    let end = cursor().next_boundary(text, 0).expect("full text")?;
+    Some(start..end)
+}
+
+fn piece_start(text: &str, at: usize, blank: bool) -> usize {
+    text[..at]
+        .grapheme_indices(true)
+        .rev()
+        .find(|(_, grapheme)| grapheme.ends_with('\n') || is_blank(grapheme) != blank)
+        .map_or(0, |(index, grapheme)| index + grapheme.len())
+}
+
+fn piece_end(text: &str, at: usize, blank: bool) -> usize {
+    for (offset, grapheme) in text[at..].grapheme_indices(true) {
+        if let Some(before_lf) = grapheme.strip_suffix('\n') {
+            return at + offset + if blank { before_lf.len() } else { 0 };
+        }
+        if is_blank(grapheme) != blank {
+            return at + offset;
+        }
+    }
+    text.len()
+}
+
 /// The word, the run of punctuation or the run of blanks that holds the character at `byte`,
 /// within its line. At the line's end it is the last one of the line; an empty line gives an
 /// empty range.
 ///
 /// Segments only the blank-delimited piece around `byte`, so the cost follows that piece.
 pub fn word_at(text: &str, byte: usize) -> Range<usize> {
-    let (line_start, line_end) = (logical_line_start(text, byte), logical_line_end(text, byte));
-    if line_start == line_end {
-        return line_start..line_start;
-    }
-    let at = if byte >= line_end {
-        previous_grapheme_boundary(text, line_end)
+    let byte = floor_char_boundary(text, byte);
+    let at = if at_line_end(text, byte) {
+        if at_line_start(text, byte) {
+            return byte..byte;
+        }
+        previous_grapheme_boundary(text, byte)
     } else {
-        byte
+        grapheme_interior(text, byte).map_or(byte, |range| range.start)
     };
-    let on_blank = text[at..line_end]
-        .graphemes(true)
-        .next()
-        .is_some_and(is_blank);
-    let ends_piece = |grapheme: &str| is_blank(grapheme) != on_blank;
-    let start = text[line_start..at]
-        .grapheme_indices(true)
-        .rev()
-        .find(|(_, grapheme)| ends_piece(grapheme))
-        .map_or(line_start, |(index, grapheme)| {
-            line_start + index + grapheme.len()
-        });
-    let end = text[at..line_end]
-        .grapheme_indices(true)
-        .find(|(_, grapheme)| ends_piece(grapheme))
-        .map_or(line_end, |(offset, _)| at + offset);
+    let on_blank = text[at..].graphemes(true).next().is_some_and(is_blank);
+    let start = piece_start(text, at, on_blank);
+    let end = piece_end(text, at, on_blank);
     if on_blank {
         return start..end;
     }
+
+    let piece = &text[start..end];
+    let mut grapheme_ends = piece
+        .grapheme_indices(true)
+        .skip(1)
+        .map(|(offset, _)| offset)
+        .chain([piece.len()])
+        .peekable();
+    let mut segment_start = 0;
     let mut word = start..start;
     let mut class = None;
-    for (offset, segment) in text[start..end].split_word_bound_indices() {
-        let segment_class = class_of(segment);
+    for (offset, segment) in piece.split_word_bound_indices() {
+        let segment_end = offset + segment.len();
+        while grapheme_ends.peek().is_some_and(|&edge| edge < segment_end) {
+            grapheme_ends.next();
+        }
+        // UAX word and grapheme boundaries can disagree on regional indicators.
+        if grapheme_ends.peek() != Some(&segment_end) {
+            continue;
+        }
+        let segment_class = class_of(&piece[segment_start..segment_end]);
         if class != Some(segment_class) || segment_class == Class::Single {
             if word.end > at {
                 break;
             }
-            word.start = start + offset;
+            word.start = start + segment_start;
         }
         class = Some(segment_class);
-        word.end = start + offset + segment.len();
+        word.end = start + segment_end;
+        segment_start = segment_end;
     }
     word
 }
 
-/// Where one word-wise step from `byte` lands: forward the end of the next word, backward the
-/// start of the previous one, past the blanks between. A step never leaves its line except from
-/// the line's edge, where it crosses the line break alone.
-pub fn word_step(text: &str, byte: usize, forward: bool) -> usize {
-    if forward {
-        let line_end = logical_line_end(text, byte);
-        if byte >= line_end {
-            // The line feed alone: a carriage return before it is text (plan 05).
-            return (line_end + 1).min(text.len());
-        }
-        let next = byte + blanks_len(text[byte..line_end].graphemes(true));
-        if next == line_end {
-            line_end
+/// The span traversed by a word step, with the destination as its active end.
+/// Inside a grapheme, movement stops at its directional edge and deletion takes it whole.
+pub(super) fn word_step(text: &str, byte: usize, forward: bool) -> Selection {
+    let byte = floor_char_boundary(text, byte);
+    if let Some(grapheme) = grapheme_interior(text, byte) {
+        return if forward {
+            Selection::new(grapheme.start, grapheme.end)
+        } else {
+            Selection::new(grapheme.end, grapheme.start)
+        };
+    }
+    let target = if forward && at_line_end(text, byte) {
+        (byte + 1).min(text.len())
+    } else if !forward && at_line_start(text, byte) {
+        byte.saturating_sub(1)
+    } else if forward {
+        let next = piece_end(text, byte, true);
+        if at_line_end(text, next) {
+            next
         } else {
             word_at(text, next).end
         }
     } else {
-        let line_start = logical_line_start(text, byte);
-        if byte <= line_start {
-            return line_start.saturating_sub(1);
-        }
-        let before = byte - blanks_len(text[line_start..byte].graphemes(true).rev());
-        if before == line_start {
-            line_start
+        let before = piece_start(text, byte, true);
+        if at_line_start(text, before) {
+            before
         } else {
             word_at(text, previous_grapheme_boundary(text, before)).start
         }
-    }
-}
-
-/// The bytes of the blanks `graphemes` starts with.
-fn blanks_len<'a>(graphemes: impl Iterator<Item = &'a str>) -> usize {
-    graphemes
-        .take_while(|grapheme| is_blank(grapheme))
-        .map(str::len)
-        .sum()
+    };
+    Selection::new(byte, target)
 }
 
 /// The logical line that holds `byte`, its line break included.
@@ -144,6 +216,9 @@ pub fn line_at(text: &str, byte: usize) -> Range<usize> {
 mod tests {
     use super::*;
 
+    fn stop(text: &str, byte: usize, forward: bool) -> usize {
+        word_step(text, byte, forward).active.byte
+    }
     fn word<'a>(text: &'a str, before: &str) -> &'a str {
         assert!(text.starts_with(before));
         &text[word_at(text, before.len())]
@@ -187,28 +262,28 @@ mod tests {
         let text = "你好，  world_1!\n  end";
         let mut forward = vec![0];
         while *forward.last().unwrap() < text.len() {
-            forward.push(word_step(text, *forward.last().unwrap(), true));
+            forward.push(stop(text, *forward.last().unwrap(), true));
         }
         let stops: Vec<&str> = forward.windows(2).map(|w| &text[w[0]..w[1]]).collect();
         assert_eq!(stops, ["你好", "，", "  world_1", "!", "\n", "  end"]);
 
         let mut backward = vec![text.len()];
         while *backward.last().unwrap() > 0 {
-            backward.push(word_step(text, *backward.last().unwrap(), false));
+            backward.push(stop(text, *backward.last().unwrap(), false));
         }
         let stops: Vec<&str> = backward.windows(2).map(|w| &text[w[1]..w[0]]).collect();
         assert_eq!(stops, ["end", "  ", "\n", "!", "world_1", "，  ", "你好"]);
 
-        assert_eq!(word_step(text, text.len(), true), text.len());
-        assert_eq!(word_step(text, 0, false), 0);
+        assert_eq!(stop(text, text.len(), true), text.len());
+        assert_eq!(stop(text, 0, false), 0);
         // From inside a word a step ends at that word's own edge.
-        assert_eq!(word_step("don't go", 3, true), 5);
-        assert_eq!(word_step("don't go", 4, false), 0);
+        assert_eq!(stop("don't go", 3, true), 5);
+        assert_eq!(stop("don't go", 4, false), 0);
         // A lone carriage return is text: the step over the break beside it takes only the break.
-        assert_eq!(word_step("a\r\nb", 3, false), 2);
-        assert_eq!(word_step("a\r\nb", 2, true), 3);
-        assert_eq!(word_step("a \u{301}b", 1, true), 4);
-        assert_eq!(word_step("a \u{301}b", 4, false), 1);
+        assert_eq!(stop("a\r\nb", 3, false), 2);
+        assert_eq!(stop("a\r\nb", 2, true), 3);
+        assert_eq!(stop("a \u{301}b", 1, true), 4);
+        assert_eq!(stop("a \u{301}b", 4, false), 1);
     }
 
     #[test]
@@ -220,21 +295,66 @@ mod tests {
     }
 
     #[test]
+    fn punctuation_runs_exclude_other_symbols() {
+        for run in ["**", "~~", "```", "$$", "¡«»¿…※。、〰〽︐﹅﹟！＠｡"] {
+            assert_eq!(word(&format!("{run}a"), ""), run);
+        }
+        for segment in ["©", "±", "〶", "﹢", "＋"] {
+            assert_eq!(word(&format!("{segment}!"), ""), segment);
+        }
+        assert_eq!(word("⽊⽔", ""), "⽊");
+    }
+
+    #[test]
+    fn a_keycap_keeps_its_word_segment() {
+        assert_eq!(word("#\u{fe0f}\u{20e3}!", ""), "#\u{fe0f}\u{20e3}");
+    }
+
+    #[test]
+    fn word_boundaries_inside_regional_indicator_pairs_are_discarded() {
+        let cluster = "\u{1f1e6}\u{200d}\u{1f1e7}\u{1f1e8}";
+        let text = format!("a{cluster}b");
+        assert_eq!(stop(&text, 1, true), 1 + cluster.len());
+        assert_eq!(stop(&text, 1 + cluster.len(), false), 1);
+    }
+
+    #[test]
     fn every_result_is_a_grapheme_boundary() {
-        let text = "a \u{301}b\u{3000}全角 e\u{301}é🇨🇳🇨🇳，。\t\n\u{301}x";
+        let text = "a \u{301}b\u{3000}全角 e\u{301}é🇨🇳🇨🇳，。\t\r\n\u{301}x\n👩‍🔬#️⃣क्ष";
         let boundaries: Vec<usize> = text
-            .grapheme_indices(true)
-            .map(|(start, _)| start)
-            .chain([text.len()])
+            .split_inclusive('\n')
+            .scan(0, |offset, line| {
+                let start = *offset;
+                *offset += line.len();
+                let line = line.strip_suffix('\n').unwrap_or(line);
+                Some(
+                    line.grapheme_indices(true)
+                        .map(move |(byte, _)| start + byte)
+                        .chain([start + line.len()]),
+                )
+            })
+            .flatten()
             .collect();
-        for &byte in &boundaries {
+        for byte in text
+            .char_indices()
+            .map(|(byte, _)| byte)
+            .chain([text.len()])
+        {
             let word = word_at(text, byte);
             assert!(boundaries.contains(&word.start), "{byte}: {word:?}");
             assert!(boundaries.contains(&word.end), "{byte}: {word:?}");
             for forward in [false, true] {
-                let stop = word_step(text, byte, forward);
-                assert!(boundaries.contains(&stop), "{byte}: {stop}");
+                let step = word_step(text, byte, forward);
+                assert!(boundaries.contains(&step.anchor.byte), "{byte}: {step:?}");
+                assert!(boundaries.contains(&step.active.byte), "{byte}: {step:?}");
             }
         }
+    }
+
+    #[test]
+    fn steps_inside_a_grapheme_cover_only_that_grapheme() {
+        let text = "a \u{301}b";
+        assert_eq!(word_step(text, 2, false), Selection::new(4, 1));
+        assert_eq!(word_step(text, 2, true), Selection::new(1, 4));
     }
 }

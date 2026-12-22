@@ -17,6 +17,18 @@ mod hit_visible_tests;
 #[cfg(test)]
 mod preedit_tests;
 
+fn cluster_character(cluster: &str, fraction: f32, rtl: bool) -> usize {
+    let mut graphemes = cluster.grapheme_indices(true);
+    let count = graphemes.clone().count();
+    let visual = ((fraction * count as f32) as usize).min(count.saturating_sub(1));
+    let character = if rtl {
+        graphemes.nth_back(visual)
+    } else {
+        graphemes.nth(visual)
+    };
+    character.map_or(0, |(index, _)| index)
+}
+
 pub(super) struct PreeditViewport {
     pub left: f32,
     pub right: f32,
@@ -108,44 +120,36 @@ impl SourceProjection {
 
     /// Where the character under the point starts. `hit_test` answers the nearest boundary, which
     /// on a character's trailing half is its end; a word or line pick needs the character itself.
-    /// `boundary` is what a hit test answered for this point. It stays put at a line's start and
-    /// past a line's end. In right-to-left text the trailing half is the left one, so the glyph
-    /// under the point decides, not its side. O(visible rows).
+    /// The glyph under the point determines the character. Off the glyphs, use the hit boundary.
     pub fn character_under(&self, boundary: usize, x_px: f32, y_px: f32) -> usize {
-        let before = self.canonical[..boundary].chars().next_back();
-        if before.is_none_or(|character| character == '\n') {
-            return boundary;
-        }
         let (x, y) = (x_px - self.padding(), y_px - self.padding());
-        let glyph = self
+        if let Some(run) = self
             .buffer
             .layout_runs()
             .find(|run| (run.line_top..run.line_top + run.line_height).contains(&y))
-            .and_then(|run| {
-                let glyph = run
-                    .glyphs
-                    .iter()
-                    .find(|glyph| (glyph.x..glyph.x + glyph.w).contains(&x))?;
-                let byte = |index| self.global_byte(Cursor::new(run.line_i, index));
-                Some((byte(glyph.start)..byte(glyph.end), glyph.level.is_rtl()))
-            });
-        let caret = self.caret_rect(boundary);
-        let trailing_half = match glyph {
-            Some((cluster, _)) if boundary >= cluster.end => true,
-            Some((cluster, _)) if boundary <= cluster.start => false,
-            // Inside a ligature the caret stands between two characters of the one glyph.
-            Some((_, rtl)) => caret.is_some_and(|caret| (caret.x > x_px) != rtl),
-            // Past a wrapped row's end: the boundary there is laid out at the start of the row
-            // below.
-            None => caret.is_some_and(|caret| caret.y > y_px),
-        };
-        if !trailing_half {
-            return boundary;
+            && let Some(glyph) = run
+                .glyphs
+                .iter()
+                .find(|glyph| (glyph.x..glyph.x + glyph.w).contains(&x))
+        {
+            let cluster = &run.text[glyph.start..glyph.end];
+            let fraction = (x - glyph.x) / glyph.w;
+            let index = glyph.start + cluster_character(cluster, fraction, glyph.level.is_rtl());
+            return self.global_byte(Cursor::new(run.line_i, index));
         }
-        self.canonical[..boundary]
-            .grapheme_indices(true)
-            .next_back()
-            .map_or(boundary, |(start, _)| start)
+        // Past a wrapped row, its end boundary is laid out at the start of the row below.
+        let before = &self.canonical[..boundary];
+        if !before.ends_with('\n')
+            && self
+                .caret_rect(boundary)
+                .is_some_and(|caret| caret.y > y_px)
+        {
+            return before
+                .grapheme_indices(true)
+                .next_back()
+                .map_or(boundary, |(start, _)| start);
+        }
+        boundary
     }
 
     /// `hit_test` for a point that may lie above or below the visible rows, as a pointer dragged

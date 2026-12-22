@@ -24,8 +24,7 @@ pub enum ListEnter {
 /// What Enter does with a caret at `caret`, or `None` for a plain line break. Only a caret after
 /// the marker of an item's first line is special.
 ///
-/// Whether a line starts an item depends only on it and what precedes it, so the parse stops at its
-/// end: O(line end), and only when the line already looks like an item.
+/// Parse only promising lines, with a lookahead when an apparently empty item may own text below.
 pub fn list_enter(text: &str, caret: usize) -> Option<ListEnter> {
     let line_start = text[..caret].rfind('\n').map_or(0, |at| at + 1);
     let line_end = text[caret..].find('\n').map_or(text.len(), |at| caret + at);
@@ -35,15 +34,38 @@ pub fn list_enter(text: &str, caret: usize) -> Option<ListEnter> {
         return None;
     }
     // Comrak also ends a line at a lone carriage return, so its line numbers would not be ours.
-    let head = &text[..line_end];
-    if head.contains('\r') {
+    if text.contains('\r') {
         return None;
     }
+    let empty_line = marker.len == line.len();
+    let lookahead = if empty_line && line_end < text.len() {
+        following_content(&text[line_end + 1..], marker.task)
+    } else {
+        None
+    };
+    let parse_end = lookahead.map_or(line_end, |(end, _)| line_end + 1 + end);
     let line_number = text[..line_start].matches('\n').count() + 1;
-    if !starts_text_item(head, line_number) {
+    let arena = Arena::new();
+    let root = parse_document(
+        &arena,
+        &text[..parse_end],
+        &crate::preview::markdown_options(),
+    );
+    let item = item_at(root, line_number)?;
+    if item.first_child().is_some_and(|first| {
+        matches!(
+            first.data.borrow().value,
+            NodeValue::CodeBlock(_) | NodeValue::HtmlBlock(_)
+        )
+    }) {
         return None;
     }
-    if blanks(&line[marker.len..]) == line.len() - marker.len {
+    if empty_line {
+        if lookahead
+            .is_some_and(|(_, lines)| item.data.borrow().sourcepos.end.line >= line_number + lines)
+        {
+            return None;
+        }
         return Some(ListEnter::End(line_start..line_end));
     }
     Some(ListEnter::Continue(format!("\n{}", marker.next)))
@@ -53,6 +75,7 @@ pub fn list_enter(text: &str, caret: usize) -> Option<ListEnter> {
 struct Marker {
     /// Indent, bullet or number, blanks and task box: where the item's own text starts.
     len: usize,
+    task: bool,
     /// The same for the next item.
     next: String,
 }
@@ -88,14 +111,20 @@ impl Marker {
         let mut next = format!("{}{next_bullet}{next_gap}", &line[..indent]);
         let mut len = indent + bullet + gap;
         let task = &after[gap..];
+        let mut has_task = false;
         if ["[ ]", "[x]", "[X]"].iter().any(|it| task.starts_with(it)) {
             let task_gap = blanks(&task[3..]);
             if task_gap > 0 || task.len() == 3 {
                 len += 3 + task_gap;
                 next.push_str("[ ] ");
+                has_task = true;
             }
         }
-        Some(Self { len, next })
+        Some(Self {
+            len,
+            task: has_task,
+            next,
+        })
     }
 }
 
@@ -104,19 +133,31 @@ fn blanks(text: &str) -> usize {
     text.len() - text.trim_start_matches([' ', '\t']).len()
 }
 
-/// Whether an item starts on `line`, the text's last, and opens with neither code nor HTML: what
-/// follows such a marker is literal, a task box included.
-fn starts_text_item(text: &str, line: usize) -> bool {
-    let arena = Arena::new();
-    let root = parse_document(&arena, text, &crate::preview::markdown_options());
-    item_at(root, line).is_some_and(|item| {
-        item.first_child().is_none_or(|first| {
-            !matches!(
-                first.data.borrow().value,
-                NodeValue::CodeBlock(_) | NodeValue::HtmlBlock(_)
-            )
-        })
-    })
+/// End and line offset of the first possible content line. A task box starts a paragraph, so
+/// Comrak may keep a lazy continuation or a block after a blank.
+fn following_content(tail: &str, task: bool) -> Option<(usize, usize)> {
+    let mut start = 0;
+    let mut lines = 1;
+    loop {
+        let rest = &tail[start..];
+        let indent = blanks(rest);
+        match *rest.as_bytes().get(indent)? {
+            b'\n' if indent > 0 || task => {
+                start += indent + 1;
+                lines += 1;
+            }
+            b'\n' => return None,
+            _ if indent > 0 || (task && lines == 1) => {
+                return Some((
+                    tail[start + indent..]
+                        .find('\n')
+                        .map_or(tail.len(), |end| start + indent + end),
+                    lines,
+                ));
+            }
+            _ => return None,
+        }
+    }
 }
 
 /// The outermost item below `node` that starts on `line`: the one of the line's first marker. Only
@@ -194,6 +235,36 @@ mod tests {
     }
 
     #[test]
+    fn a_marker_with_content_below_gets_a_plain_break() {
+        for marked in [
+            "- |\n      [x]",
+            "- |\n  text",
+            "1. |\n \t\n   text",
+            "- |\n  \n  \n   text",
+            "- [x] |\n  text",
+            "- [x] |\ncontinued",
+            "- [x] |\n\n\n  more",
+            "- |\n  [ref]: /url",
+            "- a\n  - |\n    nested text",
+        ] {
+            assert_eq!(enter(marked), None, "{marked:?}");
+        }
+        for marked in ["- |\n- sibling", "- |\nunindented", "- |\n\n\n    detached"] {
+            assert_eq!(enter(marked), Some(ListEnter::End(0..2)), "{marked:?}");
+        }
+    }
+
+    #[test]
+    fn the_lookahead_stops_before_the_rest_of_the_note() {
+        assert_eq!(following_content("  \n  text\nmore", false), Some((9, 2)));
+        assert_eq!(following_content("\n    detached", false), None);
+        assert_eq!(
+            following_content(&"unrelated ".repeat(100_000), false),
+            None
+        );
+    }
+
+    #[test]
     fn what_only_looks_like_an_item_gets_a_plain_break() {
         for marked in [
             "text|",
@@ -213,6 +284,7 @@ mod tests {
             "> - quoted|",
             "1234567890. ten digits|",
             "a\rb\n- one|",
+            "- one|\na\rb",
             // What the marker is followed by is code or HTML, not a task box or text.
             "-     [x]|",
             "-     code|",

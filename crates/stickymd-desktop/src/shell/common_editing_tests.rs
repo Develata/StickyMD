@@ -226,6 +226,38 @@ fn word_keys_move_extend_and_delete() {
     assert_eq!(note(&app), "one two");
 }
 
+#[test]
+fn word_delete_preserves_graphemes_and_undo_restores_them() {
+    let mut app = in_view("a\u{1f1e6}\u{200d}\u{1f1e7}\u{1f1e8}b", ViewMode::Source);
+    app.app.editor.selection = Selection::caret(1);
+    press_key(&mut app, CTRL, KeyCode::Delete, None);
+    assert_eq!(note(&app), "ab");
+    press_key(&mut app, CTRL, KeyCode::KeyZ, None);
+    assert_eq!(note(&app), "a\u{1f1e6}\u{200d}\u{1f1e7}\u{1f1e8}b");
+}
+
+#[test]
+fn word_backspace_from_inside_a_new_grapheme_deletes_that_grapheme() {
+    let mut app = in_view("\u{301}b", ViewMode::Source);
+    plain(&mut app, KeyCode::Space, Some(" "));
+    assert_eq!(note(&app), " \u{301}b");
+    assert_eq!(app.app.editor.selection, Selection::caret(1));
+    press_key(&mut app, CTRL, KeyCode::Backspace, None);
+    assert_eq!(note(&app), "b");
+    press_key(&mut app, CTRL, KeyCode::KeyZ, None);
+    assert_eq!(note(&app), " \u{301}b");
+}
+
+#[test]
+fn enter_above_list_content_inserts_only_a_break() {
+    let mut app = in_view("- \n      [x]", ViewMode::Source);
+    app.app.editor.selection = Selection::caret(2);
+    plain(&mut app, KeyCode::Enter, None);
+    assert_eq!(note(&app), "- \n\n      [x]");
+    press_key(&mut app, CTRL, KeyCode::KeyZ, None);
+    assert_eq!(note(&app), "- \n      [x]");
+}
+
 /// Option on macOS moves by words; Windows' AltGr is not Ctrl, and a composition keeps its keys.
 #[test]
 fn word_keys_belong_to_their_table() {

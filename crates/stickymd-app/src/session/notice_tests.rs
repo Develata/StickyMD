@@ -393,6 +393,45 @@ fn present(text: &str) -> ExternalFileState {
     })
 }
 
+#[test]
+fn external_reload_reanchors_word_and_line_drags_at_the_new_active_end() {
+    use crate::interaction::SelectionUnit;
+
+    let old = "first\nsecond line\n";
+    let new = "first\n12345";
+    for unit in [
+        SelectionUnit::Word,
+        SelectionUnit::Line,
+        SelectionUnit::Character,
+    ] {
+        let mut session = session(old);
+        session.editor.press_selection(old, (6, 6), unit, false);
+        if unit == SelectionUnit::Character {
+            session.editor.drag_selection(old, (12, 12));
+        }
+        session.persistence.enter_conflict(FileConflict {
+            external: present(new),
+            detected_at_generation: generation(&session),
+            previous_disk_fingerprint: None,
+        });
+        run(&mut session, |session, out| {
+            assert!(session.resolve(true, out));
+        });
+        assert_eq!(session.coordinator.view().text, new);
+        session.editor.drag_selection(new, (9, 9));
+        let anchor = if unit == SelectionUnit::Character {
+            6
+        } else {
+            11
+        };
+        assert_eq!(
+            session.editor.selection,
+            Selection::new(anchor, 9),
+            "{unit:?}"
+        );
+    }
+}
+
 /// A Replace All and a delimiter conversion say how many places they changed (plan 09 #notices:
 /// the replacement and conversion counts are success notices).
 #[test]

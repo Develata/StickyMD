@@ -265,7 +265,11 @@ impl EditorSession {
     /// One word-wise step (plan 07 #common-editing), from the active end even with a selection.
     pub fn move_word(&mut self, text: &str, forward: bool, extend: bool) {
         if !self.is_composing() {
-            self.move_to(word_step(text, self.selection.active.byte, forward), extend);
+            let step = word_step(text, self.selection.active.byte, forward);
+            if extend && self.selection.is_collapsed() {
+                self.selection = Selection::caret(step.anchor.byte);
+            }
+            self.move_to(step.active.byte, extend);
         }
     }
 
@@ -282,12 +286,14 @@ impl EditorSession {
             return None;
         }
         let (selection, kind) = if self.selection.is_collapsed() {
-            let active = self.selection.active.byte;
-            let target = word_step(text, active, forward);
-            if target == active {
+            let step = word_step(text, self.selection.active.byte, forward);
+            if step.is_collapsed() {
                 return None;
             }
-            (Selection::new(target, active), EditKind::Other)
+            (
+                Selection::new(step.active.byte, step.anchor.byte),
+                EditKind::Other,
+            )
         } else {
             (self.selection, EditKind::SelectionReplace)
         };
@@ -380,12 +386,14 @@ impl EditorSession {
         };
     }
 
-    /// The note's text changed, and `selection` belongs to the new one. A drag by word or line
-    /// that is still held goes on from it by character: the word it started from is a range of the
-    /// old text.
+    /// A word or line drag resumes from the new caret after the text changes.
     pub fn accept_document_selection(&mut self, selection: Selection) {
+        self.selection = if self.dragging_selection && self.drag_unit != SelectionUnit::Character {
+            Selection::caret(selection.active.byte)
+        } else {
+            selection
+        };
         self.drag_unit = SelectionUnit::Character;
-        self.selection = selection;
         self.preferred_x = None;
         self.caret_visible = true;
     }
