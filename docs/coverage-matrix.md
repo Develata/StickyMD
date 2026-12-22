@@ -13,6 +13,10 @@
   `preview/formula_hint.rs` 与 `shell/preview_input.rs`（公式提示框）；`crates/stickymd-render/src/source/projection.rs`（编辑、重载与视口变化后夹住滚动位置）。
 - **测试：** `line_shift::tests`、`source_search::tests`、`flow::editor::tests`、`session::decision_tests`、`flow::notice::catalog::tests`；
   `shell::keyboard_owner_tests`、`shell::formula_hint_tests`、`preview::formula_hint::tests`；`source::scrollbar::tests`。
+- **虚拟机确认（2026-12-22，macOS，`571fa09`）：** 六处逐项复现原步骤，结果与合同一致。Windows 实机（Tab、AltGr、输入法与查找面板的键盘归属）未测。
+- **跨模型审查（Codex，2026-12-22）两轮：** 第一轮 1 个 BLOCKER 与 6 个 SHOULD_FIX，SHOULD_FIX 已修并补测试（激活失败只改了提示文字）；修复复审无 BLOCKER。
+  未修：退出已冻结编辑、等待设置保存时，查找面板的替换按钮仍能改正文，这次替换可能丢失（`main` 上已有，读代码确认，未复现，另行处理）；
+  全部替换为相同文字时正文与选区都不变；Windows 拒绝激活已可见窗口时没有提示（未验证）。
 
 2026-11-27 拖选自动滚动（USER 2026-11-27 批准；源于长选区拖出窗口后无法继续的反馈；在分支 `fix/drag-select-autoscroll`，0.3.0 之后合入）：
 
