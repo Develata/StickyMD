@@ -389,8 +389,8 @@ fn point_at_preview(window: WindowHandle) -> Result<(), String> {
 
 /// Scrolls Preview down by `notches`, `per_step` at a time with a `pause` after each, so that it
 /// draws on the way. The one click, if the window is not in front yet, lands on the first line of the
-/// note, so that line must be neither an image nor a link. The window still has to be in front at the
-/// end, or the wheel may have gone elsewhere.
+/// note, so that line must be neither an image nor a link. Before every step and after the last the
+/// window must be in front and under the pointer, or the wheel goes elsewhere.
 pub(crate) fn scroll_preview_at_pace(
     window: WindowHandle,
     notches: u32,
@@ -405,12 +405,28 @@ pub(crate) fn scroll_preview_at_pace(
         let step = remaining.min(per_step.max(1));
         let turned = i32::try_from(step)
             .map_err(|_| format!("preview scroll step of {step} notches exceeds i32"))?;
+        require_wheel_target(window)?;
         scroll_wheel(-turned)?;
         remaining -= step;
         thread::sleep(pause);
     }
-    wait_for_window_activation(window)
-        .map_err(|error| format!("StickyMD lost the foreground while Preview scrolled: {error}"))
+    require_wheel_target(window)
+}
+
+/// Windows sends the wheel to the window under the pointer or to the focused one, by a user
+/// setting: here both are `window`.
+fn require_wheel_target(window: WindowHandle) -> Result<(), String> {
+    let facts = activation_facts(window)?;
+    let point = current_cursor_position()?;
+    // SAFETY: both calls copy the point and return borrowed handles that are only compared.
+    let under = unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) };
+    if facts.foreground && facts.focused && !facts.captured && under == window.0 {
+        return Ok(());
+    }
+    Err(format!(
+        "the wheel would not reach StickyMD: {facts:?}, under the pointer: {}",
+        routing::describe(under)
+    ))
 }
 
 pub(crate) fn scroll_preview_down(window: WindowHandle, notches: u32) -> Result<(), String> {

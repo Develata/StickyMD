@@ -206,7 +206,8 @@ observations do not silently gain a newly invented threshold.
 
 The three filled-image-cache cases scroll Preview past every image before the warmup (plan 11
 #resource-image-saturation, `resource_plan/saturation.rs`): 440 wheel notches in Preview and
-1,800 in Split, four every 100 ms. Each run records the notches and the private working set
+1,800 in Split, four every 100 ms, after 5 seconds for the first frame. Before every step the
+window must be in front and under the pointer. Each run records the notches and the private working set
 before and after them, without a limit. The wheel injection exists only on Windows. That the
 scroll fills the cache is proven on any host by
 `cargo test -p stickymd-desktop --test image_cache_saturation`, which replays the same
@@ -239,7 +240,7 @@ no longer measured (USER 2026-12-21). Tool tests do not close P14-A46 or manual 
 Equivalent scenarios share a complete cohort within one command: the 19 Source/Preview,
 math and image names require 15 executions. The fixed waiting budget decreases by
 600 to 1,410 seconds. The whole
-matrix waits 4,848 to 11,580 seconds; the command prints both ends, and its remaining budget
+matrix waits 4,866 to 11,625 seconds; the command prints both ends, and its remaining budget
 starts at the minimum and grows by a case's other three runs when it needs five. These are
 calculated budgets, not measured speedups.
 Deduplication preserves each registered case's counts, warmup, CPU interval and gates. Operation history

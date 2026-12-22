@@ -16,8 +16,11 @@ use std::path::Path;
 #[path = "../../../../tests/fixtures/performance/image_cache_saturation.rs"]
 pub(crate) mod fixture;
 
-/// How long Preview gets to show its first frame before the scroll, and its last one after it.
-pub(crate) const SETTLE_SECONDS: u64 = 2;
+/// How long Preview gets to draw its first frame, before which it ignores the wheel, and its last
+/// one after the scroll. Nothing outside the product tells when either is there; the first one reads
+/// the size of every image.
+pub(crate) const FIRST_FRAME_SECONDS: u64 = 5;
+pub(crate) const LAST_FRAME_SECONDS: u64 = 2;
 
 /// The notches that pass every image in the pane `view` gives Preview.
 pub(crate) fn notches(view: &str) -> u32 {
@@ -31,7 +34,7 @@ pub(crate) fn notches(view: &str) -> u32 {
 /// The fixed waits of the scroll: its pauses and the settling before and after it.
 pub(super) fn wait_seconds(view: &str) -> u64 {
     let steps = u64::from(notches(view).div_ceil(fixture::NOTCHES_PER_STEP));
-    2 * SETTLE_SECONDS + (steps * fixture::STEP_PAUSE_MS).div_ceil(1_000)
+    FIRST_FRAME_SECONDS + (steps * fixture::STEP_PAUSE_MS).div_ceil(1_000) + LAST_FRAME_SECONDS
 }
 
 /// Writes the images and returns the note that shows them.
@@ -140,7 +143,7 @@ mod tests {
             assert!(!case.equivalent(still), "{}", case.label);
             assert_eq!(
                 case.run_wait_seconds() - still.run_wait_seconds(),
-                if case.view_mode == "split" { 49 } else { 15 }
+                if case.view_mode == "split" { 52 } else { 18 }
             );
         }
     }

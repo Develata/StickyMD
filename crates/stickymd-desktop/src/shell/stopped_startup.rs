@@ -54,6 +54,9 @@ pub fn a_stopped_startup_ignores_what_arrives_behind_its_notice(
         notice(window.borrow().as_ref().expect("a window"), reason);
     }));
     let mut app = started_with(portable_storage, host, NOTE, None, |_| {});
+    // Each callback has something the guard must stop: the signals above, what `notice` lets in, and
+    // for the end of a pass a display change that would place the window again.
+    app.display_recovery_due = true;
 
     let outcome = event_loop.run_app(&mut *app);
 

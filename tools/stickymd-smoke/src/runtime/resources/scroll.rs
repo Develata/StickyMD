@@ -16,9 +16,8 @@ pub(super) fn through_the_images(
     output: &mut Output,
     observer: &mut dyn Observer,
 ) -> Result<(), String> {
-    let settle = Duration::from_secs(saturation::SETTLE_SECONDS);
     observer.stage(case.label, run, "scroll", case.scroll_wait_seconds())?;
-    thread::sleep(settle);
+    thread::sleep(Duration::from_secs(saturation::FIRST_FRAME_SECONDS));
     let before = process_metrics::memory(child)?.private_working_set_bytes;
     window_control::scroll_preview_at_pace(
         window,
@@ -26,7 +25,7 @@ pub(super) fn through_the_images(
         saturation::fixture::NOTCHES_PER_STEP,
         Duration::from_millis(saturation::fixture::STEP_PAUSE_MS),
     )?;
-    thread::sleep(settle);
+    thread::sleep(Duration::from_secs(saturation::LAST_FRAME_SECONDS));
     ensure_alive(child, "scrolled image resource instance")?;
     let after = process_metrics::memory(child)?.private_working_set_bytes;
     observer.waited(case.scroll_wait_seconds());

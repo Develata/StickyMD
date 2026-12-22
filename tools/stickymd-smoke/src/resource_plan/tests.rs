@@ -132,7 +132,7 @@ fn operation_history_and_cpu_protocol_are_part_of_measurement_identity() {
         minimum_wait_seconds(&[ResourceModule::Math], true, Some("preview-1-math")),
         60
     );
-    assert_eq!(cases[9].minimum_wait_seconds(), 220);
+    assert_eq!(cases[9].minimum_wait_seconds(), 226);
     assert!(!first.equivalent(ResourceCase {
         measure_cpu: false,
         ..first

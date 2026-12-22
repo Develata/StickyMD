@@ -49,13 +49,14 @@ fn phase15_failed_shows_leave_nothing_waiting_and_the_next_one_works() {
         seen(None, Some(false)),
         Err(FailureKind::Failed),
         Err(FailureKind::Unavailable),
+        Err(FailureKind::Unsupported),
     ];
     for hidden_from in [
         StableVisibility::Floating,
         StableVisibility::DockedExpanded(DockEdge::Left),
         StableVisibility::DockedCollapsed(DockEdge::Top),
     ] {
-        for view in [ViewMode::Source, ViewMode::Preview] {
+        for view in [ViewMode::Source, ViewMode::Split, ViewMode::Preview] {
             for answer in failures {
                 let case = format!("{hidden_from:?}, {view:?}, {answer:?}");
                 let (mut app, clock) = clocked_fixture();
@@ -121,8 +122,8 @@ fn drag_to_the_left_edge(app: &mut HeadlessApp, now_ms: u64) {
 }
 
 /// Every way a placement can fail, three times in a row: the request is refused, the window cannot
-/// be read, or it is somewhere else. Each ends by itself, is said and writes nothing. The same drag
-/// then docks and is written.
+/// be read, or it is somewhere else. Each ends by itself, is said and leaves the configured dock alone. The
+/// same drag then docks. (The fixture writes no configuration file.)
 #[test]
 fn phase15_failed_placements_leave_nothing_waiting_and_the_next_one_works() {
     let elsewhere = FrameFact::exact(PhysicalRect::new(9, 9, 700, 700));
