@@ -63,7 +63,7 @@ impl<H: Host> DesktopShell<H> {
         let next = self.preview_horizontal.offsets.with_offset(target, offset);
         if next != self.preview_horizontal.offsets {
             self.reading_positions = Default::default();
-            self.app.cancel_preview_alignment(true);
+            self.app.cancel_preview_alignment();
             self.preview_horizontal.offsets = next;
             self.request_preview_paint();
         }

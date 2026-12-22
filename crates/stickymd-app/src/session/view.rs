@@ -72,7 +72,7 @@ impl AppSession {
                 worker.release_raster_caches();
             }
         }
-        self.cancel_preview_alignment(true);
+        self.cancel_preview_alignment();
         out.push(ShellEffect::ViewModeChanged { from, to: mode });
         if let Some(action) = self.show_preview_action() {
             out.push(ShellEffect::SubmitPreview(action));

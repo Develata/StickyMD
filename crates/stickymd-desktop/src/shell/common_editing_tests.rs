@@ -22,13 +22,13 @@ const NONE: ModifiersState = ModifiersState::empty();
 const SHIFT: ModifiersState = ModifiersState::SHIFT;
 const CTRL: ModifiersState = ModifiersState::CONTROL;
 
-fn clocked(text: &str) -> (HeadlessApp, TestClock) {
+pub(super) fn clocked(text: &str) -> (HeadlessApp, TestClock) {
     let (app, clock) = clocked_fixture_with(text);
     (drawn(shown(app, ViewMode::Source)), clock)
 }
 
 /// With the note laid out in its pane, which a hit test and a page need.
-fn drawn(mut app: HeadlessApp) -> HeadlessApp {
+pub(super) fn drawn(mut app: HeadlessApp) -> HeadlessApp {
     let pane = app.view_geometry().unwrap().source.unwrap();
     app.projection = Some(SourceProjection::new(
         &app.app.coordinator().snapshot(),
@@ -50,12 +50,12 @@ fn over(app: &mut HeadlessApp, byte: usize) -> (f64, f64) {
     )
 }
 
-fn press_at(app: &mut HeadlessApp, at: (f64, f64)) {
+pub(super) fn press_at(app: &mut HeadlessApp, at: (f64, f64)) {
     app.cursor_position = at.into();
     app.handle_mouse_button(ElementState::Pressed, MouseButton::Left);
 }
 
-fn release(app: &mut HeadlessApp) {
+pub(super) fn release(app: &mut HeadlessApp) {
     app.handle_mouse_button(ElementState::Released, MouseButton::Left);
 }
 
@@ -67,7 +67,7 @@ fn click_at(app: &mut HeadlessApp, clock: &TestClock, now: u64, at: (f64, f64)) 
 }
 
 /// Split with both panes laid out and Preview's frame current. Also Preview's last offset.
-fn split_with_preview(text: &str) -> (HeadlessApp, f32) {
+pub(super) fn split_with_preview(text: &str) -> (HeadlessApp, f32) {
     let mut app = drawn(in_view(text, ViewMode::Split));
     let viewport = app.preview_viewport().unwrap();
     let frame = PreviewPipeline::new()

@@ -202,6 +202,23 @@ impl<C: ClipboardPort> EditorCoordinator<C> {
                 kind,
                 timestamp_ms,
             } => self.replace(expected_generation, selection, inserted, kind, timestamp_ms),
+            AppIntent::Delete {
+                expected_generation,
+                range,
+                selection,
+                kind,
+                timestamp_ms,
+            } => {
+                let caret = CursorSnapshot::caret(range.start);
+                self.commit(EditRequest::new(
+                    expected_generation,
+                    range,
+                    String::new(),
+                    CursorSnapshot::new(selection),
+                    caret,
+                    EditMeta::new(kind, timestamp_ms),
+                ))
+            }
             // With nothing to undo or redo the key does nothing (plan 07 #source-editor).
             AppIntent::Undo => {
                 let outcome = match self.document.undo() {
@@ -386,11 +403,7 @@ impl<C: ClipboardPort> EditorCoordinator<C> {
     ) -> Result<AppEffect, EditorFlowError> {
         let inserted = normalize_runtime_newlines(inserted);
         let range = selection.normalized_range();
-        let effective_kind = if !selection.is_collapsed()
-            && matches!(
-                kind,
-                EditKind::Typing | EditKind::Backspace | EditKind::DeleteForward
-            ) {
+        let effective_kind = if !selection.is_collapsed() && kind == EditKind::Typing {
             EditKind::SelectionReplace
         } else {
             kind

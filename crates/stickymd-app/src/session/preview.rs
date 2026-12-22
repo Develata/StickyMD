@@ -67,15 +67,21 @@ impl AppSession {
             })
     }
 
-    /// Any pane's manual scroll cancels reveal. Only Preview scroll cancels top alignment.
-    pub fn cancel_preview_alignment(&mut self, include_top: bool) {
-        self.preview_flow.cancel_alignment(include_top);
+    /// Preview was scrolled by hand: no pending placement may move it.
+    pub fn cancel_preview_alignment(&mut self) {
+        self.preview_flow.cancel_alignment();
+    }
+
+    /// Source was scrolled by hand: Preview no longer follows the last edit's caret, and still
+    /// takes the place its view was entered with.
+    pub fn cancel_preview_reveal(&mut self) {
+        self.preview_flow.cancel_reveal();
     }
 
     /// Revalidate the pending target against the configuration used to lay out the panes.
     pub fn validate_preview_alignment(&mut self) {
         if self.preview_alignment().is_none() {
-            self.cancel_preview_alignment(true);
+            self.cancel_preview_alignment();
         }
     }
 

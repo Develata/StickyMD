@@ -26,7 +26,8 @@ impl<H: Host> DesktopShell<H> {
         self.with_session(|app, _, out| app.on_focus_changed(focused, out));
         self.sync_ime_allowed();
         self.refresh_window_guards();
-        self.after_presentation_change();
+        // No caret movement: the note stays where it was scrolled to (plan 06 #reading-position).
+        self.after_caret_move();
     }
 
     pub(super) fn end_view_focus(&mut self) {

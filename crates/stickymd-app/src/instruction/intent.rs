@@ -22,6 +22,15 @@ pub enum AppIntent {
         kind: EditKind,
         timestamp_ms: u64,
     },
+    /// A deletion key: `range` goes. `selection` is the user's own, a caret when the key found what
+    /// to delete beside it: undo restores that, not the range, and one caret's deletions group.
+    Delete {
+        expected_generation: Generation,
+        range: std::ops::Range<usize>,
+        selection: Selection,
+        kind: EditKind,
+        timestamp_ms: u64,
+    },
     Undo,
     Redo,
     CopySelection {
@@ -91,6 +100,7 @@ impl AppIntent {
     pub const fn edits_note(&self) -> bool {
         match self {
             Self::Edit { .. }
+            | Self::Delete { .. }
             | Self::Undo
             | Self::Redo
             | Self::CutSelection { .. }

@@ -236,8 +236,7 @@ impl<H: Host> DesktopShell<H> {
                 self.sync_ime_allowed();
             }
             WindowEffect::ReleaseHiddenCaches => {
-                self.preview_frame = None;
-                self.preview_frame_viewport = None;
+                self.drop_preview_frame();
                 self.preview_selection = Default::default();
                 self.app.release_hidden_preview();
                 self.source_frame = None;

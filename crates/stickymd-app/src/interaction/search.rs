@@ -301,9 +301,21 @@ impl SearchSession {
         marked
     }
 
-    pub fn toggle_case(&mut self, text: &str, generation: Generation) {
+    /// What edits the panel answers whether the search ran again, and with it a new active match
+    /// (`AppSession::edit_search`).
+    pub fn toggle_case(&mut self, text: &str, generation: Generation) -> bool {
         self.case_sensitive = !self.case_sensitive;
         self.search_again(text, generation);
+        true
+    }
+
+    /// The focused field's text changed: the search runs again if that is the query.
+    fn field_edited(&mut self, text: &str, generation: Generation) -> bool {
+        let query = self.focused == SearchField::Query;
+        if query {
+            self.search_again(text, generation);
+        }
+        query
     }
 
     pub fn focus_next(&mut self) {
@@ -327,55 +339,57 @@ impl SearchSession {
         self.preedit_cursor = cursor;
     }
 
-    pub fn commit_preedit(&mut self, text: &str, source: &str, generation: Generation) {
+    pub fn commit_preedit(&mut self, text: &str, source: &str, generation: Generation) -> bool {
         self.preedit.clear();
         self.preedit_cursor = None;
-        self.insert(text, source, generation);
+        self.insert(text, source, generation)
     }
 
     pub fn is_composing(&self) -> bool {
         !self.preedit.is_empty()
     }
 
-    pub fn insert(&mut self, inserted: &str, text: &str, generation: Generation) {
-        if inserted.chars().any(char::is_control) {
-            return;
-        }
-        if inserted.is_empty() {
-            return;
+    pub fn insert(&mut self, inserted: &str, text: &str, generation: Generation) -> bool {
+        if inserted.is_empty() || inserted.chars().any(char::is_control) {
+            return false;
         }
         self.take_marked_text();
         let (value, cursor) = self.focused_value_mut();
         value.insert_str(*cursor, inserted);
         *cursor += inserted.len();
-        if self.focused == SearchField::Query {
-            self.search_again(text, generation);
-        }
+        self.field_edited(text, generation)
     }
 
-    pub fn backspace(&mut self, text: &str, generation: Generation) {
-        let focused = self.focused;
-        if !self.take_marked_text() {
-            let (value, cursor) = self.focused_value_mut();
-            let previous = previous_grapheme_boundary(value, *cursor);
-            value.replace_range(previous..*cursor, "");
-            *cursor = previous;
-        }
-        if focused == SearchField::Query {
-            self.search_again(text, generation);
-        }
+    pub fn backspace(&mut self, text: &str, generation: Generation) -> bool {
+        self.erase(text, generation, |value, cursor| {
+            previous_grapheme_boundary(value, cursor)..cursor
+        })
     }
 
-    pub fn delete(&mut self, text: &str, generation: Generation) {
-        let focused = self.focused;
+    pub fn delete(&mut self, text: &str, generation: Generation) -> bool {
+        self.erase(text, generation, |value, cursor| {
+            cursor..next_grapheme_boundary(value, cursor)
+        })
+    }
+
+    /// Erases the marked text, or what `beside` finds next to the cursor. With nothing to erase
+    /// the search does not run again.
+    fn erase(
+        &mut self,
+        text: &str,
+        generation: Generation,
+        beside: impl FnOnce(&str, usize) -> std::ops::Range<usize>,
+    ) -> bool {
         if !self.take_marked_text() {
             let (value, cursor) = self.focused_value_mut();
-            let next = next_grapheme_boundary(value, *cursor);
-            value.replace_range(*cursor..next, "");
+            let range = beside(value, *cursor);
+            if range.is_empty() {
+                return false;
+            }
+            *cursor = range.start;
+            value.replace_range(range, "");
         }
-        if focused == SearchField::Query {
-            self.search_again(text, generation);
-        }
+        self.field_edited(text, generation)
     }
 
     pub fn move_cursor(&mut self, right: bool) {
@@ -412,6 +426,16 @@ impl SearchSession {
             preedit_cursor -= 1;
         }
         (display, committed_cursor + preedit_cursor)
+    }
+
+    /// A press on `field`, its cursor at `cursor` when the pointer named a place in the text.
+    pub fn press_field(&mut self, field: SearchField, cursor: Option<usize>) {
+        self.marked = false;
+        self.focused = field;
+        if let Some(cursor) = cursor {
+            let committed = self.field_value_and_cursor(field).0.len();
+            self.set_focused_cursor(cursor.min(committed));
+        }
     }
 
     pub fn set_focused_cursor(&mut self, cursor: usize) -> bool {
