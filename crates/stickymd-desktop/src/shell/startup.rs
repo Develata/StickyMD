@@ -3,6 +3,8 @@
 //!
 //! plan_ref: docs/plan/09_windows_shell.md#windows-shell-failure-paths
 
+use std::fmt::Display;
+
 use super::DesktopShell;
 use crate::host::{Host, StartupDetail};
 use stickymd_app::config::ViewMode;
@@ -22,6 +24,20 @@ impl<H: Host> DesktopShell<H> {
         self.host.destroy();
         self.host.show_error("StickyMD", &message);
         exit();
+    }
+
+    /// Ends the shell after its event loop returned, and says whether the program ended well. The
+    /// tray, the worker and the single-instance guard end first: `explain` shows a notice that waits
+    /// for the user, and nothing may still answer behind it. A startup that stopped has explained
+    /// itself already.
+    pub fn end(self, outcome: Result<(), impl Display>, explain: impl FnOnce(&str)) -> bool {
+        let startup_failed = self.startup_failed;
+        drop(self);
+        if let Err(error) = outcome {
+            explain(&format!("事件循环异常结束：{error}"));
+            return false;
+        }
+        !startup_failed
     }
 
     /// Goes on without something the note can do without. Each such failure is its own important

@@ -2,10 +2,10 @@
 
 ## Completion State
 
-In Progress。2026-12-23 开工，分支 `refactor/editing-modules`；功能本身已随
-[PR #43](https://github.com/Develata/StickyMD/pull/43) 于 2026-12-23 合入 `main`（`e7f346d`）。
+已合入。功能本身随 [PR #43](https://github.com/Develata/StickyMD/pull/43)（`e7f346d`）、模块化与矩阵随
+[PR #44](https://github.com/Develata/StickyMD/pull/44)（`2265c24`）于 2026-12-23 合入 `main`；实机检查未做。
 
-- 矩阵的 79 行在 macOS 本机全部通过；Windows 待本分支推送后的 CI。
+- 矩阵的 79 行在 macOS 本机与 Windows CI（GitHub Actions run `51128950882`，`72a6bc8`）全部通过。
 - 新增的 7 条规则已由 USER 批准（2026-12-23，清单见下）。
 - 修正后的程序没有在真实应用中试过，Windows 没有在实机上试过。
 

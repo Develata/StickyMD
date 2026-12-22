@@ -5,7 +5,7 @@
 
 - 契约：各组标题下列出所属的 plan 章节。
 - 判定方式：全部为 `Automated`，由程序断言（验收阶梯第 1 级），经真实的按键、指针、输入法与回执处理路径，不开窗口。
-- 证据：下列测试在 macOS 本机于 `28ad184` 全部通过：前七组经 `stickymd-smoke phase 19`，R 组以 `cargo test --release` 直接运行同名测试（`--performance` 入口要求 Windows 资格化环境）。Windows 由本分支推送后的 CI 运行同一组测试，其中计时的三条（R02、R03 的比值与 R04）在性能分片。
+- 证据：下列测试在 macOS 本机于 `28ad184` 全部通过：前七组经 `stickymd-smoke phase 19`，R 组以 `cargo test --release` 直接运行同名测试（`--performance` 入口要求 Windows 资格化环境）。Windows 由 CI 运行同一组测试，其中计时的三条（R02、R03 的比值与 R04）在性能分片：GitHub Actions run `51128950882`（2026-12-22，`72a6bc8`）全部通过。
 - 有效性：每组的关键规则都逐条改坏过，对应的测试随之失败（清单见 [Phase 19 任务](../tasks/phase-19-editing-operations.md)）。
 - 行号只供阅读，测试以名字为准；治理检查要求所引文件中有同名测试。
 

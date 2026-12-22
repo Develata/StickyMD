@@ -73,6 +73,8 @@ mod notice_runtime;
 mod opacity_field;
 mod persistence_runtime;
 #[cfg(test)]
+mod phase15_failure_tests;
+#[cfg(test)]
 mod phase15_host_tests;
 #[cfg(test)]
 mod phase15_receipt_tests;
@@ -103,6 +105,8 @@ mod shell_pins_tests;
 mod startup;
 #[cfg(test)]
 mod startup_tests;
+#[cfg(any(test, feature = "testing"))]
+pub mod stopped_startup;
 #[cfg(any(test, feature = "testing"))]
 pub mod storage_conformance;
 #[cfg(test)]
