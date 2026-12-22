@@ -15,6 +15,11 @@
 - **测试：** `interaction::words::tests`、`list_continuation::tests`、`input::clicks::tests`、`input::keymap::tests`、`shell::common_editing_tests`、
   `source::geometry::hit_visible_tests`、`source::rendering` 的整段标记一项。`shell::reading_position::tests`（真实 worker 回执）。
 - **虚拟机确认（2026-12-22，macOS）：** 选词选行、按词删除与撤销、续列表、查找起点与整段替换、切换视图保位、分栏跟随逐项试过，与合同一致。Windows 实机未测。
+  审查修复后以 `edb7322` 的 Release 构建复查同样各项，另加“空标记下一行有内容时回车不删标记”，均符合。
+- **跨模型审查（2026-12-22）：** Codex 审编辑操作两轮，第一轮 4 个 BLOCKER 与 5 个 SHOULD_FIX，修复复审 2 个 BLOCKER 与 4 个 SHOULD_FIX；
+  Opus 审 Codex 所写的视图对齐一轮，无 BLOCKER、6 个 SHOULD_FIX；以上均已修（`3176b5f`、`0750df1`、`5fe7a42`）。末轮由 Antigravity（Gemini）审后两个提交：无 BLOCKER，
+  4 个 SHOULD_FIX 中两个已修（`edb7322`，此提交未再送审），另两个不改：没有能填满窗格的帧时构建不等防抖（否则窗格空白，同时至多一个构建在途）；
+  防抖期间宽度改去又改回会多解析一次（结果正确）。
 
 2026-12-22 编辑安全与提示六处（USER 2026-12-22 批准；源于全局自查与模拟用户试用；在分支 `fix/editing-safety`）：
 
