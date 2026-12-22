@@ -103,6 +103,31 @@ pub(super) struct PreviewDocumentProjection {
 }
 
 impl PreviewDocumentProjection {
+    pub(super) fn aligned_scroll(
+        &self,
+        layout: &super::layout::LaidOutDocument,
+        target: super::PreviewScrollTarget,
+        scroll: f32,
+        visible_height: f32,
+    ) -> f32 {
+        match target {
+            super::PreviewScrollTarget::Top(anchor) => {
+                self.scroll.y_for_anchor(anchor).unwrap_or(scroll)
+            }
+            super::PreviewScrollTarget::Reveal { source_byte } => self
+                .scroll
+                .reveal_band(layout, &self.copy, &self.text, source_byte)
+                .map_or(scroll, |(top, bottom)| {
+                    let bottom = if bottom - top > visible_height {
+                        top
+                    } else {
+                        bottom
+                    };
+                    scroll.clamp((bottom - visible_height).min(top), top)
+                }),
+        }
+    }
+
     pub(super) fn new(
         generation: Generation,
         (text, copy): (String, CopyMap),

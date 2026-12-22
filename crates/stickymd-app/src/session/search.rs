@@ -241,8 +241,11 @@ impl AppSession {
         };
         let view = self.coordinator.view();
         self.search.resume(parked, view.text, view.generation);
-        if self.search.has_keyboard() {
-            self.select_active_match(out);
+        if self.search.has_keyboard()
+            && let Some(range) = self.search.active_range()
+        {
+            self.editor.selection = Selection::new(range.start, range.end);
+            out.push(ShellEffect::SelectionChanged);
         }
         out.push(ShellEffect::ImeAreaChanged);
         out.push(ShellEffect::RedrawNeeded);

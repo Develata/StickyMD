@@ -252,6 +252,7 @@ pub(super) fn layout_document(
         y += laid_out.height;
         if let Some(source_range) = block.source_range {
             scroll_anchors.push(PreviewScrollAnchor {
+                block: block_index,
                 source_range,
                 top,
                 bottom: y,

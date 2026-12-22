@@ -398,6 +398,8 @@ const EVERY_SESSION: &[&str] = &[
     "crates/stickymd-desktop/src/shell/preview_input.rs",
     "crates/stickymd-desktop/src/shell/preview_runtime.rs",
     "crates/stickymd-desktop/src/shell/preview_runtime/runtime_tests.rs",
+    "crates/stickymd-desktop/src/shell/reading_position.rs",
+    "crates/stickymd-desktop/src/shell/reading_position/tests.rs",
     "crates/stickymd-desktop/src/shell/receipt_tests.rs",
     "crates/stickymd-desktop/src/shell/render.rs",
     "crates/stickymd-desktop/src/shell/scroll_application.rs",

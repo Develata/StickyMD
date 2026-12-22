@@ -41,6 +41,14 @@ impl SourceProjection {
         self.buffer.scroll()
     }
 
+    /// Restores a saved viewport position, clamped to the current layout.
+    pub fn restore_scroll(&mut self, line: usize, vertical: f32, horizontal: f32) {
+        self.buffer
+            .set_scroll(Scroll::new(line, vertical, horizontal));
+        self.buffer.shape_until_scroll(&mut self.font_system, false);
+        self.clamp_scroll_to_end();
+    }
+
     /// Maps the viewport top to a generation-local canonical source byte.
     pub fn scroll_anchor(&self) -> ScrollAnchor {
         let byte = self.hit_test(self.padding(), self.padding());

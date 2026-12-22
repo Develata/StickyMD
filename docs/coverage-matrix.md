@@ -1,5 +1,21 @@
 # coverage-matrix.md - 契约覆盖矩阵
 
+2026-12-22 常用编辑操作（USER 2026-12-22 同意补齐，细则待 USER 确认；在分支 `feat/common-editing`）：
+
+- **Plan：** `07` `common-editing`（选词选行、按词移动与删除、翻页、续列表）、`source-find-replace`（查找起点、整段待替换）、`macos-input`（键表）；
+  `06` `reading-position`（切换视图保留位置）、`split-scroll-sync`（打字时跟随）、`preview-keyboard-scroll`。
+- **功能投影：** 功能文档的编辑、三种视图与查找替换各条。
+- **验收：** [AC-002、AC-038、AC-042](acceptance-cases/00_v1_acceptance.md)。
+- **代码：** `crates/stickymd-app/src/interaction/words.rs`（分词，纯函数）、`interaction/session.rs`（按词移动、删除与按单位拖选）、
+  `interaction/search.rs`（起点与整段标记）、`flow/editor.rs`（`InsertNewline`）；`crates/stickymd-render/src/list_continuation.rs`（续列表，Comrak 判定）、
+  `source/geometry.rs`（`character_under`）、`source/rendering.rs`（`paint_ui_field_mark`）；`crates/stickymd-desktop/src/input/{clicks,keymap}.rs`、
+  `shell/{input,pointer,drag_autoscroll,preview_input}.rs`。视图保位与跟随：`flow/preview.rs` 与 `flow/preview_io.rs`
+  （绑定 generation 与视图的一次性对齐目标、回执接纳）、`crates/stickymd-render/src/preview/{pipeline,scroll}.rs`（排版后、绘制前换算）、
+  `crates/stickymd-desktop/src/shell/reading_position.rs`（往返的确切位置，窗口大小或缩放变化即作废）。
+- **测试：** `interaction::words::tests`、`list_continuation::tests`、`input::clicks::tests`、`input::keymap::tests`、`shell::common_editing_tests`、
+  `source::geometry::hit_visible_tests`、`source::rendering` 的整段标记一项。`shell::reading_position::tests`（真实 worker 回执）。
+- **虚拟机确认（2026-12-22，macOS）：** 选词选行、按词删除与撤销、续列表、查找起点与整段替换、切换视图保位、分栏跟随逐项试过，与合同一致。Windows 实机未测。
+
 2026-12-22 编辑安全与提示六处（USER 2026-12-22 批准；源于全局自查与模拟用户试用；在分支 `fix/editing-safety`）：
 
 - **Plan：** `07` `source-editor`（Tab 与 Shift+Tab 不替换选中文字、空历史的撤销重做无动作、内容变短后滚动位置不越过末端）、

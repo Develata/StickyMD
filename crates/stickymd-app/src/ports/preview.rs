@@ -5,7 +5,8 @@
 use stickymd_core::{DocumentSnapshot, Generation};
 use stickymd_render::image::PreviewImageSource;
 use stickymd_render::preview::{
-    PreviewFrame, PreviewHorizontalOffsets, PreviewPipelineError, PreviewSelection, PreviewTheme,
+    PreviewFrame, PreviewHorizontalOffsets, PreviewPipelineError, PreviewScrollTarget,
+    PreviewSelection, PreviewTheme,
 };
 
 #[derive(Debug)]
@@ -35,6 +36,13 @@ impl PreviewJob {
     }
 }
 
+/// A one-shot target whose identity distinguishes separate view visits.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PreviewAlignment {
+    pub id: u64,
+    pub target: PreviewScrollTarget,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreviewViewport {
     pub horizontal: PreviewHorizontalOffsets,
@@ -42,6 +50,7 @@ pub struct PreviewViewport {
     pub height_px: u32,
     pub scale: f32,
     pub scroll_y: f32,
+    pub alignment: Option<PreviewAlignment>,
     /// The notice bar's height over the viewport's bottom, in pixels: a document that fits
     /// above it does not scroll (plan 09 #vertical-scrollbars).
     pub notice_bar_px: f32,

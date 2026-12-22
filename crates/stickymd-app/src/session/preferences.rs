@@ -59,9 +59,15 @@ impl AppSession {
             WindowPreferenceEffect::NoOp => return,
             WindowPreferenceEffect::ApplyOpacity { persist, .. } => persist,
             WindowPreferenceEffect::ApplyContentZoom(_) => false,
-            WindowPreferenceEffect::ApplyTheme(_)
-            | WindowPreferenceEffect::ApplyAlwaysOnTop(_)
-            | WindowPreferenceEffect::ApplySplitScrollSync(_) => true,
+            WindowPreferenceEffect::ApplySplitScrollSync(enabled) => {
+                if !enabled {
+                    self.cancel_preview_alignment(false);
+                }
+                true
+            }
+            WindowPreferenceEffect::ApplyTheme(_) | WindowPreferenceEffect::ApplyAlwaysOnTop(_) => {
+                true
+            }
         };
         out.push(ShellEffect::Preference(effect));
         if persist {

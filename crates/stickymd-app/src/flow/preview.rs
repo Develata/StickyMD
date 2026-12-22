@@ -3,11 +3,12 @@
 //! plan_ref: docs/plan/06_markdown_math_rendering.md#preview-scheduling
 
 use stickymd_core::Generation;
-use stickymd_render::preview::{LinkKind, SpanAction};
+use stickymd_render::preview::{LinkKind, PreviewScrollTarget, SpanAction};
 use thiserror::Error;
 
 use crate::config::ViewMode;
 use crate::instruction::PreviewIntent;
+use crate::ports::PreviewAlignment;
 
 pub const PREVIEW_DEBOUNCE_MS: u64 = 1_000;
 
@@ -47,9 +48,41 @@ pub struct PreviewCoordinator {
     dirty_generation: Option<Generation>,
     scheduled: Option<(Generation, u64)>,
     applied_generation: Option<Generation>,
+    alignment: Option<(Generation, ViewMode, PreviewAlignment)>,
+    alignment_id: u64,
 }
 
 impl PreviewCoordinator {
+    pub fn align(&mut self, generation: Generation, mode: ViewMode, target: PreviewScrollTarget) {
+        self.alignment_id += 1;
+        self.alignment = Some((
+            generation,
+            mode,
+            PreviewAlignment {
+                id: self.alignment_id,
+                target,
+            },
+        ));
+    }
+
+    pub fn alignment(&self, generation: Generation, mode: ViewMode) -> Option<PreviewAlignment> {
+        self.alignment
+            .filter(|(target_generation, target_mode, _)| {
+                *target_generation == generation && *target_mode == mode
+            })
+            .map(|(_, _, alignment)| alignment)
+    }
+
+    pub fn cancel_alignment(&mut self, include_top: bool) {
+        if include_top
+            || self.alignment.is_some_and(|(_, _, alignment)| {
+                matches!(alignment.target, PreviewScrollTarget::Reveal { .. })
+            })
+        {
+            self.alignment = None;
+        }
+    }
+
     pub fn dispatch(&self, intent: PreviewIntent) -> Result<PreviewEffect, PreviewFlowError> {
         match intent {
             PreviewIntent::SetViewMode(mode) => Ok(PreviewEffect::ApplyViewMode(mode)),
@@ -74,6 +107,7 @@ impl PreviewCoordinator {
         generation: Generation,
         visibility: PreviewVisibility,
     ) -> Option<PreviewAction> {
+        self.alignment = None;
         self.dirty_generation = Some(generation);
         match visibility {
             PreviewVisibility::Hidden => {
@@ -152,6 +186,7 @@ impl PreviewCoordinator {
     }
 
     pub fn release_projection(&mut self) {
+        self.alignment = None;
         self.applied_generation = None;
         self.scheduled = None;
     }

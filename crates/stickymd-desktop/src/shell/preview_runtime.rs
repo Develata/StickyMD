@@ -59,7 +59,8 @@ impl<H: Host> DesktopShell<H> {
     }
 
     /// Lays the shell out for the view the session changed to and gives the keyboard to its pane.
-    pub(super) fn lay_out_view(&mut self, mode: ViewMode) {
+    pub(super) fn lay_out_view(&mut self, from: ViewMode, mode: ViewMode) {
+        let placement = self.reading_placement(from, mode);
         self.sync_control_layout();
         if mode == ViewMode::Source {
             self.preview_frame = None;
@@ -69,9 +70,15 @@ impl<H: Host> DesktopShell<H> {
         self.preview_selection = PreviewSelection::default();
         self.sync_preedit();
         self.configure_viewports();
+        self.place_reading_view(mode, placement);
     }
 
-    pub(super) fn on_preview_document_changed(&mut self, generation: Generation) {
+    pub(super) fn on_preview_document_changed(
+        &mut self,
+        generation: Generation,
+        caret: Option<usize>,
+    ) {
+        self.reading_positions = Default::default();
         // A document change resets the horizontal offsets and so ends a horizontal drag (plan 06).
         // It does not itself end a vertical scrollbar drag (plan 09: release, blur, a view switch,
         // a resize); a Preview frame it makes stale shows no thumb, which ends that pane's drag at
@@ -81,7 +88,7 @@ impl<H: Host> DesktopShell<H> {
             self.request_redraw();
         }
         self.preview_horizontal.offsets = Default::default();
-        if let Some(action) = self.app.preview_document_changed(generation) {
+        if let Some(action) = self.app.preview_document_changed(generation, caret) {
             self.submit_preview_action(action);
         }
     }
@@ -161,6 +168,7 @@ impl<H: Host> DesktopShell<H> {
     }
 
     pub(super) fn configure_viewports(&mut self) {
+        self.app.validate_preview_alignment();
         let Some(geometry) = self.view_geometry() else {
             return;
         };
@@ -189,7 +197,7 @@ impl<H: Host> DesktopShell<H> {
         // Released frames mean a hidden window: a job now would lay out and paint a window-sized
         // pane for nothing. The show asks again for the current generation
         // (`show_preview_action`), and the schedule keeps no in-flight state to unblock.
-        if self.frames_released {
+        if self.frames_released || self.app.preview_debouncing() {
             return;
         }
         match action {
@@ -263,6 +271,7 @@ impl<H: Host> DesktopShell<H> {
             height_px: pane.height.max(1),
             scale,
             scroll_y: self.preview_scroll_y,
+            alignment: self.app.preview_alignment(),
             // The bar is laid out in window DIP, whatever the Content Zoom (plan 09 #notices).
             notice_bar_px: crate::controls::NOTICE_BAR_HEIGHT_DIP
                 * self.shell_dpi().unwrap_or(1.0) as f32,

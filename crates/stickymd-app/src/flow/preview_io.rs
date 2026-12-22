@@ -148,11 +148,19 @@ impl PreviewIo<'_> {
                 if reuse_tree {
                     self.flow.admit_completion(current, current);
                 }
+                if self
+                    .frame
+                    .as_ref()
+                    .is_some_and(|frame| frame.generation() == current)
+                    && self.frame_viewport.as_ref() == facts.viewport.as_ref()
+                {
+                    return PreviewFollowUp::Nothing;
+                }
                 return PreviewFollowUp::Relayout;
             }
             CompletionRoute::Admit => {}
         }
-        let Some(viewport) = facts.viewport else {
+        let Some(mut viewport) = facts.viewport else {
             return PreviewFollowUp::Nothing;
         };
         match completion.result {
@@ -161,6 +169,10 @@ impl PreviewIo<'_> {
                     == PreviewAdmission::Apply =>
             {
                 *self.scroll_y = frame.scroll_y();
+                if viewport.alignment.take().is_some() {
+                    self.flow.cancel_alignment(true);
+                }
+                viewport.scroll_y = *self.scroll_y;
                 *self.selection = selection_for_generation(
                     self.frame.as_ref().map(|previous| previous.generation()),
                     completion.generation,

@@ -186,14 +186,33 @@ impl<H: Host> DesktopShell<H> {
     }
 
     pub(super) fn scroll_pane_to_fraction(&mut self, pane: ScrollPane, fraction: f64) {
-        self.apply_pane_scroll(pane, ScrollRequest::Fraction(fraction));
+        self.apply_pane_scroll(pane, ScrollRequest::Fraction(fraction), false);
     }
 
     pub(super) fn scroll_pane_by(&mut self, pane: ScrollPane, pixels: f32) {
-        self.apply_pane_scroll(pane, ScrollRequest::Pixels(pixels));
+        self.apply_pane_scroll(pane, ScrollRequest::Pixels(pixels), false);
     }
 
-    fn apply_pane_scroll(&mut self, driver: ScrollPane, request: ScrollRequest) {
+    pub(super) fn scroll_selection_drag(&mut self, pane: ScrollPane, pixels: f32) {
+        self.apply_pane_scroll(pane, ScrollRequest::Pixels(pixels), true);
+    }
+
+    fn apply_pane_scroll(
+        &mut self,
+        driver: ScrollPane,
+        request: ScrollRequest,
+        selection_drag: bool,
+    ) {
+        if matches!(request, ScrollRequest::Pixels(0.0)) {
+            return;
+        }
+        let positions = |shell: &Self| {
+            (
+                shell.projection.as_ref().map(|source| source.scroll()),
+                shell.preview_scroll_y,
+            )
+        };
+        let before_drag = selection_drag.then(|| positions(self));
         let preview_current = self.preview_layout_is_current();
         let config = self.app.config().current();
         let (view_mode, split_scroll_sync) = (config.view_mode, config.split_scroll_sync);
@@ -210,6 +229,11 @@ impl<H: Host> DesktopShell<H> {
             split_scroll_sync,
             preview_current,
         );
+        if before_drag.is_none_or(|before| before != positions(self)) {
+            self.reading_positions = Default::default();
+            self.app
+                .cancel_preview_alignment(driver == ScrollPane::Preview);
+        }
         if repaint {
             self.request_preview_paint();
         }

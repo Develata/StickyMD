@@ -101,8 +101,12 @@ impl<H: Host> DesktopShell<H> {
         if self.app.config().current().view_mode != ViewMode::Preview
             && let Some(projection) = &mut self.projection
         {
+            let before = projection.scroll();
             let _ = projection.ensure_caret_visible(self.app.editor.selection.active.byte);
             let scroll = projection.scroll();
+            if scroll != before {
+                self.reading_positions = Default::default();
+            }
             self.app.editor.scroll.line = scroll.line;
             self.app.editor.scroll.vertical_px = scroll.vertical;
             self.app.editor.scroll.horizontal_px = scroll.horizontal;

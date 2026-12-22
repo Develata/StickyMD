@@ -85,6 +85,7 @@ mod preview_copy_tests;
 mod preview_horizontal;
 mod preview_input;
 mod preview_runtime;
+mod reading_position;
 #[cfg(test)]
 mod receipt_tests;
 mod render;
@@ -122,6 +123,7 @@ pub struct DesktopShell<H: Host> {
     pending_redraw: presentation::PendingRedraw,
     preview_frame: Option<PreviewFrame>,
     preview_frame_viewport: Option<PreviewViewport>,
+    reading_positions: reading_position::ReadingPositions,
     preview_selection: PreviewSelection,
     preview_horizontal: preview_horizontal::HorizontalSession,
     preview_scroll_y: f32,
@@ -225,6 +227,7 @@ impl<H: Host> DesktopShell<H> {
             pending_redraw: presentation::PendingRedraw::None,
             preview_frame: None,
             preview_frame_viewport: None,
+            reading_positions: Default::default(),
             preview_selection: PreviewSelection::default(),
             preview_horizontal: preview_horizontal::HorizontalSession::default(),
             preview_scroll_y: 0.0,

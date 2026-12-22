@@ -70,7 +70,10 @@ impl AppSession {
                 }
                 self.persistence
                     .on_document_changed(self.now_ms(), generation);
-                out.push(ShellEffect::PreviewDocumentChanged(generation));
+                out.push(ShellEffect::PreviewDocumentChanged(
+                    generation,
+                    Some(selection.active.byte),
+                ));
                 out.turn(Turn::DocumentAccepted {
                     generation,
                     selection,
@@ -118,7 +121,7 @@ impl AppSession {
         out.push(ShellEffect::Projection(ProjectionChange::FullResync(
             snapshot,
         )));
-        out.push(ShellEffect::PreviewDocumentChanged(generation));
+        out.push(ShellEffect::PreviewDocumentChanged(generation, None));
         out.push(ShellEffect::PresentationChanged);
     }
 }

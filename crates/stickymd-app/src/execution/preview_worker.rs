@@ -205,8 +205,10 @@ fn execute(
     job: PreviewJob,
     image_source: Option<&dyn PreviewImageSource>,
 ) -> Result<PreviewFrame, PreviewPipelineError> {
-    pipeline.set_horizontal_offsets(job.viewport().horizontal);
-    pipeline.set_notice_bar_height(job.viewport().notice_bar_px);
+    let viewport = job.viewport();
+    pipeline.set_horizontal_offsets(viewport.horizontal);
+    pipeline.set_notice_bar_height(viewport.notice_bar_px);
+    pipeline.set_scroll_target(viewport.alignment.map(|alignment| alignment.target));
     match job {
         PreviewJob::Build { snapshot, viewport } => pipeline.build_with_image_source(
             &snapshot,
@@ -274,6 +276,7 @@ mod tests {
             height_px: 300,
             scale: 1.0,
             scroll_y: 0.0,
+            alignment: None,
             notice_bar_px: 0.0,
             selection: PreviewSelection::default(),
             theme: PreviewTheme::Light,
@@ -563,6 +566,59 @@ mod tests {
         .unwrap();
         assert_eq!(pipeline.counters().layouts, before.layouts + 1);
         assert_eq!(pipeline.counters().parses, before.parses);
+    }
+
+    #[test]
+    fn a_coalesced_build_paints_at_the_later_viewports_alignment_and_echoes_it() {
+        use crate::ports::PreviewAlignment;
+        use stickymd_render::preview::PreviewScrollTarget;
+        use stickymd_render::scroll::ScrollAnchor;
+
+        let generation = Generation::initial();
+        let text = "paragraph\n\n".repeat(90);
+        let mut latest = viewport(500);
+        let anchor = ScrollAnchor::point(40 * "paragraph\n\n".len());
+        latest.alignment = Some(PreviewAlignment {
+            id: 1,
+            target: PreviewScrollTarget::Top(anchor),
+        });
+        let pending = PreviewJob::Build {
+            snapshot: DocumentSnapshot {
+                text: Arc::from(text),
+                generation,
+                line_ending: LineEnding::Lf,
+            },
+            viewport: latest.clone(),
+        };
+        latest.width_px = 320;
+        let merged = coalesce(
+            pending,
+            PreviewJob::Relayout {
+                generation,
+                viewport: latest.clone(),
+            },
+        );
+        assert!(matches!(merged, PreviewJob::Build { .. }));
+        let (sender, receiver) = mpsc::channel();
+        let worker = PreviewWorker::start(None, move |completion| {
+            let _ = sender.send(completion);
+        })
+        .unwrap();
+        worker.submit(merged);
+        let receipt = next_completion(&receiver);
+        assert_eq!(receipt.viewport, latest);
+        let frame = receipt.result.unwrap();
+        assert_eq!(frame.width(), latest.width_px);
+        assert_eq!(frame.scroll_y(), frame.y_for_scroll_anchor(anchor).unwrap());
+        assert!(frame.scroll_y() > 500.0);
+        latest.alignment = None;
+        latest.scroll_y = frame.scroll_y();
+        worker.submit(PreviewJob::Relayout {
+            generation,
+            viewport: latest,
+        });
+        let ordinary = next_completion(&receiver).result.unwrap();
+        assert_eq!(frame.rgba(), ordinary.rgba());
     }
 
     #[test]

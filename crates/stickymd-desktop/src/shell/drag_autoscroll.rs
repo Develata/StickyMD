@@ -129,7 +129,7 @@ impl<H: Host> DesktopShell<H> {
         };
         let before = state(self);
         let dpi = self.shell_dpi().unwrap_or(1.0);
-        self.scroll_pane_by(pane, autoscroll_pixels(overshoot, dpi, elapsed));
+        self.scroll_selection_drag(pane, autoscroll_pixels(overshoot, dpi, elapsed));
         let position = self.cursor_position;
         match pane {
             ScrollPane::Source => self.extend_source_selection(position),

@@ -20,13 +20,18 @@ pub enum ShellEffect {
     Resume(SessionTurn),
     Projection(ProjectionChange),
     /// The document moved to this generation: the Preview's schedule and offsets follow it.
-    PreviewDocumentChanged(Generation),
+    PreviewDocumentChanged(Generation, Option<usize>),
     /// A Preview build or relayout fell due: the shell supplies the viewport.
     SubmitPreview(PreviewAction),
     /// The editor state changed: the caret, the IME area and the frame follow it.
     PresentationChanged,
     /// The view is now this one: the shell lays it out and gives the keyboard to its pane.
-    ViewModeChanged(ViewMode),
+    ViewModeChanged {
+        from: ViewMode,
+        to: ViewMode,
+    },
+    /// Update the selection presentation without revealing its active end.
+    SelectionChanged,
     /// Whoever takes the keyboard may have changed: the IME follows it.
     KeyboardOwnerChanged,
     /// The note's pane takes the keyboard from Preview.

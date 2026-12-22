@@ -7,9 +7,19 @@ use std::sync::Arc;
 use crate::scroll::ScrollAnchor;
 
 use super::SourceRange;
+use super::copy::CopyMap;
+use super::layout::{LaidOutDocument, LayoutContent};
+
+/// Vertical placement to resolve against the layout before painting.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PreviewScrollTarget {
+    Top(ScrollAnchor),
+    Reveal { source_byte: usize },
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct PreviewScrollAnchor {
+    pub block: usize,
     pub source_range: SourceRange,
     pub top: f32,
     pub bottom: f32,
@@ -45,10 +55,7 @@ impl PreviewScrollIndex {
     }
 
     pub fn y_for_anchor(&self, anchor: ScrollAnchor) -> Option<f32> {
-        let index = self
-            .anchors
-            .partition_point(|item| item.source_range.end <= anchor.source_byte);
-        let item = self.anchors.get(index).or_else(|| self.anchors.last())?;
+        let item = self.for_byte(anchor.source_byte)?;
         let fraction = if anchor.source_end > anchor.source_byte {
             anchor.block_fraction
         } else {
@@ -68,6 +75,66 @@ impl PreviewScrollIndex {
         };
         Some(item.top + (item.bottom - item.top).max(0.0) * fraction)
     }
+
+    fn for_byte(&self, byte: usize) -> Option<&PreviewScrollAnchor> {
+        let index = self
+            .anchors
+            .partition_point(|item| item.source_range.end <= byte);
+        self.anchors.get(index).or_else(|| self.anchors.last())
+    }
+
+    pub fn reveal_band(
+        &self,
+        layout: &LaidOutDocument,
+        copy: &CopyMap,
+        display: &str,
+        byte: usize,
+    ) -> Option<(f32, f32)> {
+        let anchor = self.for_byte(byte)?;
+        // A caret at a span's end belongs to the preceding visible text.
+        let previous = byte.checked_sub(1).and_then(|byte| self.for_byte(byte));
+        if let Some(previous) = previous.filter(|previous| previous.source_range.end == byte)
+            && let Some(band) = block_band(layout, previous.block, copy, display, byte)
+        {
+            return Some(band);
+        }
+        block_band(layout, anchor.block, copy, display, byte).or_else(|| {
+            let y = self.y_for_anchor(ScrollAnchor::point(byte))?;
+            Some((y, y))
+        })
+    }
+}
+
+fn block_band(
+    layout: &LaidOutDocument,
+    block_index: usize,
+    copy: &CopyMap,
+    display: &str,
+    byte: usize,
+) -> Option<(f32, f32)> {
+    let block = layout.blocks.get(block_index)?;
+    block
+        .boxes
+        .iter()
+        .find_map(|item| {
+            let range = item.source_range?;
+            (range.start <= byte && byte <= range.end)
+                .then(|| item.hit_row.unwrap_or((item.rect.y, item.rect.bottom())))
+        })
+        .or_else(|| {
+            let literal_line = copy.literal_line(display, block_index, byte);
+            block.chunks.iter().find_map(|chunk| {
+                let LayoutContent::Text(text) = &chunk.content else {
+                    return None;
+                };
+                let (top, bottom) = if let Some(line) = literal_line {
+                    text.logical_row(line)
+                } else {
+                    text.source_row(copy.source(), display, byte)
+                }?;
+                Some((chunk.y + top, chunk.y + bottom))
+            })
+        })
 }
 
 #[cfg(test)]
@@ -78,11 +145,13 @@ mod tests {
     fn semantic_scroll_mapping_uses_source_ranges_instead_of_height_ratio() {
         let index = PreviewScrollIndex::new(vec![
             PreviewScrollAnchor {
+                block: 0,
                 source_range: SourceRange::new(0, 10).unwrap(),
                 top: 20.0,
                 bottom: 120.0,
             },
             PreviewScrollAnchor {
+                block: 1,
                 source_range: SourceRange::new(100, 120).unwrap(),
                 top: 200.0,
                 bottom: 240.0,

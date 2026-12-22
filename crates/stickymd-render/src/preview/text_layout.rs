@@ -64,6 +64,53 @@ struct HitBand {
 }
 
 impl TextLayout {
+    pub(super) fn logical_row(&self, line: usize) -> Option<(f32, f32)> {
+        let index = self
+            .shaped
+            .rows
+            .partition_point(|row| row.logical_line < line);
+        let row = self
+            .shaped
+            .rows
+            .get(index)
+            .filter(|row| row.logical_line == line)?;
+        Some((row.top, row.bottom()))
+    }
+
+    /// The visual row for a byte in a directly mapped text span.
+    pub(super) fn source_row(
+        &self,
+        source: &str,
+        display: &str,
+        byte: usize,
+    ) -> Option<(f32, f32)> {
+        let visual = self.segments.iter().find_map(|segment| {
+            let range = segment.source_range?;
+            if segment.object || byte < range.start || byte > range.end {
+                return None;
+            }
+            let text = range.text(source)?;
+            if segment.visual_range.len() != text.len()
+                || display.get(segment.selection_range.clone())? != text
+            {
+                return None;
+            }
+            Some(segment.visual_range.start + (byte - range.start).saturating_sub(1))
+        })?;
+        let index = self.shaped.rows.partition_point(|row| {
+            self.shaped.run(row).is_some_and(|run| {
+                let end = run.glyphs.iter().map(|glyph| glyph.end).max().unwrap_or(0);
+                row.logical_byte_start + end <= visual
+            })
+        });
+        let row = self
+            .shaped
+            .rows
+            .get(index)
+            .or_else(|| self.shaped.rows.last())?;
+        Some((row.top, row.bottom()))
+    }
+
     #[cfg(test)]
     fn new(buffer: Buffer, segments: Vec<TextSegment>) -> Self {
         Self {

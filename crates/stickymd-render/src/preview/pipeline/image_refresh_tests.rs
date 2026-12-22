@@ -110,6 +110,114 @@ fn paint(
 }
 
 #[test]
+fn top_alignment_selects_the_lazy_image_band_before_the_first_paint() {
+    struct TrackedImages {
+        images: Images,
+        loaded: RefCell<Vec<String>>,
+    }
+
+    impl PreviewImageSource for TrackedImages {
+        fn inspect(&self, path: &str) -> Result<Option<crate::image::ImageMetadata>, String> {
+            self.images.inspect(path)
+        }
+
+        fn load(&self, path: &str) -> Result<Option<Vec<u8>>, String> {
+            self.loaded.borrow_mut().push(path.to_owned());
+            self.images.load(path)
+        }
+    }
+
+    let images = TrackedImages {
+        images: Images::new(),
+        loaded: RefCell::default(),
+    };
+    let mut text = format!("![old](old.png)\n\n{}", "paragraph\n\n".repeat(80));
+    let anchor = crate::scroll::ScrollAnchor::point(text.len());
+    text.push_str("![target](target.png)\n\n");
+    text.push_str(&"paragraph\n\n".repeat(30));
+    let document = DocumentSnapshot {
+        text: Arc::from(text),
+        generation: Generation::initial(),
+        line_ending: LineEnding::Lf,
+    };
+    let mut pipeline = PreviewPipeline::new();
+    pipeline.set_scroll_target(Some(super::super::PreviewScrollTarget::Top(anchor)));
+    let frame = pipeline
+        .build_with_image_source(
+            &document,
+            640,
+            300,
+            1.0,
+            0.0,
+            PreviewSelection::default(),
+            PreviewTheme::Light,
+            Some(&images),
+        )
+        .unwrap();
+    assert_eq!(frame.scroll_y(), frame.y_for_scroll_anchor(anchor).unwrap());
+    assert_eq!(images.loaded.borrow().as_slice(), ["target.png"]);
+    assert_eq!(pipeline.counters().paints, 1);
+    assert_eq!(pipeline.counters().layouts, 1);
+}
+
+#[test]
+fn reveal_finds_the_shaped_row_in_wrapped_text_and_the_line_in_fenced_code() {
+    for fenced in [false, true] {
+        let before = if fenced {
+            format!("```text\n{}{}", "short\n".repeat(30), "a".repeat(700))
+        } else {
+            "iiiiiii WIDE 中文 ".repeat(220)
+        };
+        let needle = "TARGET";
+        let after = if fenced {
+            "\nend\n```"
+        } else {
+            " while this line is still visible"
+        };
+        let source_byte = before.len() + needle.len();
+        let text = format!("{before}{needle}{after}");
+        let document = DocumentSnapshot {
+            text: Arc::from(text),
+            generation: Generation::initial(),
+            line_ending: LineEnding::Lf,
+        };
+        let mut pipeline = PreviewPipeline::new();
+        pipeline.set_scroll_target(Some(super::super::PreviewScrollTarget::Reveal {
+            source_byte,
+        }));
+        let frame = pipeline
+            .build(
+                &document,
+                240,
+                180,
+                1.0,
+                0.0,
+                PreviewSelection::default(),
+                PreviewTheme::Light,
+            )
+            .unwrap();
+        let display = frame.text().find(needle).unwrap();
+        // At x 0 the long code line's target is clipped horizontally. Its first glyph still
+        // identifies the row that the vertical reveal must bring fully into view.
+        let start = if fenced {
+            frame.text()[..display].rfind('\n').unwrap() + 1
+        } else {
+            display
+        };
+        let row = frame
+            .index()
+            .boxes()
+            .iter()
+            .find(|item| item.selection_range.contains(&start))
+            .unwrap();
+        assert!(
+            (frame.scroll_y() + 180.0 - row.rect.bottom()).abs() < 0.01,
+            "{fenced}"
+        );
+    }
+}
+
+#[test]
 fn phase7_image_band_matches_full_layout_pixels_selection_and_anchors() {
     let images = Images::new();
     let document = fixture();

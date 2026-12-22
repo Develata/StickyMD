@@ -122,7 +122,7 @@ fn a_view_without_a_source_pane_parks_search_and_the_way_back_resumes_it() {
         seen,
         [
             "ViewModeChanged(Source)",
-            "PresentationChanged",
+            "SelectionChanged",
             "ImeAreaChanged",
             "RedrawNeeded",
             "KeyboardOwnerChanged",
