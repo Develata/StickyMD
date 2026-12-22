@@ -16,6 +16,7 @@ pub fn show_error(title: &str, message: &str) {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
@@ -50,12 +51,18 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(30);
         let mut seen = None;
         while !returned.load(Ordering::SeqCst) {
-            if Instant::now() >= deadline {
-                eprintln!("the notice did not end; seen: {seen:?}");
-                std::process::abort();
-            }
             // SAFETY: both strings outlive the call, which keeps neither.
             let found = unsafe { FindWindowW(w!("#32770"), title) };
+            if Instant::now() >= deadline {
+                // SAFETY: a query about a window handle, which may be stale.
+                let visible = found.map(|notice| unsafe { IsWindowVisible(notice) }.as_bool());
+                // Written past the test harness, whose captured output an abort loses.
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "the notice did not end; its window is visible: {visible:?}, seen: {seen:?}"
+                );
+                std::process::abort();
+            }
             if let Ok(notice) = found
                 // SAFETY: a query about a window handle, which may be stale.
                 && unsafe { IsWindowVisible(notice) }.as_bool()

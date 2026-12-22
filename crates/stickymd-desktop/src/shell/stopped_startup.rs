@@ -51,7 +51,14 @@ pub fn a_stopped_startup_ignores_what_arrives_behind_its_notice(
         ] {
             assert!(proxy.send_event(DesktopEvent::Host(signal)).is_ok());
         }
-        notice(window.borrow().as_ref().expect("a window"), reason);
+        let window = window.borrow();
+        let window = window.as_ref().expect("a window");
+        assert_ne!(
+            window.is_visible(),
+            Some(true),
+            "it keeps the notice from showing"
+        );
+        notice(window, reason);
     }));
     let mut app = started_with(portable_storage, host, NOTE, None, |_| {});
     // Each callback has something the guard must stop: the signals above, what `notice` lets in, and

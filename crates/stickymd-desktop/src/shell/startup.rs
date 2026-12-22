@@ -16,12 +16,17 @@ impl<H: Host> DesktopShell<H> {
     /// Ends a startup that cannot go on. The event loop still delivers what it buffered after
     /// `exit`, so the failure is recorded first and every callback returns at once from then on:
     /// nothing typed behind the notice reaches the note. The tray goes before the notice, so that
-    /// no icon offers commands while the notice waits for the user.
+    /// no icon offers commands while the notice waits for the user. So does the window: inside a
+    /// callback winit puts off a visible window's redraw by asking for the next one, so the message
+    /// queue never runs empty, and Windows shows a message box only once it does.
     pub(super) fn abort_startup(&mut self, stop: &StartupStop, exit: impl FnOnce()) {
         self.startup_failed = true;
         let message = stop.to_string();
         eprintln!("{message}");
         self.host.destroy();
+        if let Some(window) = &self.window {
+            window.set_visible(false);
+        }
         self.host.show_error("StickyMD", &message);
         exit();
     }
