@@ -51,7 +51,7 @@
 - **测试：** `session::decision_tests::a_frozen_note_refuses_every_edit`（四种冻结状态各试十种编辑与替换当前，另有不冻结的对照）、`flow::window::reducer` 一项与 `show_receipt_tests` 两项、
   `flow::persistence` 与 `session::tests::a_note_owed_at_the_last_barrier_is_written_once_more`、`shell::frozen_note_tests`（真实按下路径，
   三个按钮 × 退出、恢复、对账、输入停用的全部组合，以及退出三个阶段）；各处修改逐处还原时均有测试失败。
-- **跨模型审查（Gemini，经 `agy`，2026-12-22）：** 无 BLOCKER；2 个 SHOULD_FIX（重建失败后反复重写、隐藏保存失败时恢复输入）与测试缺口均已修。
+- **跨模型审查（Gemini，经 `agy`，2026-12-22）：** 无 BLOCKER；2 个 SHOULD_FIX（重建失败后反复重写、隐藏保存失败时恢复输入）与测试缺口均已修（`ae6c9e5`），修复差异复审无发现。
 - **未做：** 没有在运行中的应用里点按确认，只有上述走真实按下处理的测试。退出或恢复期间 Ctrl/Cmd+滚轮仍能改缩放，按住透明度滑块时 Cmd+Q 仍会预览透明度，都不涉及正文，未改。
 
 2026-11-27 拖选自动滚动（USER 2026-11-27 批准；源于长选区拖出窗口后无法继续的反馈；在分支 `fix/drag-select-autoscroll`，0.3.0 之后合入）：
