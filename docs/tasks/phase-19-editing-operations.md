@@ -6,7 +6,7 @@ In Progress。2026-12-23 开工，分支 `refactor/editing-modules`；功能本�
 [PR #43](https://github.com/Develata/StickyMD/pull/43) 于 2026-12-23 合入 `main`（`e7f346d`）。
 
 - 矩阵的 79 行在 macOS 本机全部通过；Windows 待本分支推送后的 CI。
-- `docs/plan` 中标“待 USER 确认，2026-12-23”的规则尚未确认（清单见下）。
+- 新增的 7 条规则已由 USER 批准（2026-12-23，清单见下）。
 - 修正后的程序没有在真实应用中试过，Windows 没有在实机上试过。
 
 ## Goal
@@ -74,7 +74,7 @@ Release，同一台 macOS 机器，1 MiB 笔记：
 - `list_continuation` 的计时测试没有登记在 macOS 忽略测试表中，下一次 macOS 就绪核对会因此失败；现已登记。
 - 治理检查：各 Phase 矩阵引用的测试必须在所引文件中存在。
 
-## 待 USER 确认的规则
+## USER 批准的规则（2026-12-23，原话“规则都确认”）
 
 1. 归入新的 Phase 19（`11` #phase-19-editing-operations）。
 2. 焦点与输入法开关不移动视口（`06` #reading-position）。
