@@ -132,7 +132,7 @@ fn operation_history_and_cpu_protocol_are_part_of_measurement_identity() {
         minimum_wait_seconds(&[ResourceModule::Math], true, Some("preview-1-math")),
         60
     );
-    assert_eq!(cases[9].minimum_wait_seconds(), 190);
+    assert_eq!(cases[9].minimum_wait_seconds(), 226);
     assert!(!first.equivalent(ResourceCase {
         measure_cpu: false,
         ..first
@@ -276,6 +276,11 @@ fn resource_result(group: ResourceModule, at_the_limit: bool) -> crate::evidence
             [16_408_576, 435, 19, 29],
             [17_309_696, 435, 19, 29],
         ));
+    }
+    for &case in group.cases().iter().filter(|case| case.scrolled) {
+        for run in 1..=runs(case.label) {
+            measurements.extend(saturation::measurements(case, run, [1024, 2048]));
+        }
     }
     if group == ResourceModule::Zoom {
         measurements.push(EvidenceMeasurement {

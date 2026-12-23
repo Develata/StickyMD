@@ -129,6 +129,7 @@ pub(crate) fn validate_case(result: &Value, case: ResourceCase) -> Result<(), St
             return Err(format!("incomplete diagnostic protocol {}", expected.name));
         }
     }
+    saturation::validate(&summary, case, runs)?;
     // Reuse the authoritative group rules for a diagnostic case, including
     // memory gates. A cached case must not be weaker than a full group receipt.
     let group = GROUPS

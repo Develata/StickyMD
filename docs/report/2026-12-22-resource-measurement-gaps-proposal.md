@@ -254,3 +254,16 @@
 
 此外，没有在 Windows 上运行，“只能在独占的 Windows 桌面上验证”一节的各项都还没有做；macOS 的改动没有在虚拟机 `mac-test` 里跑过 `mac-resources`。
 P14-A46（`docs/acceptance-cases/phase-14.md:67`，五组完整资格化）仍为 `NOT TESTED`。
+
+## Resolution 补记（2026-12-24）：USER 确认与 Windows 实测
+
+**USER 确认（2026-12-22，“六处都确认”）：** 上文“须 USER 确认的合同变化”五条，以及“超出这 10 条的改动”中 G4 与主屏收起共用同一判定，共六处，全部接受。
+
+**Windows 实测（2026-12-23，`bf94e9a`，[报告](2026-12-23-windows-combined-check.md)）**，对照上文“未验证”：
+
+- `GetWindowRect` 与产品设定的外框逐像素相等，五种位置与大小都是；只测了 96 DPI。
+- 缩放压力的 200 个键都在超时之前得到确认，读配置与产品的原子替换没有冲突。
+- 启动收尾与有界终止的单元测试在 Windows CI 上通过（run `51155534299`）。
+- 窗口、图片、缩放三组通过；source-preview 与 math 两组没有运行。镜像显示、混合 DPI 与多显示器仍未测。
+
+P14-A46 仍为 `NOT TESTED`。

@@ -9,6 +9,7 @@ mod native_diagnostics;
 #[cfg(test)]
 mod native_reuse_tests;
 mod probe;
+mod scroll;
 mod state;
 mod whole_group;
 mod window;
@@ -311,6 +312,10 @@ fn measure_case(
                 // operator movement cannot turn preview hit-testing and title
                 // updates into process CPU attributed to the idle sample.
                 let window = crate::window_control::visible_window(child.id())?;
+                if case.scrolled {
+                    let run = repetition + 1;
+                    scroll::through_the_images(&mut child, window, case, run, output, observer)?;
+                }
                 crate::window_control::park_cursor_outside_window(window)?;
                 observer.stage(mode, repetition + 1, "warmup", RESOURCE_WARMUP.as_secs())?;
                 thread::sleep(RESOURCE_WARMUP);
@@ -367,7 +372,7 @@ fn preflight_fixture(directory: &Path, case: ResourceCase) -> Result<(), String>
     let expected_images = if case.image_fixture == ImageResourceFixture::FourK {
         1
     } else if case.image_fixture == ImageResourceFixture::SaturatedCache {
-        420
+        crate::resource_plan::saturation::fixture::IMAGE_COUNT
     } else {
         case.image_count
     };

@@ -134,6 +134,9 @@ pub(crate) fn validate_group_result(result: &Value, group: ResourceModule) -> Re
     if group == ResourceModule::Zoom {
         require(&values, "zoom_cycles.private_growth", "bytes")?;
     }
+    for case in group.cases() {
+        super::saturation::validate(&values, *case, runs(case.label))?;
+    }
     super::observations::validate(result, group, &values)?;
     if group == ResourceModule::Window {
         validate_window_startup(&values, runs(super::early_stop::WINDOW_STATES[0]))?;
