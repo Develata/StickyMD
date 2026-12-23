@@ -72,8 +72,9 @@ impl<H: Host> DesktopShell<H> {
         self.with_session(|app, _, out| app.dispatch_window_preference(intent, out));
     }
 
-    /// Takes the system's theme, as the host reads it or else as the window `reported` it. Only a
-    /// changed one is painted, and only while the preference follows the system.
+    /// Takes the system's theme: as the host reads it, else as the window `reported` it, else as
+    /// the window has it now. Only a changed one is painted, and only while the preference follows
+    /// the system.
     pub(super) fn apply_system_theme(&mut self, reported: Option<Theme>) {
         let preference = self.app.config().current().theme;
         let read = self.host.system_theme();
@@ -82,7 +83,8 @@ impl<H: Host> DesktopShell<H> {
         if let (Some(window), Some(_)) = (&self.window, read) {
             window.set_theme(window_theme(preference, read));
         }
-        let Some(theme) = read.or(reported) else {
+        let theme = read.or(reported).or_else(|| self.window.as_ref()?.theme());
+        let Some(theme) = theme else {
             return;
         };
         if theme == self.system_theme {

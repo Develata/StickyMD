@@ -25,6 +25,7 @@ Windows 11（实测版本 10.0.26300，提交 `bf94e9a`）：主题设为 System
 | `with_msg_hook` 收不到发送（而非投递）的 `WM_SETTINGCHANGE` | 钩子只处理 `PeekMessageW` 取回的消息；发送的消息直接进窗口过程 | 读代码与 Windows 文档，未实测 |
 
 修复不依赖 uxtheme 为何返回旧值，只依赖两点：每次切换窗口都会收到 `WM_SETTINGCHANGE`；处理时系统已经给出新颜色。
+第二点没有文档保证。若 Windows 检查仍慢一拍，下一步是另外订阅 `UISettings.ColorValuesChanged`，即微软示例所用的事件。
 
 ## 方案比较
 
@@ -44,9 +45,10 @@ Windows 11（实测版本 10.0.26300，提交 `bf94e9a`）：主题设为 System
 
 - `apps/stickymd-win/src/platform/windows/system_theme.rs`：
   - 给主窗口装一个子类过程，收到 `WM_SETTINGCHANGE` 就投递 `HostSignal::SystemThemeChanged`，消息照常交给 winit；
-  - `read()` 读前景色。高对比度一律算 Light，与 winit 现在的行为相同。读不到时返回 `None`，退回 winit 的答案。
+  - `read()` 读前景色。高对比度开启或读不到时返回 `None`，共享壳改用 winit 的答案，所以高对比度下的行为与修复前相同。
+    修复前究竟显示哪种颜色并不清楚：winit 查询高对比度时 `cbSize` 传 0，不合微软文档，Windows 可能拒绝这次查询。
 - 共享壳：新增 `Host::system_theme`，默认 `None`，macOS 不变。启动、`ThemeChanged`、宿主信号、选择 System 四处都先问宿主。值没变就不重排也不重绘。
-- 窗口边缘的明暗由 winit 按它自己的答案设置，所以宿主每次读取后都重设一次。
+- 窗口边缘的明暗由 winit 按它自己的答案设置，所以宿主每次读到主题后都重设一次。无窗口的测试覆盖不到这一步。
 
 ## 对规格的影响
 

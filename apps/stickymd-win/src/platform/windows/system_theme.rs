@@ -36,7 +36,7 @@ pub enum SettingsWatchError {
     Refused,
 }
 
-/// The app theme now; `None` when Windows does not say.
+/// The app theme now; `None` leaves it to winit: under high contrast, and when Windows does not say.
 pub fn read() -> Option<Theme> {
     let foreground = UISettings::new()
         .and_then(|settings| settings.GetColorValue(UIColorType::Foreground))
@@ -45,11 +45,11 @@ pub fn read() -> Option<Theme> {
     app_theme(high_contrast(), foreground)
 }
 
-/// High contrast counts as Light whatever the app mode is, as in winit. Otherwise dark apps are
-/// the ones with a light foreground, by the weights Microsoft documents for this test.
+/// Dark apps are the ones with a light foreground, by the weights Microsoft documents for this
+/// test. Under high contrast the foreground is the contrast theme's, not the app mode's.
 fn app_theme(high_contrast: bool, foreground: Option<Color>) -> Option<Theme> {
     if high_contrast {
-        return Some(Theme::Light);
+        return None;
     }
     let Color { R, G, B, .. } = foreground?;
     let light_foreground = 5 * u32::from(G) + 2 * u32::from(R) + u32::from(B) > 8 * 128;
@@ -164,10 +164,9 @@ mod tests {
     }
 
     #[test]
-    fn high_contrast_is_light_whatever_the_app_mode() {
-        assert_eq!(app_theme(true, Some(gray(255))), Some(Theme::Light));
-        assert_eq!(app_theme(true, Some(gray(0))), Some(Theme::Light));
-        assert_eq!(app_theme(true, None), Some(Theme::Light));
+    fn high_contrast_leaves_the_theme_to_the_window() {
+        assert_eq!(app_theme(true, Some(gray(255))), None);
+        assert_eq!(app_theme(true, Some(gray(0))), None);
     }
 
     #[test]
@@ -175,10 +174,10 @@ mod tests {
         assert_eq!(app_theme(false, None), None);
     }
 
-    /// Whatever this machine is set to, the documented call answers.
+    /// The documented call answers here; whether the answer is right needs a real switch.
     #[test]
-    fn this_desktop_names_its_theme() {
-        assert!(read().is_some());
+    fn this_desktop_names_a_theme() {
+        assert!(read().is_some() || high_contrast());
     }
 
     /// A sent settings change is posted once, other messages are not, and the window's end lets go
