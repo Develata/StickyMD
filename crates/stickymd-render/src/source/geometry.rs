@@ -224,6 +224,44 @@ impl SourceProjection {
             .map(|viewport| viewport.caret)
     }
 
+    /// The box the composition is painted in, over the text it does not move; `None` without one
+    /// or with it out of view.
+    pub fn preedit_rect(&mut self) -> Option<EditorRect> {
+        let preedit = self.preedit.clone()?;
+        if !selection_valid(&self.canonical, preedit.replacement) {
+            return None;
+        }
+        let origin = self.caret_rect(preedit.replacement.start())?;
+        let overlay = self.preedit_buffer(&preedit, origin);
+        let viewport = self.preedit_viewport(&overlay, &preedit, origin)?;
+        Some(EditorRect {
+            x: viewport.left,
+            width: self.preedit_width(&overlay, &viewport),
+            ..origin
+        })
+    }
+
+    /// The right edge of the text on the row at `y_px`; past it the row is blank.
+    pub fn row_end(&self, y_px: f32) -> Option<f32> {
+        let y = y_px - self.padding();
+        self.buffer
+            .layout_runs()
+            .find(|run| (run.line_top..run.line_top + run.line_height).contains(&y))
+            .map(|run| {
+                let glyphs = run.glyphs.iter().map(|glyph| glyph.x + glyph.w);
+                self.padding() + glyphs.fold(0.0, f32::max)
+            })
+    }
+
+    pub(super) fn preedit_width(&self, overlay: &Buffer, viewport: &PreeditViewport) -> f32 {
+        overlay
+            .layout_runs()
+            .map(|run| run.line_w - viewport.offset)
+            .fold(0.0f32, f32::max)
+            .max(self.scale_factor * 2.0)
+            .min(viewport.right - viewport.left)
+    }
+
     pub fn ensure_caret_visible(&mut self, byte: usize) -> Result<(), SourceProjectionError> {
         let cursor = self
             .cursor_for_global(byte)

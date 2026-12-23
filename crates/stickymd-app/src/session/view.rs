@@ -49,7 +49,8 @@ impl AppSession {
     }
 
     /// Changes the view as `begin_view_change` allowed, once the shell has ended the drags of the
-    /// old one. A configuration that cannot take the change leaves the view as it was.
+    /// old one and kept its composition (`commit_composition`). A configuration that cannot take
+    /// the change leaves the view as it was.
     pub fn commit_view_change(&mut self, prepared: PreparedViewChange, out: &mut ShellEffects) {
         let PreparedViewChange { mode, search } = prepared;
         let from = self.config.current().view_mode;

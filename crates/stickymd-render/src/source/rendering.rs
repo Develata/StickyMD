@@ -507,12 +507,7 @@ impl SourceProjection {
             return Ok(());
         };
         let text_x = viewport.left - viewport.offset;
-        let width = overlay
-            .layout_runs()
-            .map(|run| run.line_w - viewport.offset)
-            .fold(0.0f32, f32::max)
-            .max(self.scale_factor * 2.0)
-            .min(viewport.right - viewport.left);
+        let width = self.preedit_width(&overlay, &viewport);
         rect(
             pixmap,
             viewport.left,

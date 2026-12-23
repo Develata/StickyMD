@@ -52,9 +52,11 @@ impl<H: Host> DesktopShell<H> {
         let Some(prepared) = prepared else {
             return;
         };
-        // The drags of the old view end, and refresh the guards, before the note sees the change.
+        // The drags of the old view end, and refresh the guards, before the note sees the change;
+        // so does a composition, whose text the note keeps.
         self.cancel_scrollbar_drag();
         self.end_selection_drags();
+        self.commit_composition();
         self.with_session(|app, _, out| app.commit_view_change(prepared, out));
     }
 

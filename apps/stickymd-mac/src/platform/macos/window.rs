@@ -45,6 +45,24 @@ pub fn join_all_desktops(window: &Window) {
     }
 }
 
+/// Tells the input method to give up its composition, without a result (plan 07
+/// #composition-kept). winit's view takes back its marked text and passes this on to the input
+/// context, which it expects to have; the events that follow wait behind the current one.
+pub fn discard_composition(window: &Window) {
+    let Some(view) = ns_view(window) else {
+        return;
+    };
+    // SAFETY: the view belongs to the live winit window, on the main thread; `inputContext` is a
+    // getter whose result is only compared with nil.
+    let context: *mut AnyObject = unsafe { msg_send![view, inputContext] };
+    if context.is_null() {
+        return;
+    }
+    // SAFETY: the same view, which implements `NSTextInputClient`; `unmarkText` takes and returns
+    // nothing.
+    let _: () = unsafe { msg_send![view, unmarkText] };
+}
+
 pub fn set_alpha(window: &Window, percent: u8) -> bool {
     let Some(native) = ns_window(window) else {
         return false;
