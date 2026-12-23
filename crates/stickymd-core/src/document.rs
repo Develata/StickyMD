@@ -113,8 +113,9 @@ impl DocumentState {
         self.line_ending.apply(self.store.as_str())
     }
 
-    /// Whether one undo would take back replacing `range` by `inserted`: `edit` records no entry
-    /// past the history's budget, and clears the rest. O(the text replaced and inserted).
+    /// Whether one undo would take back replacing `range` by `inserted` as an entry of its own, so
+    /// not for a kind that is grouped: `edit` records no entry past the history's budget, and
+    /// clears the rest. O(the text replaced and inserted).
     pub fn can_undo_replacing(&self, range: Range<usize>, inserted: &str) -> bool {
         let (_, asset_effects) = reference_changes_after_replace(
             self.store.as_str(),

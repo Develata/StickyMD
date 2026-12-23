@@ -84,9 +84,9 @@ impl AppSession {
         let Some((inserted, selection)) = self.editor.take_composition() else {
             return false;
         };
-        // What the composition showed goes, whether or not the note changes.
-        out.push(ShellEffect::SelectionChanged);
+        // What the composition showed goes even when the note does not change.
         if !self.takes_edits() || !self.coordinator.can_undo_replacing(selection, &inserted) {
+            out.push(ShellEffect::SelectionChanged);
             return false;
         }
         let intent = AppIntent::Edit {
@@ -98,10 +98,14 @@ impl AppSession {
         };
         match self.coordinator.dispatch(intent) {
             // The same text stood there: it is replaced all the same, so nothing stays selected.
-            Ok(AppEffect::NoOp) => self.editor.select(Selection::caret(selection.end())),
+            Ok(AppEffect::NoOp) => {
+                self.editor.select(Selection::caret(selection.end()));
+                out.push(ShellEffect::SelectionChanged);
+            }
             Ok(effect) => self.apply_effect(effect, Follow::Nothing, out),
             Err(error) => {
                 self.show_notice(Notice::editor_failure(&error), out);
+                out.push(ShellEffect::SelectionChanged);
                 return false;
             }
         }

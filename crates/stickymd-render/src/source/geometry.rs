@@ -247,7 +247,10 @@ impl SourceProjection {
         self.buffer
             .layout_runs()
             .find(|run| (run.line_top..run.line_top + run.line_height).contains(&y))
-            .map(|run| run.line_w + self.padding())
+            .map(|run| {
+                let glyphs = run.glyphs.iter().map(|glyph| glyph.x + glyph.w);
+                self.padding() + glyphs.fold(0.0, f32::max)
+            })
     }
 
     pub(super) fn preedit_width(&self, overlay: &Buffer, viewport: &PreeditViewport) -> f32 {

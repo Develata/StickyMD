@@ -138,7 +138,7 @@
 | P19-X12 | 组字 × 输入法：离开组字时宿主只被告知一次放弃组字；迟到的 `Commit` 不写入，下一次组字正常；已保留的文字不受输入法事件影响 | Automated | `crates/stickymd-app/src/interaction/session.rs:551` `a_held_composition_is_out_of_the_input_methods_reach`；`crates/stickymd-desktop/src/shell/composition_tests.rs:201` `what_the_input_method_still_sends_is_written_nowhere`；`crates/stickymd-desktop/src/shell/composition_tests.rs:96` `a_press_on_the_note_keeps_the_composition_where_it_was` | AUTOMATED PASS |
 | P19-X13 | 组字 × 失焦、切换视图：文字写进正文，失焦时随后保存 | Automated | `crates/stickymd-desktop/src/shell/composition_tests.rs:356` `losing_the_focus_keeps_the_composition_and_saves_it`；`crates/stickymd-desktop/src/shell/composition_tests.rs:376` `a_view_change_keeps_the_composition` | AUTOMATED PASS |
 | P19-X14 | 组字 × 视口：离开组字时的写入不滚动 Source，也不带动 Preview 跟随 | Automated | `crates/stickymd-desktop/src/shell/composition_tests.rs:223` `neither_view_moves_to_what_was_written` | AUTOMATED PASS |
-| P19-X15 | 组字 × 冻结、取消：正文不接受编辑时、替换大到无法撤销时不写入，退出取消后不恢复；Esc、撤销、剪切照旧不留文字；工具栏按钮不结束组字 | Automated | `crates/stickymd-desktop/src/shell/composition_tests.rs:506` `a_composition_over_more_than_undo_holds_is_dropped`；`crates/stickymd-core/src/document.rs:633` `can_undo_replacing_says_what_the_history_then_does`；`crates/stickymd-desktop/src/shell/composition_tests.rs:559` `a_cancelled_quit_brings_no_composition_back`；`crates/stickymd-desktop/src/shell/composition_tests.rs:390` `a_frozen_note_takes_no_composition`；`crates/stickymd-desktop/src/shell/composition_tests.rs:405` `what_cancels_a_composition_still_does`；`crates/stickymd-desktop/src/shell/composition_tests.rs:424` `the_toolbar_and_a_scrollbar_leave_the_composition_alone` | AUTOMATED PASS |
+| P19-X15 | 组字 × 冻结、取消：正文不接受编辑时、替换大到无法撤销时不写入，退出取消后不恢复；Esc、撤销、剪切照旧不留文字；工具栏按钮不结束组字 | Automated | `crates/stickymd-desktop/src/shell/composition_tests.rs:506` `a_composition_over_more_than_undo_holds_is_dropped`；`crates/stickymd-core/src/document.rs:634` `can_undo_replacing_says_what_the_history_then_does`；`crates/stickymd-desktop/src/shell/composition_tests.rs:559` `a_cancelled_quit_brings_no_composition_back`；`crates/stickymd-desktop/src/shell/composition_tests.rs:390` `a_frozen_note_takes_no_composition`；`crates/stickymd-desktop/src/shell/composition_tests.rs:405` `what_cancels_a_composition_still_does`；`crates/stickymd-desktop/src/shell/composition_tests.rs:424` `the_toolbar_and_a_scrollbar_leave_the_composition_alone` | AUTOMATED PASS |
 | P19-X16 | 按住 Preview × 正文改变：按住期间正文改变后，文字写在改变后的 caret 处，不替换别的内容 | Automated | `crates/stickymd-desktop/src/shell/composition_tests.rs:447` `a_change_under_a_held_composition_loses_nothing` | AUTOMATED PASS |
 
 ## R 算法与性能
@@ -170,7 +170,10 @@ S15 至 S17、X12 至 X16 用模拟的输入法事件判定。真实输入法留
 2. 接着输入并选词：新词在点击处，旧拼音不再出现；点击后直接打中文标点，标点不丢。`NOT TESTED`
 3. 组字中点击、拖选 Preview，再点链接：文字留在原处，能复制选中的内容，链接打开。`NOT TESTED`
 4. 选中文字后组字，再点击别处：选中的文字被替换，撤销一次恢复。`NOT TESTED`
-5. 组字中切到别的窗口再回来，以及用 Ctrl/Cmd+1/2/3 切换视图：文字留在原处，只有一份。`NOT TESTED`
+5. 组字中切到别的窗口再回来（Alt/Cmd+Tab 与点击别的窗口各一次），以及用 Ctrl/Cmd+1/2/3 切换视图：文字留在原处，只有一份。
+   若切走后文字消失，说明输入法先于失焦通知清空了组字，请记下。`NOT TESTED`
 6. 组字中按 Esc：什么也不留下。`NOT TESTED`
+7. 组字中按住 Preview，拖到窗口外松开；再做一次，按住时用 Alt/Cmd+Tab 切走后松开：文字写入正文，不会一直停在带下划线的状态。`NOT TESTED`
+8. 组字中点击 Source，随即按 Ctrl/Cmd+F：搜索框里不出现刚才的组字文字。`NOT TESTED`
 
 macOS 上若输入法不理会放弃，它的文字会作为普通按键文字到达，不受“忽略迟到的 `Commit`”保护；第 1、2 项能看出来。

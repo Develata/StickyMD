@@ -7,7 +7,7 @@
 - **代码：** 组字归谁与忽略迟到的 `Commit`（`crates/stickymd-app/src/interaction/session.rs`）；写入正文（`session/document.rs`）；
   按下、按住与换算（`crates/stickymd-desktop/src/shell/composition.rs`）；`Host::discard_composition` 的两个 adapter
   （`apps/stickymd-win/src/platform/windows/input_method.rs`、`apps/stickymd-mac/src/platform/macos/window.rs`）。
-- **测试：** `shell::composition_tests`。
+- **测试：** `shell::composition_tests`；`EditorSession` 的 `a_held_composition_is_out_of_the_input_methods_reach`；Core 的 `can_undo_replacing_says_what_the_history_then_does`。
 
 2026-12-23 Phase 19 常用编辑操作及其相互影响（USER 2026-12-23 要求解耦、自动化验收矩阵与优化；在分支 `refactor/editing-modules`）：
 
