@@ -239,6 +239,7 @@ is verified by [P00-A11](phase-00.md); this does not change this phase's manual 
   paste distinguishable fixture strings through the normal clipboard route.
   Exercise Preview parking/restoration and replace after moving the Source caret:
   the click gives Source the keyboard, and Ctrl+F gives it back to the open panel.
+  That click comes more than 500 ms after the last one there, so it is not a double click.
 - Expected: Find-only accepts neither replacement shortcut; Esc returns input
   to Source; Preview cannot mutate the document; restoration retains query and
   replacement; the first replacement after losing the match selection only

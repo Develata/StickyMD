@@ -17,6 +17,9 @@ const ORIGINAL: &str = "alpha one\nbeta\nalpha two\n";
 const FIRST: &str = "alphaX one\nbeta\nalpha two\n";
 const BOTH: &str = "alphaX one\nbeta\nalphaX two\n";
 const OBSERVATION: Duration = Duration::from_millis(800);
+/// Longer than the 500 ms within which the note takes a second press in one place for a double
+/// click (plan 07 #common-editing).
+const SEPARATE_CLICK: Duration = Duration::from_millis(600);
 
 type Scenario = fn(&Path, WindowHandle, &mut Checks) -> Result<(), String>;
 
@@ -126,6 +129,9 @@ fn select_before_replace(
     checks: &mut Checks,
 ) -> Result<(), String> {
     open_replace(window)?;
+    // `run` has clicked this very point, and `open_replace` proved that click handled. Too soon
+    // after it, this one would be a double click and select the match instead of collapsing.
+    thread::sleep(SEPARATE_CLICK);
     // The normal Source click collapses its selection and takes the keyboard while the Search
     // remains open. Ctrl+F gives the keyboard back without moving the query, the active match or
     // the selection, so the first Replace only selects.

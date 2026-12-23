@@ -72,10 +72,13 @@ pub(super) fn g4_03(_repository: &Path, program: &Path, checks: &mut Checks) -> 
     crate::window_control::set_clipboard_text(CUT_SENTINEL)?;
     crate::window_control::press_shift_delete(window)?;
     thread::sleep(Duration::from_millis(750));
-    if fs::read_to_string(program.join("note/note.md")).map_err(io_error)? != TEXT
-        || crate::window_control::clipboard_text()?.as_deref() != Some(CUT_SENTINEL)
-    {
-        return Err("Shift+Delete cut from the read-only Preview".to_owned());
+    let note = fs::read_to_string(program.join("note/note.md")).map_err(io_error)?;
+    let clipboard_kept = crate::window_control::clipboard_text()?.as_deref() == Some(CUT_SENTINEL);
+    // Another program may own the clipboard by now, so its text stays out of the evidence.
+    if note != TEXT || !clipboard_kept {
+        return Err(format!(
+            "Shift+Delete cut from the read-only Preview: note={note:?}, clipboard kept={clipboard_kept}"
+        ));
     }
     crate::window_control::set_clipboard_text(PASTE_SENTINEL)?;
     crate::window_control::press_shift_insert(window)?;
