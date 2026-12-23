@@ -7,8 +7,11 @@ mod comparison;
 #[cfg(test)]
 mod native_diagnostics;
 #[cfg(test)]
+mod native_input_method_probe;
+#[cfg(test)]
 mod native_reuse_tests;
 mod probe;
+mod reading;
 mod scroll;
 mod state;
 mod whole_group;
@@ -16,6 +19,7 @@ mod window;
 mod zoom;
 use super::*;
 use crate::cli::ResourceModule;
+use crate::resource_plan::input_method::InputMethod;
 use crate::resource_plan::progress::Observer;
 use crate::resource_plan::{ResourceCase, ScenarioCache, Transition, WARMUP_SECONDS};
 
@@ -31,9 +35,18 @@ pub(crate) struct Output {
     pub(crate) samples: Vec<EvidenceSample>,
     pub(crate) shared: Vec<String>,
     pub(crate) failure: Option<String>,
+    /// What the observations were made under; `None` before any is made.
+    pub(crate) input_method: Option<InputMethod>,
 }
 
 impl Output {
+    pub(crate) fn under(input_method: InputMethod) -> Self {
+        Self {
+            input_method: Some(input_method),
+            ..Default::default()
+        }
+    }
+
     fn checkpoint(&self, group: ResourceModule, observer: &mut dyn Observer) -> Result<(), String> {
         observer.checkpoint(crate::evidence::EvidenceResult {
             id: group.task_label().into(),
@@ -43,6 +56,7 @@ impl Output {
             gates: self.gates.clone(),
             samples: self.samples.clone(),
             owners: Vec::new(),
+            input_method: self.input_method.clone(),
         })
     }
 }
@@ -50,6 +64,7 @@ impl Output {
 pub(crate) fn run(
     repository: &Path,
     group: ResourceModule,
+    input_method: InputMethod,
     json: bool,
     cache: &mut Cache,
     observer: &mut dyn Observer,
@@ -60,7 +75,7 @@ pub(crate) fn run(
     managed_process::ensure_no_stale_smoke_stickymd()?;
     observer.stage("desktop-probe", 0, "probe", 0)?;
     let root = create_smoke_root()?;
-    let mut output = Output::default();
+    let mut output = Output::under(input_method);
     let started = Instant::now();
     let probe_result = probe::run(repository, &root);
     output.measurements.push(EvidenceMeasurement {
@@ -162,10 +177,14 @@ fn matrix(
                     gates: saved.gates,
                     samples: saved.samples,
                     shared: saved.detail.into_iter().collect(),
+                    input_method: saved.input_method,
                     ..Default::default()
                 });
             }
-            let mut observed = Output::default();
+            let mut observed = Output {
+                input_method: output.input_method.clone(),
+                ..Default::default()
+            };
             let sampling = Instant::now();
             let outcome =
                 measure_case(&source, root, case, &mut observed, observer).and_then(|()| {
@@ -179,6 +198,7 @@ fn matrix(
                             gates: observed.gates.clone(),
                             samples: observed.samples.clone(),
                             owners: Vec::new(),
+                            input_method: observed.input_method.clone(),
                         },
                         sampling.elapsed().as_secs_f64(),
                     )
@@ -194,6 +214,8 @@ fn matrix(
             }
         });
         let measured = measured.and_then(|(observed, origin)| {
+            // A saved case, or one an earlier group of this command measured.
+            reading::same_input_method(output, observed.input_method.as_ref())?;
             if origin.is_some() {
                 observer.verify()?;
             }
@@ -330,7 +352,8 @@ fn measure_case(
                     ensure_alive(&mut child, "Source-after-Preview resource instance")?;
                 }
                 state::confirm_shell(window, ShellStateExpectation::Visible, mode)?;
-                let sample = process_metrics::memory(&child)?;
+                let reading = reading::take(&child, output)?;
+                let sample = reading.memory;
                 runtime_report!(
                     "resource sample mode={mode} run={} private_working_set_bytes={} private_bytes={} \
              peak_working_set_bytes={} peak_private_bytes={}",
@@ -340,7 +363,7 @@ fn measure_case(
                     sample.peak_working_set_bytes,
                     sample.peak_private_bytes,
                 );
-                cohort.memory(output, sample)?;
+                cohort.memory(output, reading)?;
                 if case.measure_cpu {
                     observer.stage(mode, repetition + 1, "cpu", CPU_INTERVAL.as_secs())?;
                     let cpu =

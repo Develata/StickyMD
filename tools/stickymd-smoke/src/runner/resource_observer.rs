@@ -186,6 +186,7 @@ mod tests {
             gates: Vec::new(),
             samples: Vec::new(),
             owners: Vec::new(),
+            input_method: None,
         };
         result.measurements.push(EvidenceMeasurement {
             name: "preserved".into(),

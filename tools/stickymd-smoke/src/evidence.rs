@@ -5,6 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::qualification_environment::QualificationEnvironment;
+use crate::resource_plan::input_method::InputMethod;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct EvidenceResult {
@@ -17,6 +18,8 @@ pub(crate) struct EvidenceResult {
     /// Verified unit-test owners (`package/target/path`), ascending; only the owner
     /// verification task's result lists any.
     pub(crate) owners: Vec<String>,
+    /// Only a resource group has one: what it was measured under (plan 11 #resource-input-method).
+    pub(crate) input_method: Option<InputMethod>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -264,6 +267,7 @@ pub(crate) fn emit(
                     gates: Vec::new(),
                     samples: Vec::new(),
                     owners: Vec::new(),
+                    input_method: None,
                 }))
                 .collect::<Vec<_>>();
             &with_drift[..]
@@ -453,7 +457,11 @@ pub(crate) fn render_json(
             }
             output.push_str(&format!("\"{}\"", escape_json(owner)));
         }
-        output.push_str("]}");
+        output.push(']');
+        if let Some(input_method) = &result.input_method {
+            output.push_str(&format!(",\"input_method\":{}", input_method.json()));
+        }
+        output.push('}');
     }
     output.push_str("]}");
     output
@@ -544,6 +552,7 @@ mod tests {
                     measurements: vec![measurement.clone()],
                 }],
                 owners: Vec::new(),
+                input_method: None,
             };
             super::emit(&root, "phase-14", &[result], None, Some(&output), None)
                 .expect("failure evidence does not require a valid success candidate");
@@ -593,6 +602,7 @@ mod tests {
                         }],
                     }],
                     owners: Vec::new(),
+                    input_method: None,
                 },
                 EvidenceResult {
                     id: "manual capability".to_owned(),
@@ -602,6 +612,7 @@ mod tests {
                     gates: Vec::new(),
                     samples: Vec::new(),
                     owners: Vec::new(),
+                    input_method: None,
                 },
             ],
             None,
@@ -652,6 +663,7 @@ mod tests {
             gates: Vec::new(),
             samples: Vec::new(),
             owners: vec!["p/bin:p/a::b".to_owned()],
+            input_method: None,
         };
         let error = super::emit(
             &root,
@@ -710,6 +722,7 @@ mod tests {
             gates: Vec::new(),
             samples: Vec::new(),
             owners: Vec::new(),
+            input_method: None,
         }];
         assert_eq!(verified_artifact_sha256(&root, &failed), None);
         let passed = [EvidenceResult {
@@ -720,6 +733,7 @@ mod tests {
             gates: Vec::new(),
             samples: Vec::new(),
             owners: Vec::new(),
+            input_method: None,
         }];
         assert_eq!(verified_artifact_sha256(&root, &passed), Some(hash));
         fs::remove_dir_all(root).expect("remove evidence fixture");
@@ -751,6 +765,7 @@ mod tests {
                 gates: Vec::new(),
                 samples: Vec::new(),
                 owners: Vec::new(),
+                input_method: None,
             }],
             Some(&environment),
         );

@@ -217,6 +217,7 @@ fn resource_result(group: ResourceModule, at_the_limit: bool) -> crate::evidence
             ("private_bytes", "bytes", 1024.0),
             ("peak_working_set", "bytes", 1024.0),
             ("peak_private_bytes", "bytes", 1024.0),
+            (loaded_modules::METRIC, "count", 78.0),
         ];
         if cpu {
             values.push((
@@ -276,6 +277,11 @@ fn resource_result(group: ResourceModule, at_the_limit: bool) -> crate::evidence
             [16_408_576, 435, 19, 29],
             [17_309_696, 435, 19, 29],
         ));
+        measurements.extend(loaded_modules::around(
+            loaded_modules::WINDOW_STRESS,
+            78,
+            78,
+        ));
     }
     for &case in group.cases().iter().filter(|case| case.scrolled) {
         for run in 1..=runs(case.label) {
@@ -288,6 +294,7 @@ fn resource_result(group: ResourceModule, at_the_limit: bool) -> crate::evidence
             value: 0.0,
             unit: "bytes".into(),
         });
+        measurements.extend(loaded_modules::around(loaded_modules::ZOOM_STRESS, 78, 78));
     }
     EvidenceResult {
         id: group.task_label().into(),
@@ -297,6 +304,9 @@ fn resource_result(group: ResourceModule, at_the_limit: bool) -> crate::evidence
         gates,
         samples,
         owners: Vec::new(),
+        input_method: Some(input_method::tests::text_service(
+            input_method::MICROSOFT_PINYIN,
+        )),
     }
 }
 

@@ -69,7 +69,7 @@ pub(super) fn capture(root: &Path, host: &str) -> Result<Identity, String> {
     let timer = Instant::now();
     let mut material = Vec::new();
     for value in [
-        "diagnostic resource environment v2",
+        "diagnostic resource environment v3",
         host,
         &root
             .canonicalize()
@@ -77,6 +77,7 @@ pub(super) fn capture(root: &Path, host: &str) -> Result<Identity, String> {
             .to_string_lossy(),
         &desktop()?,
         &power_scheme()?,
+        &input_method()?,
         &std::thread::available_parallelism()
             .map_err(|e| e.to_string())?
             .get()
@@ -142,6 +143,14 @@ fn desktop() -> Result<String, String> {
 }
 #[cfg(not(windows))]
 fn desktop() -> Result<String, String> {
+    Err("diagnostic reuse requires Windows".into())
+}
+#[cfg(windows)]
+fn input_method() -> Result<String, String> {
+    crate::window_control::active_input_method().map(|current| current.json())
+}
+#[cfg(not(windows))]
+fn input_method() -> Result<String, String> {
     Err("diagnostic reuse requires Windows".into())
 }
 #[cfg(windows)]

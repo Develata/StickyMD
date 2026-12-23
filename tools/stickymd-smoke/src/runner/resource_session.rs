@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::qualification::resource_modules::Campaign;
+#[cfg(any(windows, test))]
+use crate::resource_plan::input_method::InputMethod;
 use std::time::Instant;
 
 pub(super) struct Session {
@@ -122,10 +124,12 @@ impl Session {
                 .is_some_and(|d| d.starts_with("DIAGNOSTIC_REUSED"))
             {
                 "DIAGNOSTIC_REUSED"
-            } else if result.status == EvidenceStatus::Passed {
-                "RAN_PASS"
             } else {
-                "FAILED"
+                match result.status {
+                    EvidenceStatus::Passed => "RAN_PASS",
+                    EvidenceStatus::NotTested => "NOT_TESTED",
+                    EvidenceStatus::Failed => "FAILED",
+                }
             },
             started.elapsed().as_secs_f64()
         );
@@ -140,11 +144,29 @@ impl Session {
         json: bool,
         observer: &mut dyn crate::resource_plan::progress::Observer,
     ) -> Result<EvidenceResult, String> {
+        let input_method = crate::window_control::active_input_method()?;
+        eprintln!(
+            "RESOURCE_INPUT_METHOD group={} {}",
+            group.name(),
+            input_method.json()
+        );
+        // Only a formal measurement is refused, and before it waits for anything.
+        if self.campaign.is_some()
+            && let Some(blocked) = blocked_result(group, &input_method)
+        {
+            return Ok(blocked);
+        }
         self.resume.plan(root, &self.groups)?;
         let mut observer = self.resume.observe(root, group, observer);
-        let mut output =
-            crate::runtime::resources::run(root, group, json, &mut self.cache, &mut observer)
-                .map_err(|error| observer.failed(error))?;
+        let mut output = crate::runtime::resources::run(
+            root,
+            group,
+            input_method,
+            json,
+            &mut self.cache,
+            &mut observer,
+        )
+        .map_err(|error| observer.failed(error))?;
         if let Some(error) = output.failure.take() {
             output.failure = Some(observer.failed(error));
         }
@@ -161,6 +183,21 @@ impl Session {
     ) -> Result<EvidenceResult, String> {
         Err("native resource qualification requires Windows".into())
     }
+}
+
+/// The result of a formal group that may not start under `current`: not tested, not failed.
+#[cfg(any(windows, test))]
+fn blocked_result(group: ResourceModule, current: &InputMethod) -> Option<EvidenceResult> {
+    crate::resource_plan::input_method::refusal(current).map(|refused| EvidenceResult {
+        id: group.task_label().into(),
+        status: EvidenceStatus::NotTested,
+        detail: Some(refused),
+        measurements: Vec::new(),
+        gates: Vec::new(),
+        samples: Vec::new(),
+        owners: Vec::new(),
+        input_method: Some(current.clone()),
+    })
 }
 
 #[cfg(windows)]
@@ -201,6 +238,7 @@ fn measured_result(
         gates: output.gates,
         samples: output.samples,
         owners: Vec::new(),
+        input_method: output.input_method,
     }
 }
 
@@ -253,6 +291,22 @@ pub(super) fn finish_group(
 #[cfg(test)]
 mod finish_tests {
     use super::*;
+    use crate::resource_plan::input_method::{self, tests::text_service};
+
+    #[test]
+    fn a_group_blocked_by_the_input_method_fails_the_command_and_names_it() {
+        let group = ResourceModule::Math;
+        assert!(blocked_result(group, &text_service(input_method::MICROSOFT_PINYIN)).is_none());
+        let wetype = text_service(input_method::WETYPE);
+        let blocked = blocked_result(group, &wetype).unwrap();
+        assert_eq!(blocked.status, EvidenceStatus::NotTested);
+        assert_eq!(blocked.input_method, Some(wetype));
+        assert!(blocked.samples.is_empty());
+        let mut results = Vec::new();
+        let error = append_result(&mut results, blocked.clone()).unwrap_err();
+        assert!(error.starts_with("ENVIRONMENT_BLOCKED"));
+        assert_eq!(results, [blocked]);
+    }
 
     #[test]
     fn a_progress_write_failure_never_changes_the_group_result() {
@@ -283,6 +337,7 @@ mod finish_tests {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+    use crate::resource_plan::input_method::{MICROSOFT_PINYIN, tests::text_service};
     use std::fs;
 
     #[test]
@@ -325,6 +380,7 @@ mod tests {
                 source: "contract".into(),
             }],
             failure: Some("source idle CPU 0.11 exceeds 0.1".into()),
+            input_method: Some(text_service(MICROSOFT_PINYIN)),
             ..Default::default()
         };
         let result = measured_result(ResourceModule::SourcePreview, output);
@@ -340,6 +396,10 @@ mod tests {
         assert_eq!(result.field("status").unwrap().string().unwrap(), "FAILED");
         assert_eq!(result.field("samples").unwrap().array().unwrap().len(), 1);
         assert_eq!(result.field("gates").unwrap().array().unwrap().len(), 1);
+        assert_eq!(
+            crate::resource_plan::input_method::of_result(result).unwrap(),
+            text_service(MICROSOFT_PINYIN)
+        );
         // Idle CPU is written in full precision, not rounded to six decimals.
         assert!(text.contains(r#""name":"idle_cpu","unit":"percent","value":0.11}"#));
         for group in crate::resource_plan::GROUPS {

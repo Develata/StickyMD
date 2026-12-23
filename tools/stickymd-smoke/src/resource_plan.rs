@@ -6,6 +6,9 @@ pub(crate) mod diagnostic;
 pub(crate) mod early_stop;
 #[cfg(test)]
 mod early_stop_tests;
+pub(crate) mod input_method;
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub(crate) mod loaded_modules;
 mod observations;
 pub(crate) mod progress;
 // Only the Windows executor takes these readings.

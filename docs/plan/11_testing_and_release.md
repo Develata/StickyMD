@@ -1372,11 +1372,11 @@ Resources 是 source-preview、math、images、window、zoom 五类兼容成功�
 - `--resource-resume` 是显式的 Phase 14 Resources 诊断选项，必须指定 `target/` 下 ignored
   的独立 JSON evidence 路径，防止检查点改变输入指纹；正式 canonical 输出及其文件系统
   别名拒绝此选项。缓存只位于 ignored
-  `target/resource-diagnostics/v3/`，公共 evidence writer 不得覆盖该内部目录。
+  `target/resource-diagnostics/v4/`，公共 evidence writer 不得覆盖该内部目录。
   缓存完整通过采样（次数按 #resource-early-stop）的基础/数学/图片场景，或完整 Window/Zoom 组。整组缓存必须通过
   原始观测、统计、硬门、fixture 和压力完成校验，并成功清理本轮临时程序；不从中段恢复。
   缓存绑定全部 tracked/untracked 非 ignored 输入、source、实际 EXE/harness bytes、
-  主机/启动/登录 session、单显示器尺寸/DPI/work area、有效桌面状态及执行设置身份。
+  主机/启动/登录 session、单显示器尺寸/DPI/work area、有效桌面状态、当前输入法及执行设置身份。
   无法充分识别的环境（含未支持的多显示器配置）禁用缓存并完整运行；缓存不保证瞬时
   系统负载相同。身份在采样及缓存读取前后、原子记录前重检，运行中发生变化则中止该次诊断。
   记录最长有效期 24 小时，校验内容摘要、每次原始观测、统计、协议和既有硬门；缺失、
@@ -1442,7 +1442,7 @@ Windows 的 Resources 与 macOS 的 `mac-resources` 对每个资源场景先测�
   Windows 收据和整组缓存都须包含窗口循环每轮的非负启动用时（ms），轮数与三个联合状态一致，并与原始值核对最大值及五轮时的中位数。
   cold/warm 启动硬门是另一组测量，样本数不变。macOS 导入器从原始采样重算判定，不读取场景摘要；R02 在两次时取两者的平均为中位数，判定原因照写这个数。
 - **一个实现：** 判定次数的规则在 `resource_plan` 中只有一份，Windows 执行器、收据校验、诊断缓存与 `mac-resources` 共用。
-- **版本：** 资源收据的协议为 2，诊断缓存目录为 `v3`，`mac-resources` 的证据为 schema 8；更早的版本不登记、不复用
+- **版本：** 资源收据的协议为 3，诊断缓存目录为 `v4`，`mac-resources` 的证据为 schema 8；更早的版本不登记、不复用
   （诊断缓存以目录为界，目录内记录自己的 schema 不变）。账本中已有的记录照旧可读，不改写；它们没有记下证据的 schema，能否算数由驱动摘要等身份决定，新工具的摘要必然不同。
 - **`mac-resources` 的三种方式**，别的字段组合都拒绝；`early_stop` 只说明用哪条规则，次数仍重新推导：
 
@@ -1472,6 +1472,27 @@ Windows 的 Resources 与 macOS 的 `mac-resources` 对每个资源场景先测�
 - **收据：** 这三个场景的每次运行都写入注入的格数，以及滚动前后各一次 private working set。它们是必需的观测，没有上限；缺一项或格数不符即拒绝。
   其他场景不得带有这类记录。“滚动过”属于操作历史，滚动过与没有滚动过的场景不等价。
 - **历史：** 2026-12-22 之前的收据没有滚动，测到的是未填满的缓存（0.8–7.0 MiB，取决于视图与 DPI），不能作为本节的证据。
+
+<a id="resource-input-method"></a>
+### 资源测量的输入法（USER 批准 2026-12-24）
+
+Windows 的输入法载入到应用进程里，它的内存计入 StickyMD：微信输入法使空白便签的 private bytes 多约 6 MiB。依据与其他做法见
+[提案](../report/2026-12-24-resource-input-method-proposal.md)。
+
+- **限定：** 正式资格化的每个资源组在桌面探针与长采样之前读取当前输入法，只接受美式英文键盘布局（`04090409`）与微软拼音。
+  其他一律以 `NOT_TESTED — ENVIRONMENT_BLOCKED` 和非零退出停下，不产生样本。工具不切换输入法。名单只收测过的；要增加须先测，并由 USER 批准。
+  诊断运行（`phase 07 --resources`、选组、选 case 与续跑）只记录，不拒绝。
+- **不变：** 每份样本读完内存之后再读一次输入法，与该组开始时不同则该次测量失败。一份组结果只有一种输入法：
+  同命令共享的场景与诊断缓存的历史观测若在别的输入法下测得，不得并入。
+- **记录：** 组结果（`results[]` 中的一项）带结构化字段 `input_method`，成功、失败、检查点与诊断输出都写：
+  `{"kind":"text-service","language":"0804","layout":null,"class":"<GUID>","profile":"<GUID>","name":"Microsoft Pinyin"}`。
+  键盘布局的 `kind` 为 `keyboard-layout`，两个 GUID 为 `null`，`layout` 为八位十六进制的布局标识。名称只取自工具内的已知表，其他为 `null`；
+  不写路径与模块名。`REUSED_PASS` 不是新的测量，不带此字段，输入法见它的来源收据。
+- **模块数：** 每份样本，以及窗口压力与缩放压力读取前后内存的同一时刻，各记一次产品进程的已载入模块数（`loaded_modules`，`count`），没有上限。
+  压力前后不同说明中途载入或卸载了模块，增长读数须据此解读。
+- **校验：** 缺少输入法、任一模块数，或记录与已知表不符，即拒绝；正式收据还须是接受的输入法。旧收据的输入法一律未知，不回填。
+- **尚未证实：** 工具读到的是否就是新启动的产品实际载入的输入法，微软文档没有说明，须在 Windows 桌面上确认（P14-A87）。确认之前不得以本节证明收据可比；
+  若不成立，改以产品进程的模块判定，并先修改本节。
 
 ### Phase 14 qualification environment、独立证据通道与 partial evidence
 

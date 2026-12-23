@@ -19,8 +19,11 @@ mod tray_state;
 pub(crate) use tray_owners::{has_stickymd_window, tray_icon_owner_pids};
 pub(crate) use tray_state::tray_item_checked;
 
+#[cfg(test)]
+pub(crate) use ime_profile::window_keyboard_layout;
 pub(crate) use ime_profile::{
-    ImeProfile, ImeProfileGuard, ime_open_status, set_ime_native_mode, set_ime_open_status,
+    ImeProfile, ImeProfileGuard, active_input_method, ime_open_status, set_ime_native_mode,
+    set_ime_open_status,
 };
 
 pub(crate) use crate::dock_strip::PrimaryDockEdge;

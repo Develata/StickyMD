@@ -86,6 +86,8 @@ fn complete_diagnostic_case_roundtrips_with_historical_origin_and_separate_durat
                 .contains("DIAGNOSTIC_REUSED")
         );
         assert_eq!(reused.samples.len(), 2);
+        assert!(reused.input_method.is_some());
+        assert_eq!(reused.input_method, result.input_method);
         for (new, old) in reused.samples.iter().zip(&result.samples) {
             assert_eq!(new.measurements, old.measurements);
             assert!(
@@ -114,6 +116,7 @@ fn diagnostic_cache_rejects_partial_failed_inconsistent_or_shared_observations()
         assert!(record::encode(&identity(), case, &invalid, 450.0, 100).is_err());
     };
     reject(|r| r.status = EvidenceStatus::Failed);
+    reject(|r| r.input_method = None);
     reject(|r| {
         r.samples.pop();
     });
@@ -446,7 +449,7 @@ fn diagnostic_cache_aliases_are_protected_and_cannot_escape_target() {
     assert!(protected.is_err());
     let outside = root.0.join("dist");
     fs::create_dir(&outside).unwrap();
-    let version = cache.join("v3");
+    let version = cache.join("v4");
     junction(&version, &outside);
     let store = Store {
         identity: identity(),

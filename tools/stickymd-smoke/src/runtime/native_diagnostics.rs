@@ -97,6 +97,7 @@ pub(super) fn diagnose(
         gates: data.gates,
         samples: data.samples,
         owners: Vec::new(),
+        input_method: None,
     };
     let document = evidence::render_json(
         &before.0,

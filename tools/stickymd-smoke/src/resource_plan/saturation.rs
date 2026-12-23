@@ -114,7 +114,7 @@ pub(super) fn validate(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{ResourceModule, coverage, diagnostic, tests, validate_receipt};
+    use super::super::{ResourceModule, diagnostic, tests, validate_receipt};
     use super::*;
 
     const GROUP: ResourceModule = ResourceModule::Images;
@@ -220,6 +220,5 @@ mod tests {
             result.measurements.retain(|m| !m.name.contains(".scroll."));
             assert!(check(&result).is_err(), "{}", case.label);
         }
-        assert_eq!(coverage::RESOURCE_PROTOCOL, 2);
     }
 }

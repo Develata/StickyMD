@@ -15,6 +15,7 @@ pub(super) fn run(
     observer: &mut dyn Observer,
 ) -> Result<bool, String> {
     if let Some(saved) = observer.load(Unit::Group(group))? {
+        super::reading::same_input_method(output, saved.input_method.as_ref())?;
         output.measurements.extend(saved.measurements);
         output.gates.extend(saved.gates);
         output.samples.extend(saved.samples);
@@ -70,6 +71,7 @@ fn save(
             gates: output.gates.clone(),
             samples: output.samples.clone(),
             owners: Vec::new(),
+            input_method: output.input_method.clone(),
         },
         elapsed,
     )

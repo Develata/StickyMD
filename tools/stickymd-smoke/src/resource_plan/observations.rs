@@ -116,6 +116,7 @@ pub(crate) fn validate_case(result: &Value, case: ResourceCase) -> Result<(), St
     {
         return Err("diagnostic cache requires one complete registered case".into());
     }
+    super::input_method::of_result(result)?;
     let summary = measurements(result.field("measurements")?)?;
     // How many there are; `validate_cohorts` derives how many there must be.
     let runs = result.field("samples")?.array()?.len();
@@ -192,7 +193,7 @@ fn validate_cohorts(
             if run == 1 {
                 origin = *shared;
             }
-            if *shared != origin || values.len() != if cpu { 5 } else { 4 } {
+            if *shared != origin || values.len() != if cpu { 6 } else { 5 } {
                 return Err(format!(
                     "inconsistent resource observation {name} run {run}"
                 ));
@@ -205,6 +206,7 @@ fn validate_cohorts(
             ] {
                 checked(values, metric, "bytes", true)?;
             }
+            super::loaded_modules::require(values, super::loaded_modules::METRIC)?;
             if cpu {
                 checked(values, "idle_cpu", "percent", true)?;
             }

@@ -38,6 +38,7 @@ fn native_resource_alias_and_batch_reuse() {
             gates: Vec::new(),
             samples: Vec::new(),
             owners: Vec::new(),
+            input_method: None,
         });
         emit(&repository, &results, &environment).unwrap();
         panic!("{error}");
@@ -77,7 +78,7 @@ fn collect(repository: &Path, root: &Path, report: &mut Vec<EvidenceResult>) -> 
     let start = Instant::now();
     for case in cases {
         store.verify(repository)?;
-        let mut observed = Output::default();
+        let mut observed = Output::under(crate::window_control::active_input_method()?);
         let timer = Instant::now();
         let outcome = measure_case(&source, root, case, &mut observed, &mut progress);
         let elapsed = timer.elapsed().as_secs_f64();
@@ -93,6 +94,7 @@ fn collect(repository: &Path, root: &Path, report: &mut Vec<EvidenceResult>) -> 
             gates: observed.gates,
             samples: observed.samples,
             owners: Vec::new(),
+            input_method: observed.input_method,
         };
         report.push(labelled("fresh", &result));
         outcome?;
@@ -128,7 +130,7 @@ fn collect(repository: &Path, root: &Path, report: &mut Vec<EvidenceResult>) -> 
         .ok_or("missing origin")?;
     let fingerprint = origin.split(':').nth(1).ok_or("missing origin identity")?;
     let directory = repository
-        .join("target/resource-diagnostics/v3")
+        .join("target/resource-diagnostics/v4")
         .join(fingerprint);
     let path = directory.join(format!("{}.json", cases[0].label));
     let original = fs::read(&path).map_err(|e| e.to_string())?;
@@ -160,7 +162,7 @@ fn collect(repository: &Path, root: &Path, report: &mut Vec<EvidenceResult>) -> 
         detail: Some("Two real cohorts; single reads use four identity captures, batch uses two; DIAGNOSTIC_ONLY, not full resource qualification".into()),
         measurements: [("fresh_case_execution", fresh_seconds), ("single_loads", single_seconds), ("batch_load", batch_seconds)]
             .into_iter().map(|(name, value)| EvidenceMeasurement { name: name.into(), unit: "seconds".into(), value }).collect(),
-        gates: Vec::new(), samples: Vec::new(), owners: Vec::new(),
+        gates: Vec::new(), samples: Vec::new(), owners: Vec::new(), input_method: None,
     };
     eprintln!(
         "LIVE_CACHE_REVIEW fresh_seconds={fresh_seconds:.6} single_seconds={single_seconds:.6} batch_seconds={batch_seconds:.6} fresh_samples={} alias_samples={}; DIAGNOSTIC_ONLY",

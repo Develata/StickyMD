@@ -9,6 +9,11 @@ use std::time::{Duration, Instant};
 
 use super::WindowHandle;
 
+mod active;
+pub(crate) use active::active_input_method;
+#[cfg(test)]
+pub(crate) use active::window_keyboard_layout;
+
 const S_OK: i32 = 0;
 const COINIT_APARTMENTTHREADED: u32 = 0x2;
 const CLSCTX_INPROC_SERVER: u32 = 0x1;
@@ -349,17 +354,13 @@ fn input_language(layout: isize) -> u16 {
     (layout as usize & 0xffff) as u16
 }
 
-pub(crate) struct ImeProfileGuard {
+/// One COM apartment on this thread and the profile manager made in it.
+struct ProfileSession {
     manager: *mut ProfileManager,
-    original: NativeProfile,
-    target: NativeProfile,
-    target_label: &'static str,
-    active: bool,
-    com_initialized: bool,
 }
 
-impl ImeProfileGuard {
-    pub(crate) fn activate(profile: ImeProfile, window: WindowHandle) -> Result<Self, String> {
+impl ProfileSession {
+    fn open() -> Result<Self, String> {
         let initialized = {
             // SAFETY: null reserved storage and a documented apartment flag are
             // passed on the current smoke thread. Successful initialization is
@@ -395,14 +396,39 @@ impl ImeProfileGuard {
             ));
         }
 
-        let manager = raw.cast::<ProfileManager>();
+        Ok(Self {
+            manager: raw.cast(),
+        })
+    }
+}
+
+impl Drop for ProfileSession {
+    fn drop(&mut self) {
+        release_manager(self.manager);
+        // SAFETY: this balances the successful initialization in `open` on this same thread (the
+        // raw pointer keeps the session on it), after the only COM reference has been released.
+        unsafe { CoUninitialize() };
+    }
+}
+
+pub(crate) struct ImeProfileGuard {
+    session: ProfileSession,
+    original: NativeProfile,
+    target: NativeProfile,
+    target_label: &'static str,
+    active: bool,
+}
+
+impl ImeProfileGuard {
+    pub(crate) fn activate(profile: ImeProfile, window: WindowHandle) -> Result<Self, String> {
+        let session = ProfileSession::open()?;
+        let manager = session.manager;
         let mut guard = Self {
-            manager,
+            session,
             original: NativeProfile::default(),
             target: NativeProfile::default(),
             target_label: profile.name(),
             active: false,
-            com_initialized: true,
         };
         guard.original = active_profile(manager)?;
         let spec = profile.spec();
@@ -439,21 +465,19 @@ impl ImeProfileGuard {
     }
 
     pub(crate) fn restore(mut self) -> Result<(), String> {
-        let result = self.restore_inner();
-        self.release();
-        result
+        self.restore_inner()
     }
 
     fn activate_native(&self, profile: &NativeProfile, label: &str) -> Result<(), String> {
         // SAFETY: the guard owns the interface reference for this whole call.
-        let manager = unsafe { self.manager.as_ref() }
+        let manager = unsafe { self.session.manager.as_ref() }
             .ok_or_else(|| "TSF profile manager is null".to_owned())?;
         let vtable = profile_vtable(manager)?;
-        // SAFETY: `self.manager` owns a live COM interface; all profile fields
+        // SAFETY: `self.session` owns a live COM interface; all profile fields
         // are copied values supplied by TSF and the call retains no pointers.
         let result = unsafe {
             (vtable.activate_profile)(
-                self.manager.cast(),
+                self.session.manager.cast(),
                 profile.profile_type,
                 profile.language,
                 &profile.class,
@@ -468,7 +492,7 @@ impl ImeProfileGuard {
                 result as u32
             ));
         }
-        wait_for_profile(self.manager, profile, label)
+        wait_for_profile(self.session.manager, profile, label)
     }
 
     fn restore_inner(&mut self) -> Result<(), String> {
@@ -480,25 +504,11 @@ impl ImeProfileGuard {
         self.active = false;
         Ok(())
     }
-
-    fn release(&mut self) {
-        if !self.manager.is_null() {
-            release_manager(self.manager);
-            self.manager = ptr::null_mut();
-        }
-        if self.com_initialized {
-            // SAFETY: this balances successful initialization on this same
-            // thread after all COM interface references have been released.
-            unsafe { CoUninitialize() };
-            self.com_initialized = false;
-        }
-    }
 }
 
 impl Drop for ImeProfileGuard {
     fn drop(&mut self) {
         let _ = self.restore_inner();
-        self.release();
     }
 }
 
@@ -589,14 +599,14 @@ fn profile_vtable(manager: &ProfileManager) -> Result<&ProfileManagerVTable, Str
 }
 
 fn release_manager(manager: *mut ProfileManager) {
-    // SAFETY: this is called before consuming the guard's sole live reference.
+    // SAFETY: this is called before consuming the session's sole live reference.
     let Some(manager_ref) = (unsafe { manager.as_ref() }) else {
         return;
     };
     let Ok(vtable) = profile_vtable(manager_ref) else {
         return;
     };
-    // SAFETY: the guard owns exactly one interface reference returned by
+    // SAFETY: the session owns exactly one interface reference returned by
     // `CoCreateInstance`; this consumes that reference once.
     unsafe { (vtable.base.release)(manager.cast()) };
 }
