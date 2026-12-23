@@ -118,6 +118,15 @@ fn full_plan_preserves_nineteen_names_with_fifteen_executions_and_saves_shared_w
 fn operation_history_and_cpu_protocol_are_part_of_measurement_identity() {
     let cases = ResourceModule::Images.cases();
     assert!(!cases[7].equivalent(cases[9]));
+    // The release case opens in Preview and is measured after its switch to Source.
+    assert_eq!(
+        (cases[7].view_mode, cases[7].sampled_view()),
+        ("preview", "preview")
+    );
+    assert_eq!(
+        (cases[9].view_mode, cases[9].sampled_view()),
+        ("preview", "source")
+    );
     let first = cases[7];
     assert_eq!(
         minimum_wait_seconds(&[ResourceModule::Math], true, Some("preview-1-math")),
@@ -181,8 +190,8 @@ fn resource_result(group: ResourceModule, at_the_limit: bool) -> crate::evidence
                 for stage in ["before", "after"] {
                     measurements.extend(
                         [
-                            ("width", f64::from(window_comparison::WIDTH_DIP), "dip"),
-                            ("height", f64::from(window_comparison::HEIGHT_DIP), "dip"),
+                            ("width", 330.0, "px"),
+                            ("height", 180.0, "px"),
                             ("dpi", 144.0, "dpi"),
                             ("style_verified", 1.0, "count"),
                             ("handles", 42.0, "count"),
@@ -263,6 +272,10 @@ fn resource_result(group: ResourceModule, at_the_limit: bool) -> crate::evidence
             value: 1.0,
             unit: "count".into(),
         });
+        measurements.extend(window_stress::measurements(
+            [16_408_576, 435, 19, 29],
+            [17_309_696, 435, 19, 29],
+        ));
     }
     if group == ResourceModule::Zoom {
         measurements.push(EvidenceMeasurement {
@@ -416,6 +429,39 @@ pub(crate) fn document(group: ResourceModule, result: &crate::evidence::Evidence
 }
 
 #[test]
+fn receipt_keeps_the_same_idle_cpu_boundary_as_the_integer_gate() {
+    use std::time::Duration;
+
+    let group = ResourceModule::SourcePreview;
+    for processors in [28, 37] {
+        let budget = Duration::from_millis(60 * processors as u64);
+        for nanos in [0, 100] {
+            let cpu = readings::IdleCpu::new(budget + Duration::from_nanos(nanos), processors);
+            let mut result = limit_resource_result(group);
+            for metric in result
+                .measurements
+                .iter_mut()
+                .chain(
+                    result
+                        .samples
+                        .iter_mut()
+                        .flat_map(|sample| &mut sample.measurements),
+                )
+                .filter(|metric| metric.unit == "percent")
+            {
+                metric.value = cpu.percent();
+            }
+            let verdict = validate_receipt(&document(group, &result), group);
+            if nanos == 0 {
+                verdict.unwrap();
+            } else {
+                assert!(verdict.unwrap_err().contains("idle_cpu_max exceeded"));
+            }
+        }
+    }
+}
+
+#[test]
 fn complete_coverage_rejects_missing_duplicate_wrong_count_and_foreign_group() {
     for group in GROUPS {
         let result = valid_resource_result(group);
@@ -495,12 +541,17 @@ fn existing_resource_gates_reject_over_limit_observations_and_changed_limits() {
         for gate in required_gates(group) {
             let mut over = valid.clone();
             let excess = gate.value + 1.0;
-            if gate.metric == "zoom_cycles.private_growth" {
-                over.measurements
-                    .iter_mut()
-                    .find(|m| m.name == gate.metric)
-                    .unwrap()
-                    .value = excess;
+            if let Some(stress) = gate.metric.strip_suffix("growth") {
+                for measurement in &mut over.measurements {
+                    if measurement.name == format!("{stress}after") {
+                        // The readings must still add up, or they are refused for that instead.
+                        let before = format!("{stress}before");
+                        let before = valid.measurements.iter().find(|m| m.name == before);
+                        measurement.value = before.unwrap().value + excess;
+                    } else if measurement.name == gate.metric {
+                        measurement.value = excess;
+                    }
+                }
             } else {
                 let (name, metric) = gate.metric.rsplit_once('.').unwrap();
                 let raw = metric.strip_suffix("_max").unwrap();

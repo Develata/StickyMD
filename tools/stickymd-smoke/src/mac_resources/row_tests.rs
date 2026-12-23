@@ -78,10 +78,10 @@ fn a_median_idle_cpu_above_the_hard_line_fails_r02_and_a_single_spike_does_not()
         );
         (verdict, evidence.rows()[1].detail.clone())
     };
-    let (verdict, detail) = with_ticks(2, &|_| BUSY_TICKS, 60.0);
+    let (verdict, detail) = with_ticks(2, &|_| BUSY_TICKS, 60.01);
     assert_eq!(verdict, "FAIL");
     assert!(
-        detail.contains("split median at least 0.103000% in the first 60 s window"),
+        detail.contains("split median at least 0.102828% in the first 60 s window"),
         "{detail}"
     );
     // One run fifty times busier does not move the median.
@@ -92,14 +92,30 @@ fn a_median_idle_cpu_above_the_hard_line_fails_r02_and_a_single_spike_does_not()
             super::tests::IDLE_TICKS
         }
     };
-    assert_eq!(with_ticks(2, &spike, 60.0).0, "PASS");
-    // Exactly 60 ms of CPU (1,440,000 ticks at 125/3) is at the line, and within it; one tick
-    // more is over it. Compared in raw ticks, the review's late sample (the second at
-    // 91.500012 s) whose percent of the budget reads 0.10000000000000002 is still at the line.
+    assert_eq!(with_ticks(2, &spike, 60.01).0, "PASS");
+    // Exactly 60 ms of CPU (1,440,000 ticks at 125/3) is at the line, and within it.
+    // The late sample whose percent of the budget reads 0.10000000000000002 is still at the line.
     const AT_THE_LINE: u64 = 1_440_000;
     assert_eq!(with_ticks(1, &|_| AT_THE_LINE, 60.0).0, "PASS");
-    assert_eq!(with_ticks(1, &|_| AT_THE_LINE + 1, 60.0).0, "FAIL");
     assert_eq!(with_ticks(1, &|_| AT_THE_LINE, 60.000012).0, "PASS");
+    // The first counter read can precede its recorded instant by 5 ms. An exactly 60 s
+    // recorded interval with one excess tick leaves open whether that tick arrived late.
+    assert_eq!(with_ticks(1, &|_| AT_THE_LINE + 1, 60.0).0, "NOT_TESTED");
+    // The same excess is decisive if already present at the middle sample.
+    let mut early = evidence();
+    for (index, run) in early.scenarios[1].iter_mut().enumerate() {
+        *run = super::tests::measured_over(
+            "preview",
+            index + 1,
+            SCENARIOS[1].limit,
+            AT_THE_LINE + 1,
+            60.01,
+        );
+        run.samples[1].user_ticks = run.samples[2].user_ticks;
+        run.samples[1].system_ticks = run.samples[2].system_ticks;
+    }
+    assert_eq!(verdicts(&early)[1].1, "FAIL");
+    assert_eq!(read(&early.json()).unwrap()[1].verdict, "FAIL");
 }
 
 /// The exact median against the 60 ms budget (in nanoseconds, timebase denominator 1): the
@@ -455,9 +471,9 @@ fn the_environment_must_agree_with_itself() {
     );
 }
 
-/// Review B8 and round 3 B3: a second sample up to 0.5 s late dilutes the average; holding needs
-/// the CPU time within the 60 s budget, and a FAIL a 60 s window shown above the line, which only
-/// a window of exactly 60 s shows. A later sample above the budget is NOT_TESTED: the review's
+/// Review B8 and round 3 B3: the last sample can be up to 0.5 s late, diluting the average.
+/// The last sample can prove PASS, and the middle sample can prove FAIL if it lies within 60 s.
+/// An upper bound over budget with an inconclusive lower bound is NOT_TESTED. The review's
 /// 31 ms at each end of a 60.5 s window averages 0.1025% yet no 60 s window exceeds 0.052%. The
 /// median is of five runs: three high and two low fail, two and three hold; with fewer than five
 /// valid runs nothing fails.
@@ -474,6 +490,9 @@ fn a_late_sample_cannot_turn_a_hard_failure_into_a_pass() {
         }
         evidence
     };
+    let exact_window = with(0.0603, 60.0);
+    assert_eq!(verdicts(&exact_window)[1].1, "FAIL");
+    assert_eq!(read(&exact_window.json()).unwrap()[1].verdict, "FAIL");
     let undecided = with(0.0603, 60.5);
     assert_eq!(
         verdicts(&undecided),
@@ -492,7 +511,6 @@ fn a_late_sample_cannot_turn_a_hard_failure_into_a_pass() {
     assert_eq!(verdicts(&over)[1].1, "FAIL");
     assert_eq!(read(&over.json()).unwrap()[1].verdict, "FAIL");
     assert_eq!(verdicts(&with(0.0599, 60.5))[1].1, "PASS");
-    assert_eq!(verdicts(&with(0.0603, 60.0))[1].1, "FAIL");
     // The review's counterexample: 31 ms at the start and 31 ms in the last 31 ms of a 60.5 s
     // window. No 60 s window exceeds the line, and none is shown to: the middle sample has 31 ms,
     // the last 62 ms, so the scenario is NOT_TESTED, never a FAIL.
@@ -526,7 +544,7 @@ fn a_late_sample_cannot_turn_a_hard_failure_into_a_pass() {
     assert_eq!(verdicts(&slept)[1].1, "NOT_TESTED");
     assert_eq!(read(&slept.json()).unwrap()[1].verdict, "NOT_TESTED");
     // One valid run of five, far over the line: incomplete, not a FAIL.
-    let mut one = with(0.5, 60.0);
+    let mut one = with(0.5, 60.01);
     for run in &mut one.scenarios[1][1..] {
         run.exited(3.0, "signal: 9".into());
     }

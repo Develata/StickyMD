@@ -59,35 +59,33 @@ pub(super) fn run(
                     observer.stage(label, repetition + 1, "warmup", RESOURCE_WARMUP.as_secs())?;
                     thread::sleep(RESOURCE_WARMUP);
                     observer.waited(RESOURCE_WARMUP.as_secs());
+                    state::confirm_shell(window, ShellStateExpectation::Visible, label)?;
                     facts(output, &child, window, case, repetition + 1, "before", dpi)?;
                     let memory = process_metrics::memory(&child)?;
                     cohorts[index].memory(output, memory)?;
                     observer.stage(label, repetition + 1, "cpu", CPU_INTERVAL.as_secs())?;
-                    let cpu = measure_idle_cpu_observed(
-                        &mut child,
-                        label,
-                        processors,
-                        window,
-                        |child| check(child, window, case, Some(dpi)).map(|_| ()),
-                    )?;
+                    let cpu = measure_idle_cpu(&mut child, label, processors, window, |child| {
+                        state::confirm_shell(window, ShellStateExpectation::Visible, label)?;
+                        check(child, window, case, Some(dpi)).map(|_| ())
+                    })?;
                     observer.waited(CPU_INTERVAL.as_secs());
-                    cohorts[index].cpu(output, cpu)?;
+                    cohorts[index].cpu(output, &cpu)?;
                     facts(output, &child, window, case, repetition + 1, "after", dpi)?;
                     if fs::read(directory.join("note/note.md")).map_err(|e| e.to_string())? != note
                     {
                         return Err("window comparison fixture changed during observation".into());
                     }
-                    wait_for_view_mode(&directory, case.view_mode)?;
+                    state::confirm_loaded(&directory, window, case.sampled_view(), 100)?;
                     runtime_report!(
-                        "window comparison cohort={label} run={} pws_bytes={} private_bytes={} cpu_percent={cpu:.6}",
+                        "window comparison cohort={label} run={} pws_bytes={} private_bytes={} cpu_percent={:.6}",
                         repetition + 1,
                         memory.private_working_set_bytes,
-                        memory.private_bytes
+                        memory.private_bytes,
+                        cpu.percent()
                     );
                     Ok::<_, String>(())
                 })();
-                stop_child(&mut child);
-                result?;
+                with_cleanup(result, child.kill_and_wait())?;
                 cohort::extend_after_second_run(
                     &[&cohorts[index]],
                     repetition + 1,
@@ -152,8 +150,8 @@ fn facts(
     let objects = process_metrics::objects(child)?;
     output.measurements.extend(
         [
-            ("width", width, "dip"),
-            ("height", height, "dip"),
+            ("width", width, "px"),
+            ("height", height, "px"),
             ("dpi", f64::from(dpi), "dpi"),
             ("style_verified", 1.0, "count"),
             ("handles", f64::from(objects.handles), "count"),

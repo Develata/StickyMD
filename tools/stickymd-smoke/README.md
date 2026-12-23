@@ -41,6 +41,8 @@ checks the child's PID and a content-sized on-screen window, without titles or
 screen capture. This is window readiness, not proof of rendered formula correctness.
 The tool then warms up for 30 seconds, samples `proc_pid_rusage` V4 footprint,
 and measures CPU and wake-ups over at least 60 seconds of monotonic elapsed time.
+The clock is read just before and just after the counters; a gap over 5 ms is read again,
+and a run that never gets a narrower one is invalid.
 Mach ticks use the recorded timebase; 100% CPU means one logical CPU.
 By default a scenario ends after two runs when both are valid and within 70% of every hard
 limit, and otherwise runs five times (plan 11 #resource-early-stop); `--repetitions N` (at
@@ -184,6 +186,13 @@ legacy aggregate success is not automatically imported. Reused results retain th
 source/EXE/ZIP identity and evidence hash. `qualification modules` reports missing, changed
 or invalid receipts without launching desktop tests.
 
+A Windows sample counts only in the state its case names (plan 11
+#resource-module-qualification). The window state is checked just before the memory reading and in every
+10-second CPU bucket. A process that is sampled once then receives one zoom key, and the
+configuration the product writes in answer must show the next zoom and the case's view: this
+proves the loaded configuration, not the drawn frame. Idle CPU is divided by the fixed 60
+seconds, never by the time that passed.
+
 Each group archive contains its complete raw observations and existing hard gates. Shared
 cohorts copy those observations with a `shared_from` origin; they remain the same samples.
 Recording/readiness validates run coverage, units, summary consistency and hard-gate results.
@@ -198,17 +207,24 @@ observations do not silently gain a newly invented threshold.
 Zoom measures Source, Preview and Split separately at 50/100/300%, with fresh-process
 observations and a 30-second warmup for each combination. Source and
 Preview cohorts never visit another view before sampling. The existing Split
-toolbar checks and 100-cycle growth check remain. Coverage, wait budgeting and
+toolbar checks and 100-cycle growth check remain. Every pair goes from 100% to 110%
+and back to 100%. Each key must produce its new value in the written configuration
+before the next key is sent. The growth check exercises repeated relayout with a
+persistence wait between keys. Coverage, wait budgeting and
 execution use `resource_plan/zoom.rs`; old three-cohort or five-second-warmup
 receipts cannot claim the current matrix. Every observation also measures the
-full 60-second idle CPU interval. The fixed wait budget is 1,620 to 4,050 seconds,
-excluding launch/probe/stress costs; memory-only archives fail current coverage.
+full 60-second idle CPU interval. The fixed wait budget of 1,620 to 4,050 seconds
+excludes launch, probes and stress (the zoom stress's per-key persistence waits among them).
+The stress stage reports 0 s of fixed-wait progress. Memory-only archives fail current coverage.
 
 The Window group additionally measures Source, Preview and Split in the smallest window,
 220×120 DIP, with the base cases' note, 100% zoom, warmup and 60-second CPU sampling.
 `resource_plan/window_comparison.rs` owns these three cohorts; their private-working-set limits
 are the base cases'. The product's tool-window style and the geometry are checked during every
-CPU bucket; before/after DPI, size, handle/GDI/USER counts are retained. Invalid facts or
+CPU bucket; before/after DPI, client size in pixels, handle/GDI/USER counts are retained. The
+size must equal the DIP size at the measured DPI exactly. The window stress procedure records
+private bytes, handles, GDI and USER objects before and after, their growth and its four limits
+(`resource_plan/window_stress.rs`). Invalid facts or
 partial cohorts cannot complete the Window group. The default-size and normal-style cohorts are
 no longer measured (USER 2026-12-21). Tool tests do not close P14-A46 or manual UX gates.
 

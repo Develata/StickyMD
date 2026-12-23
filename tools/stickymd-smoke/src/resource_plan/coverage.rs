@@ -129,6 +129,7 @@ pub(crate) fn validate_group_result(result: &Value, group: ResourceModule) -> Re
         if values["window.stress_completed"].0 != 1.0 {
             return Err("window stress is incomplete".into());
         }
+        super::window_stress::validate(&values)?;
     }
     if group == ResourceModule::Zoom {
         require(&values, "zoom_cycles.private_growth", "bytes")?;

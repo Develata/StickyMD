@@ -6,6 +6,7 @@ use std::thread;
 use std::time::Duration;
 
 pub(crate) mod covered_sensor;
+mod displays;
 mod ime_profile;
 pub(crate) mod manual_probe;
 mod physical_input;
@@ -21,6 +22,9 @@ pub(crate) use tray_state::tray_item_checked;
 pub(crate) use ime_profile::{
     ImeProfile, ImeProfileGuard, ime_open_status, set_ime_native_mode, set_ime_open_status,
 };
+
+pub(crate) use crate::dock_strip::PrimaryDockEdge;
+pub(crate) use displays::{Monitor, monitors};
 
 use crate::input_injection::{self, CONTROL, Key, SHIFT};
 use physical_input::{
@@ -84,13 +88,6 @@ pub(crate) enum ToolbarControl {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum PrimaryDockEdge {
-    Left,
-    Right,
-    Top,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum DragCompletion {
     /// The product must leave a floating window near the requested position.
     RequestedPosition,
@@ -105,6 +102,17 @@ pub(crate) struct WindowRect {
     pub(crate) y: i32,
     pub(crate) width: u32,
     pub(crate) height: u32,
+}
+
+impl From<WindowRect> for crate::dock_strip::Area {
+    fn from(rect: WindowRect) -> Self {
+        Self {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -176,6 +184,7 @@ unsafe extern "system" {
     fn GetForegroundWindow() -> *mut c_void;
     fn GetShellWindow() -> isize;
     fn GetGUIThreadInfo(thread_id: u32, info: *mut NativeGuiThreadInfo) -> i32;
+    fn IsIconic(window: isize) -> i32;
     fn IsWindowVisible(window: isize) -> i32;
     fn IsWindow(window: isize) -> i32;
     fn GetWindowTextLengthW(window: isize) -> i32;
@@ -1781,6 +1790,12 @@ pub(crate) fn is_visible(window: WindowHandle) -> Result<bool, String> {
     Ok(unsafe { IsWindowVisible(window.0) } != 0)
 }
 
+pub(crate) fn is_iconic(hwnd: WindowHandle) -> Result<bool, String> {
+    ensure_window(hwnd)?;
+    // SAFETY: hwnd was validated for this synchronous query, which copies one flag.
+    Ok(unsafe { IsIconic(hwnd.0) } != 0)
+}
+
 fn find_window(process_id: u32, require_visible: bool) -> Result<WindowHandle, String> {
     let mut search = WindowSearch {
         process_id,
@@ -1867,7 +1882,7 @@ pub(crate) fn primary_work_area() -> Result<WindowRect, String> {
     })
 }
 
-fn window_dpi(window: WindowHandle) -> u32 {
+pub(crate) fn window_dpi(window: WindowHandle) -> u32 {
     // SAFETY: the HWND is live for this synchronous query; the API returns a
     // copied scalar and retains no resources.
     unsafe { GetDpiForWindow(window.0) }.max(96)

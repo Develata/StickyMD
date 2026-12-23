@@ -22,7 +22,7 @@ pub(super) fn wake(
     let note = program.join("note/note.md");
     let config = program.join("note/config.toml");
     let original = fs::read_to_string(&note).map_err(|e| e.to_string())?;
-    let monitors = window::manual_probe::monitors()?;
+    let monitors = window::monitors()?;
     for state in ["hidden", "minimized"] {
         let placed = window::window_rect(hwnd)?;
         if state == "hidden" {

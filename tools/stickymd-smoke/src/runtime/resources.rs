@@ -9,6 +9,7 @@ mod native_diagnostics;
 #[cfg(test)]
 mod native_reuse_tests;
 mod probe;
+mod state;
 mod whole_group;
 mod window;
 mod zoom;
@@ -303,43 +304,50 @@ fn measure_case(
             )?;
             preflight_fixture(&directory, case)?;
             let mut child = start(&executable)?;
-            wait_for_layout(&directory)?;
-            // A resource baseline represents a truly idle window. Keep the
-            // physical cursor outside the paper so incidental mouse jitter or
-            // operator movement cannot turn preview hit-testing and title
-            // updates into process CPU attributed to the idle sample.
-            let window = crate::window_control::visible_window(child.id())?;
-            crate::window_control::park_cursor_outside_window(window)?;
-            observer.stage(mode, repetition + 1, "warmup", RESOURCE_WARMUP.as_secs())?;
-            thread::sleep(RESOURCE_WARMUP);
-            observer.waited(RESOURCE_WARMUP.as_secs());
-            ensure_alive(&mut child, "resource measurement instance")?;
-            if case.transition == Transition::PreviewToSource {
-                observer.stage(mode, repetition + 1, "transition", 5)?;
-                crate::window_control::switch_to_source(child.id())?;
-                wait_for_view_mode(&directory, "source")?;
-                thread::sleep(Duration::from_secs(5));
-                observer.waited(5);
-                ensure_alive(&mut child, "Source-after-Preview resource instance")?;
-            }
-            let sample = process_metrics::memory(&child)?;
-            runtime_report!(
-                "resource sample mode={mode} run={} private_working_set_bytes={} private_bytes={} \
+            let result = (|| {
+                wait_for_layout(&directory)?;
+                // A resource baseline represents a truly idle window. Keep the
+                // physical cursor outside the paper so incidental mouse jitter or
+                // operator movement cannot turn preview hit-testing and title
+                // updates into process CPU attributed to the idle sample.
+                let window = crate::window_control::visible_window(child.id())?;
+                crate::window_control::park_cursor_outside_window(window)?;
+                observer.stage(mode, repetition + 1, "warmup", RESOURCE_WARMUP.as_secs())?;
+                thread::sleep(RESOURCE_WARMUP);
+                observer.waited(RESOURCE_WARMUP.as_secs());
+                ensure_alive(&mut child, "resource measurement instance")?;
+                if case.transition == Transition::PreviewToSource {
+                    observer.stage(mode, repetition + 1, "transition", 5)?;
+                    crate::window_control::switch_to_source(child.id())?;
+                    wait_for_view_mode(&directory, "source")?;
+                    thread::sleep(Duration::from_secs(5));
+                    observer.waited(5);
+                    ensure_alive(&mut child, "Source-after-Preview resource instance")?;
+                }
+                state::confirm_shell(window, ShellStateExpectation::Visible, mode)?;
+                let sample = process_metrics::memory(&child)?;
+                runtime_report!(
+                    "resource sample mode={mode} run={} private_working_set_bytes={} private_bytes={} \
              peak_working_set_bytes={} peak_private_bytes={}",
-                repetition + 1,
-                sample.private_working_set_bytes,
-                sample.private_bytes,
-                sample.peak_working_set_bytes,
-                sample.peak_private_bytes,
-            );
-            cohort.memory(output, sample)?;
-            if case.measure_cpu {
-                observer.stage(mode, repetition + 1, "cpu", CPU_INTERVAL.as_secs())?;
-                let cpu = measure_idle_cpu(&mut child, mode, logical_processors, window)?;
-                observer.waited(CPU_INTERVAL.as_secs());
-                cohort.cpu(output, cpu)?;
-            }
-            stop_child(&mut child);
+                    repetition + 1,
+                    sample.private_working_set_bytes,
+                    sample.private_bytes,
+                    sample.peak_working_set_bytes,
+                    sample.peak_private_bytes,
+                );
+                cohort.memory(output, sample)?;
+                if case.measure_cpu {
+                    observer.stage(mode, repetition + 1, "cpu", CPU_INTERVAL.as_secs())?;
+                    let cpu =
+                        measure_idle_cpu(&mut child, mode, logical_processors, window, |_| {
+                            state::confirm_shell(window, ShellStateExpectation::Visible, mode)
+                        })?;
+                    observer.waited(CPU_INTERVAL.as_secs());
+                    cohort.cpu(output, &cpu)?;
+                }
+                state::confirm_loaded(&directory, window, case.sampled_view(), 100)
+            })();
+            with_cleanup(result, child.kill_and_wait())?;
             cohort::extend_after_second_run(
                 &[&cohort],
                 repetition + 1,

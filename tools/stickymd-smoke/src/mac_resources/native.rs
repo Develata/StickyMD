@@ -1,7 +1,7 @@
 //! All macOS FFI for resource measurements; SDK layouts from sys/resource.h and CoreGraphics.
 //! plan_ref: docs/plan/10_performance_reliability.md#macos-gates
 
-use super::model::{Sample, sampled_pid};
+use super::model::{Sample, sampled_pid, timed};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::time::Instant;
 
@@ -101,17 +101,21 @@ pub(super) fn timebase() -> Result<(u32, u32), String> {
 
 pub(super) fn sample(pid: u32, started: Instant) -> Result<Sample, String> {
     let pid = sampled_pid(pid).ok_or("PID is out of range")?;
-    let mut info = RusageInfoV4::default();
-    // SAFETY: flavor 4 writes exactly rusage_info_v4 (296 bytes); the API's opaque
-    // rusage_info_t* points to that storage, not to an additional indirection.
-    if unsafe { proc_pid_rusage(pid, 4, (&raw mut info).cast()) } != 0 {
-        return Err(format!(
-            "proc_pid_rusage: {}",
-            std::io::Error::last_os_error()
-        ));
-    }
+    let read = || {
+        let mut info = RusageInfoV4::default();
+        // SAFETY: flavor 4 writes exactly rusage_info_v4 (296 bytes); the API's opaque
+        // rusage_info_t* points to that storage, not to an additional indirection.
+        if unsafe { proc_pid_rusage(pid, 4, (&raw mut info).cast()) } != 0 {
+            return Err(format!(
+                "proc_pid_rusage: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(info)
+    };
+    let (elapsed_seconds, info) = timed(|| started.elapsed().as_secs_f64(), read)?;
     Ok(Sample {
-        elapsed_seconds: started.elapsed().as_secs_f64(),
+        elapsed_seconds,
         footprint_bytes: info.phys_footprint,
         user_ticks: info.user_time,
         system_ticks: info.system_time,

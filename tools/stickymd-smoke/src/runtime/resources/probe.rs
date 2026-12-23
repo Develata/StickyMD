@@ -23,8 +23,8 @@ pub(super) fn run(repository: &Path, root: &Path) -> Result<(), String> {
         })?;
         crate::window_control::park_cursor_outside_window(window)
     })();
-    stop_child(&mut child);
-    outcome.map_err(|error| format!("resource desktop interaction probe failed: {error}"))
+    with_cleanup(outcome, child.kill_and_wait())
+        .map_err(|error| format!("resource desktop interaction probe failed: {error}"))
 }
 
 fn transitions(mut switch: impl FnMut(&str) -> Result<(), String>) -> Result<(), String> {

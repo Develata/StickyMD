@@ -388,7 +388,7 @@ fn execute_tasks(
                     environment.as_ref(),
                     resources.remaining_wait(),
                 );
-                let mut outcome = resources.run(
+                let outcome = resources.run(
                     root,
                     group,
                     options.json,
@@ -396,35 +396,12 @@ fn execute_tasks(
                     &mut observer,
                 );
                 resources.update_remaining_wait(observer.remaining());
-                if let Err(error) = observer.finish(
+                let progress = observer.finish(
                     outcome
                         .as_ref()
                         .is_ok_and(|r| r.status == EvidenceStatus::Passed),
-                ) {
-                    match &mut outcome {
-                        Ok(result) => {
-                            result.status = EvidenceStatus::Failed;
-                            result.detail = Some(format!(
-                                "{}; progress finalization failed: {error}",
-                                result
-                                    .detail
-                                    .as_deref()
-                                    .unwrap_or("resource group finished")
-                            ));
-                        }
-                        Err(original) => {
-                            original.push_str(&format!("; progress finalization failed: {error}"))
-                        }
-                    }
-                }
-                match outcome {
-                    Ok(result) => resource_session::append_result(results, result)?,
-                    Err(error) => {
-                        results.push(failed_task(task_name, &error));
-                        return Err(error);
-                    }
-                }
-                return Ok(());
+                );
+                return resource_session::finish_group(results, task_name, outcome, progress);
             }
             if task.id() == TaskId::WorkspaceTests
                 && crate::qualification::workspace_tests::eligible(root, options)

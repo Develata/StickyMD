@@ -175,8 +175,7 @@ fn run_once(source: &Path, directory: &Path, options: WindowStressOptions) -> Re
         let _ = report_object_delta(&child, "external-reload", objects)?;
         ensure_alive(&mut child, "window-stress instance")
     })();
-    stop_child(&mut child);
-    result
+    with_cleanup(result, child.kill_and_wait())
 }
 
 fn report_object_delta(
