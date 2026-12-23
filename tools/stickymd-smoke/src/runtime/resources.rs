@@ -19,7 +19,7 @@ mod window;
 mod zoom;
 use super::*;
 use crate::cli::ResourceModule;
-use crate::resource_plan::input_method::InputMethod;
+use crate::input_method::InputMethod;
 use crate::resource_plan::progress::Observer;
 use crate::resource_plan::{ResourceCase, ScenarioCache, Transition, WARMUP_SECONDS};
 
@@ -56,7 +56,7 @@ impl Output {
             gates: self.gates.clone(),
             samples: self.samples.clone(),
             owners: Vec::new(),
-            input_method: self.input_method.clone(),
+            input_method: self.input_method,
         })
     }
 }
@@ -182,7 +182,7 @@ fn matrix(
                 });
             }
             let mut observed = Output {
-                input_method: output.input_method.clone(),
+                input_method: output.input_method,
                 ..Default::default()
             };
             let sampling = Instant::now();
@@ -198,7 +198,7 @@ fn matrix(
                             gates: observed.gates.clone(),
                             samples: observed.samples.clone(),
                             owners: Vec::new(),
-                            input_method: observed.input_method.clone(),
+                            input_method: observed.input_method,
                         },
                         sampling.elapsed().as_secs_f64(),
                     )
@@ -215,7 +215,7 @@ fn matrix(
         });
         let measured = measured.and_then(|(observed, origin)| {
             // A saved case, or one an earlier group of this command measured.
-            reading::same_input_method(output, observed.input_method.as_ref())?;
+            reading::same_input_method(output, observed.input_method)?;
             if origin.is_some() {
                 observer.verify()?;
             }

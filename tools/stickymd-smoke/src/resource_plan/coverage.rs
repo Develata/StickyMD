@@ -95,7 +95,7 @@ pub(crate) fn validate_receipt_value(root: &Value, group: ResourceModule) -> Res
     }
     validate_group_result(&results[0], group)?;
     // A diagnostic may run under any input method, a formal receipt may not.
-    match input_method::refusal(&input_method::of_result(&results[0])?) {
+    match input_method::refusal(input_method::of_result(&results[0])?) {
         Some(refused) => Err(refused),
         None => Ok(()),
     }

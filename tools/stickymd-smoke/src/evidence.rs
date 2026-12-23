@@ -4,8 +4,8 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+use crate::input_method::InputMethod;
 use crate::qualification_environment::QualificationEnvironment;
-use crate::resource_plan::input_method::InputMethod;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct EvidenceResult {
@@ -164,10 +164,8 @@ pub(crate) mod runtime_result {
                 let mut evidence = RuntimeEvidence::passed(measurements.clone());
                 evidence.gates = gates.clone();
                 evidence.samples = samples.clone();
-                let input_method = Some(InputMethod::KeyboardLayout {
-                    layout: 0x0409_0409,
-                });
-                evidence.input_method = input_method.clone();
+                let input_method = Some(crate::input_method::US_KEYBOARD);
+                evidence.input_method = input_method;
                 evidence.gate_failure = gate_failure.map(str::to_owned);
                 let result = with_runtime_cleanup(Ok(evidence), Err("stuck".into())).unwrap();
                 assert_eq!(result.measurements, measurements);

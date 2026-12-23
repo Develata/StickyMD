@@ -2,8 +2,8 @@
 //!
 //! plan_ref: docs/plan/11_testing_and_release.md#resource-input-method
 
-use super::{Guid, NativeProfile, ProfileSession, TF_PROFILETYPE_INPUTPROCESSOR, active_profile};
-use crate::resource_plan::input_method::InputMethod;
+use super::{NativeProfile, ProfileSession, TF_PROFILETYPE_INPUTPROCESSOR, active_profile};
+use crate::input_method::{InputMethod, TextService};
 
 const TF_PROFILETYPE_KEYBOARDLAYOUT: u32 = 2;
 
@@ -26,11 +26,11 @@ pub(crate) fn window_keyboard_layout(window: super::WindowHandle) -> Result<u32,
 
 fn identify(profile: &NativeProfile) -> Result<InputMethod, String> {
     match profile.profile_type {
-        TF_PROFILETYPE_INPUTPROCESSOR => Ok(InputMethod::TextService {
+        TF_PROFILETYPE_INPUTPROCESSOR => Ok(InputMethod::TextService(TextService {
             language: profile.language,
-            class: text(profile.class),
-            profile: text(profile.profile),
-        }),
+            class: profile.class,
+            profile: profile.profile,
+        })),
         // A layout handle is a sign-extended 32-bit value.
         TF_PROFILETYPE_KEYBOARDLAYOUT if profile.keyboard_layout != 0 => {
             Ok(InputMethod::KeyboardLayout {
@@ -41,37 +41,24 @@ fn identify(profile: &NativeProfile) -> Result<InputMethod, String> {
     }
 }
 
-fn text(guid: Guid) -> String {
-    let [a, b, rest @ ..] = guid.data4;
-    let rest: String = rest.iter().map(|byte| format!("{byte:02X}")).collect();
-    format!(
-        "{:08X}-{:04X}-{:04X}-{a:02X}{b:02X}-{rest}",
-        guid.data1, guid.data2, guid.data3
-    )
-}
-
 #[cfg(test)]
 mod tests {
-    use super::super::{MICROSOFT_PINYIN, WETYPE};
     use super::*;
-    use crate::resource_plan::input_method;
+    use crate::input_method::{MICROSOFT_PINYIN, WETYPE};
 
     #[test]
     fn a_profile_is_identified_by_its_own_kind_of_identifier() {
-        for (native, ids) in [
-            (MICROSOFT_PINYIN, input_method::MICROSOFT_PINYIN),
-            (WETYPE, input_method::WETYPE),
-        ] {
+        for service in [MICROSOFT_PINYIN, WETYPE] {
             let profile = NativeProfile {
                 profile_type: TF_PROFILETYPE_INPUTPROCESSOR,
-                language: 0x0804,
-                class: native.class,
-                profile: native.profile,
+                language: service.language,
+                class: service.class,
+                profile: service.profile,
                 ..NativeProfile::default()
             };
             assert_eq!(
                 identify(&profile).unwrap(),
-                input_method::tests::text_service(ids)
+                InputMethod::TextService(service)
             );
         }
         let layout = |keyboard_layout| NativeProfile {

@@ -14,6 +14,7 @@ mod governance;
 mod headless;
 #[cfg(any(windows, test))]
 mod input_injection;
+mod input_method;
 #[cfg(target_os = "macos")]
 mod mac_common;
 mod mac_gui;

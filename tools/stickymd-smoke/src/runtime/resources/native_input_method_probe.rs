@@ -42,7 +42,7 @@ fn observe(repository: &Path, root: &Path, view: &str) -> Result<(), String> {
         let settled = active_input_method()?;
         eprintln!(
             "INPUT_METHOD_PROBE view={view} accepted={} tool_before_start={} tool_after_warmup={} private_working_set_bytes={} private_bytes={}",
-            started.accepted(),
+            crate::resource_plan::input_method::refusal(started).is_none(),
             started.json(),
             settled.json(),
             memory.private_working_set_bytes,
