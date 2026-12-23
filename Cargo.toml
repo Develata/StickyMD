@@ -50,6 +50,7 @@ crossbeam-channel = { version = "=0.5.16", default-features = false, features = 
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico"] }
 windows = { version = "0.62.0", default-features = false, features = [
     "std",
+    "UI_ViewManagement",
     "Wdk_Foundation",
     "Wdk_Storage_FileSystem",
     "Win32_Foundation",
@@ -63,6 +64,7 @@ windows = { version = "0.62.0", default-features = false, features = [
     "Win32_System_Ole",
     "Win32_Devices_Display",
     "Win32_Graphics_Gdi",
+    "Win32_UI_Accessibility",
     "Win32_UI_Input_Ime",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",

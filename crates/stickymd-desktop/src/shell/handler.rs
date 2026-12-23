@@ -54,8 +54,9 @@ impl<H: Host> ApplicationHandler<DesktopEvent> for DesktopShell<H> {
         self.host.window_created(&window);
         self.host.milestone("window_created");
         window.set_ime_allowed(self.app.config().current().view_mode != ViewMode::Preview);
-        self.system_theme = window.theme().unwrap_or(Theme::Light);
-        window.set_theme(window_theme(self.app.config().current().theme));
+        let read = self.host.system_theme();
+        self.system_theme = read.or_else(|| window.theme()).unwrap_or(Theme::Light);
+        window.set_theme(window_theme(self.app.config().current().theme, read));
         let size = window.inner_size();
         let created = if self.host.presents_frames() {
             SoftwareSurface::for_host(size.width, size.height)
@@ -182,7 +183,7 @@ impl<H: Host> ApplicationHandler<DesktopEvent> for DesktopShell<H> {
                     },
                 );
             }
-            WindowEvent::ThemeChanged(theme) => self.apply_system_theme(theme),
+            WindowEvent::ThemeChanged(theme) => self.apply_system_theme(Some(theme)),
             WindowEvent::Focused(focused) => {
                 self.apply_focus_change(focused);
             }

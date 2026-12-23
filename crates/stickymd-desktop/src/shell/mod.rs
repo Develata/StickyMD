@@ -113,6 +113,8 @@ pub mod stopped_startup;
 #[cfg(any(test, feature = "testing"))]
 pub mod storage_conformance;
 #[cfg(test)]
+mod system_theme_tests;
+#[cfg(test)]
 mod title;
 mod window_geometry_runtime;
 mod window_interaction;

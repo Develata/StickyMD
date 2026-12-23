@@ -150,7 +150,7 @@
 | P19-R01 | 整篇编辑（全选缩进、全部替换、大段粘贴、它们的撤销、`$`）只排版一屏，与笔记长度无关；5,000 行笔记排版不到 80 行 | Automated | `crates/stickymd-render/src/source/projection.rs:1262` `an_edit_of_the_whole_note_lays_out_only_what_shows` | AUTOMATED PASS |
 | P19-R02 | 列表回车的耗时不超过同一次运行中同一文档一次解析的 2 倍（普通笔记、单一长列表、标记下大量空行）；在 1 MiB 笔记开头回车不到一次解析的十分之一；不像列表项的行不解析 | Automated | `crates/stickymd-render/src/list_continuation.rs:303` `phase19_list_enter_costs_one_parse`；`crates/stickymd-render/src/list_continuation.rs:362` `the_lookahead_stops_before_the_rest_of_the_note` | AUTOMATED PASS |
 | P19-R03 | 按词操作只分析所在的无空白片段：片段增大 16 倍，耗时不超过 32 倍；在 1 MiB 普通文本中间与在 1 KiB 中耗时相近（不超过 4 倍） | Automated | `crates/stickymd-app/src/interaction/words.rs:226` `phase19_word_steps_stay_linear` | AUTOMATED PASS |
-| P19-R04 | 逐键编辑的 Source 路径（删除、换行、撤销、绘制）在 100 KiB 与 1 MiB 下不越过 `10` 的失败线 | Automated | `crates/stickymd-desktop/src/shell/mod.rs:879` `phase3_source_pipeline_release_baseline` | AUTOMATED PASS |
+| P19-R04 | 逐键编辑的 Source 路径（删除、换行、撤销、绘制）在 100 KiB 与 1 MiB 下不越过 `10` 的失败线 | Automated | `crates/stickymd-desktop/src/shell/mod.rs:881` `phase3_source_pipeline_release_baseline` | AUTOMATED PASS |
 
 ## 程序判定不了的部分
 

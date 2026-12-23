@@ -19,7 +19,7 @@ use stickymd_app::ports::{
 };
 use stickymd_render::image::PreviewImageSource;
 use stickymd_render::preview::LinkKind;
-use winit::window::{Window, WindowAttributes};
+use winit::window::{Theme, Window, WindowAttributes};
 
 use crate::host::{CaretOverlay, EventSink, Host, PresentFacts, StartupProbe, TrayHost};
 use crate::input::Keymap;
@@ -127,6 +127,8 @@ pub struct FakeHost {
     pub presents_frames: bool,
     /// What the next `present_frame` calls answer, one per call, before `Presented`.
     pub present_answers: VecDeque<crate::host::PresentOutcome>,
+    /// The theme this host reads itself (Windows does); `None` leaves it to the window.
+    pub system_theme: Option<Theme>,
     pub keymap: Keymap,
     /// Runs while the host's error notice is up, with its text: on a real desktop the notice waits
     /// for the user while events still arrive.
@@ -171,6 +173,7 @@ impl Default for FakeHost {
             releases_hidden_frames: false,
             presents_frames: false,
             present_answers: VecDeque::new(),
+            system_theme: None,
             keymap: Keymap::ctrl_standard(),
             behind_error: None,
             window: Rc::default(),
@@ -353,6 +356,10 @@ impl Host for FakeHost {
 
     fn window_created(&mut self, window: &Arc<Window>) {
         *self.window.borrow_mut() = Some(Arc::clone(window));
+    }
+
+    fn system_theme(&self) -> Option<Theme> {
+        self.system_theme
     }
 
     fn keymap(&self) -> &Keymap {

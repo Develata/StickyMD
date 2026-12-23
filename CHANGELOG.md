@@ -8,6 +8,8 @@ All notable changes are recorded here.
   is kept.
 - Windows: switching from a saved Light or Dark theme to System follows the system at once; before, it did so only after a
   restart.
+- Windows: with the System theme, changing only the app mode in the Windows settings shows at once; before, the window
+  stayed on the previous color.
 - A `config.toml` written by a newer version stays in place even when it holds values this version cannot read; before, such
   a file was renamed to `config.invalid-<timestamp>.toml` and replaced by the defaults.
 - Undoing Replace All restores the selection from before it. It used to select the whole note, so the next key replaced

@@ -19,7 +19,7 @@ use stickymd_render::image::PreviewImageSource;
 use stickymd_render::preview::LinkKind;
 use winit::dpi::PhysicalSize;
 use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
-use winit::window::{Window, WindowAttributes};
+use winit::window::{Theme, Window, WindowAttributes};
 
 use crate::platform::windows::caret_overlay::{CaretOverlayRect, toggle_caret_overlay};
 use crate::platform::windows::export_dialog::choose_markdown_export;
@@ -29,6 +29,7 @@ use crate::platform::windows::message_box;
 use crate::platform::windows::program_dir::RuntimePaths;
 use crate::platform::windows::shell::open_target;
 use crate::platform::windows::single_instance::SingleInstanceGuard;
+use crate::platform::windows::system_theme;
 use crate::platform::windows::tray::TrayController;
 use crate::preview::LocalImageSource;
 use crate::startup::StartupDiagnostics;
@@ -52,6 +53,7 @@ pub struct WinHost {
     tray_view: TrayView,
     window: Option<Arc<Window>>,
     startup_diagnostics: StartupDiagnostics,
+    sink: EventSink,
 }
 
 impl WinHost {
@@ -59,6 +61,7 @@ impl WinHost {
         paths: RuntimePaths,
         instance: SingleInstanceGuard,
         startup_diagnostics: StartupDiagnostics,
+        sink: EventSink,
     ) -> Self {
         Self {
             paths,
@@ -71,6 +74,7 @@ impl WinHost {
             },
             window: None,
             startup_diagnostics,
+            sink,
         }
     }
 
@@ -176,7 +180,15 @@ impl Host for WinHost {
     }
 
     fn window_created(&mut self, window: &Arc<Window>) {
+        // Without it the theme still follows winit's own `ThemeChanged`, which can come late.
+        if let Err(error) = system_theme::watch(window.as_ref(), self.sink.clone()) {
+            eprintln!("system theme changes are not watched: {error}");
+        }
         self.window = Some(Arc::clone(window));
+    }
+
+    fn system_theme(&self) -> Option<Theme> {
+        system_theme::read()
     }
 
     fn keymap(&self) -> &Keymap {
