@@ -360,19 +360,24 @@ This supplements the frozen rows above; their statuses are unchanged, and P08-M1
   `PBT_APMRESUMEAUTOMATIC`, and for no other power event.
 - Automated entry, Windows only: `cargo test -p stickymd-win --locked -- phase8_sent_messages` (each message sent to a
   real hidden window). Status: `NOT TESTED`; it was only compiled.
-- Known and open: a recovery opens a note collapsed at its edge, by design, but starts no collapse timer. The note then
-  stays open, after every wake too, until another event refreshes the guards. macOS shares this code.
+- A recovery opens a note collapsed at its edge, by design. It now also starts the 700 ms collapse timer of
+  [dock and auto-hide](../plan/09_windows_shell.md#dock-auto-hide), so a note without focus folds back; before, it stayed
+  open after every wake. macOS shares this code and changes with it.
+- Automated entry: `cargo test -p stickymd-app --locked -- a_note_opened_by_a_topology_recovery` (folds back without
+  focus, stays open with it). Status: `AUTOMATED PASS` (macOS, 2026-12-24).
 - Known and open: a recovery onto the primary display also saves that display as the note's own. A second display that is
   only switched off or slow to wake can count as removed; the note then stays on the primary one when it comes back.
-- Windows check, status `NOT TESTED`. Steps 1 to 3 need two displays with the same scale:
+- Windows check, status `NOT TESTED`. Steps 1 to 3 need a second display, with the same scale as the first; steps 4 and 5
+  need only one:
   1. Note floating on the second display: unplug it. The note is fully visible on the remaining display. Plug it in
      again, and once more only switch it off and on; write down where the note is each time.
   2. Note docked and collapsed on the second display: unplug it. The note is on the same edge of the remaining display.
   3. Note in the tray, last shown on the second display: unplug it, then show the note. It is fully visible.
   4. Note docked at the right edge: lower the resolution, then restore it. The note stays on the edge both times,
      neither under the taskbar nor away from it.
-  5. Sleep and wake with the note floating, then docked and collapsed. It is reachable and accepts text; write down
-     whether the collapsed one opened and whether it closed again, and what `powercfg /a` lists as the sleep states.
+  5. Sleep and wake with the note floating, then docked and collapsed. It is reachable and accepts text. The
+     collapsed one may open, and without focus it folds back within about a second. Write down what `powercfg /a` lists
+     as the sleep states.
 - Failure Signals: a note left outside every display, or one that moves only after a drag or a restart, means that the
   signal did not arrive.
 

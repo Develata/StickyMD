@@ -358,6 +358,8 @@ impl WindowShellCoordinator {
                 dock_edge: self.state.confirmed_dock_edge,
             });
         }
+        // The recovery opens a collapsed window, and no change of the guards need follow it.
+        self.arm_auto_collapse(now_ms, effects);
     }
 
     fn update_split_mode(&mut self, _split: bool, _effects: &mut Vec<WindowEffect>) {
@@ -1835,6 +1837,49 @@ mod phase8_window_tests {
                 .iter()
                 .any(|effect| matches!(effect, WindowEffect::CommitPlacement { .. }))
         );
+    }
+
+    /// A wake or a display change opens a collapsed note, and it folds back by itself as after any
+    /// loss of focus; one the user is writing in stays open.
+    #[test]
+    fn a_note_opened_by_a_topology_recovery_folds_back_unless_it_is_in_use() {
+        for focused in [false, true] {
+            let mut coordinator = coordinator(StableVisibility::DockedCollapsed(DockEdge::Right));
+            coordinator.dispatch(WindowIntent::GuardsChanged {
+                guards: WindowGuardSnapshot {
+                    window_focused: focused,
+                    ..Default::default()
+                },
+                now_ms: 0,
+            });
+            let same = coordinator.state().dock().monitor.clone();
+            let effects = coordinator.dispatch(WindowIntent::DisplayTopologyChanged {
+                monitors: vec![same],
+                now_ms: 10,
+            });
+            observe_at_target(&mut coordinator, &effects);
+            let open =
+                VisibilityState::Presented(StableVisibility::DockedExpanded(DockEdge::Right));
+            assert_eq!(coordinator.state().visibility(), open);
+
+            let due = 10 + AUTO_COLLAPSE_DELAY_MS;
+            assert_eq!(
+                effects.contains(&WindowEffect::WakeAt(due)),
+                !focused,
+                "{effects:?}"
+            );
+            coordinator.dispatch(WindowIntent::Tick { now_ms: due - 1 });
+            assert_eq!(coordinator.state().visibility(), open);
+            for now_ms in [due, due + ANIMATION_DURATION_MS] {
+                coordinator.dispatch(WindowIntent::Tick { now_ms });
+            }
+            let settled = if focused {
+                open
+            } else {
+                VisibilityState::Presented(StableVisibility::DockedCollapsed(DockEdge::Right))
+            };
+            assert_eq!(coordinator.state().visibility(), settled);
+        }
     }
 
     #[test]
