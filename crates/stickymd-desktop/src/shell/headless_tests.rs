@@ -3,9 +3,7 @@
 //! plan_ref: docs/plan/11_testing_and_release.md#phase-verification-harness
 
 use std::ops::{Deref, DerefMut};
-#[cfg(test)]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 #[cfg(test)]
 use std::sync::Arc;
 #[cfg(test)]
@@ -14,9 +12,7 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use crate::host::EventSink;
-#[cfg(test)]
-use crate::testing::PortableDiskPorts;
-use crate::testing::{FakeHost, MemoryClipboard, unique_temp_dir};
+use crate::testing::{FakeHost, MemoryClipboard, PortableDiskPorts, unique_temp_dir};
 use stickymd_app::flow::window::geometry::{
     MonitorGeometry, MonitorIdentity, PhysicalRect, WindowPlacement,
 };
@@ -32,12 +28,8 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 
 use super::DesktopShell;
 use super::input::ShellKey;
-#[cfg(test)]
-use super::storage_conformance::{Completion, StorageSite};
-use super::storage_conformance::{StorageFactory, StoragePaths};
-use stickymd_app::execution::IoCompletion;
-#[cfg(test)]
-use stickymd_app::execution::PersistenceWorker;
+use super::storage_conformance::{Completion, StorageFactory, StoragePaths, StorageSite};
+use stickymd_app::execution::{IoCompletion, PersistenceWorker};
 
 /// The shell these tests drive.
 pub(super) type TestApp = DesktopShell<FakeHost>;
@@ -65,6 +57,17 @@ impl DerefMut for HeadlessApp {
     }
 }
 
+impl HeadlessApp {
+    /// `DesktopShell::end`, which takes the shell; the fixture's directory goes afterwards.
+    pub(super) fn end(
+        mut self,
+        outcome: Result<(), impl std::fmt::Display>,
+        explain: impl FnOnce(&str),
+    ) -> bool {
+        self.shell.take().unwrap().end(outcome, explain)
+    }
+}
+
 impl Drop for HeadlessApp {
     fn drop(&mut self) {
         // Stop the worker before removing only this exclusively created
@@ -78,7 +81,6 @@ impl Drop for HeadlessApp {
 }
 
 /// The disk every fixture uses unless a test names another storage.
-#[cfg(test)]
 pub(super) fn portable_storage(root: &Path, on_completion: Completion) -> StorageSite {
     let disk = PortableDiskPorts::new(root.join("note"));
     std::fs::create_dir(disk.note_dir()).unwrap();

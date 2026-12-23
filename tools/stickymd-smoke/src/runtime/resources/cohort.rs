@@ -69,7 +69,8 @@ impl Cohort {
     }
 
     // Call only after measure_idle_cpu has completed its entire 60-second window.
-    pub(super) fn cpu(&mut self, output: &mut Output, value: f64) -> Result<(), String> {
+    pub(super) fn cpu(&mut self, output: &mut Output, reading: &IdleCpu) -> Result<(), String> {
+        let value = reading.percent();
         self.cpu.push(value);
         let sample = output
             .samples
@@ -87,14 +88,20 @@ impl Cohort {
             unit: "percent".into(),
             value,
         });
-        check_max(
+        let metric = format!("{}.idle_cpu_max", self.label);
+        record_max_gate(
             output,
-            &format!("{}.idle_cpu_max", self.label),
-            value,
+            &metric,
             IDLE_CPU_PERCENT_LIMIT,
             "percent",
             "docs/plan/10_performance_reliability.md#initial-engineering-targets",
-        )
+        );
+        if reading.exceeds_limit() {
+            return Err(format!(
+                "{metric} observed {value} percent exceeds {IDLE_CPU_PERCENT_LIMIT} percent; stopping resource sampling"
+            ));
+        }
+        Ok(())
     }
 
     /// Whether every reading of run `run` (from 0) that has a hard limit was quiet; an unfinished
@@ -178,15 +185,7 @@ pub(super) fn check_max(
     unit: &str,
     source: &str,
 ) -> Result<(), String> {
-    if !output.gates.iter().any(|gate| gate.metric == metric) {
-        output.gates.push(EvidenceGate {
-            metric: metric.into(),
-            comparator: "<=".into(),
-            value: limit,
-            unit: unit.into(),
-            source: source.into(),
-        });
-    }
+    record_max_gate(output, metric, limit, unit, source);
     if !observed.is_finite() || observed > limit {
         Err(format!(
             "{metric} observed {observed} {unit} exceeds {limit} {unit}; stopping resource sampling"
@@ -196,9 +195,25 @@ pub(super) fn check_max(
     }
 }
 
+fn record_max_gate(output: &mut Output, metric: &str, limit: f64, unit: &str, source: &str) {
+    if !output.gates.iter().any(|gate| gate.metric == metric) {
+        output.gates.push(EvidenceGate {
+            metric: metric.into(),
+            comparator: "<=".into(),
+            value: limit,
+            unit: unit.into(),
+            source: source.into(),
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cpu_at_percent(percent: f64) -> IdleCpu {
+        IdleCpu::new(Duration::from_secs_f64(percent * 0.6), 1)
+    }
 
     fn memory(bytes: u64) -> process_metrics::MemorySample {
         process_metrics::MemorySample {
@@ -234,7 +249,7 @@ mod tests {
                     break;
                 }
                 cohort.memory(&mut output, memory(1024))?;
-                cohort.cpu(&mut output, value)?;
+                cohort.cpu(&mut output, &cpu_at_percent(value))?;
                 extend_after_second_run(&[&cohort], repetition + 1, 90, &mut budget);
             }
             Ok::<_, String>(())
@@ -272,7 +287,7 @@ mod tests {
                 } else {
                     0.01
                 };
-                unit.cpu(&mut output, cpu).unwrap();
+                unit.cpu(&mut output, &cpu_at_percent(cpu)).unwrap();
                 extend_after_second_run(&[unit], repetition + 1, 90, &mut budget);
                 assert_eq!(budget.0, if repetition == 0 { 0 } else { 270 });
             }
@@ -338,9 +353,9 @@ mod tests {
         let mut hidden = Cohort::new("hidden-to-tray", 30, Some(100), true);
         for bytes in [70, 71] {
             visible.memory(&mut output, memory(1024)).unwrap();
-            visible.cpu(&mut output, 0.0).unwrap();
+            visible.cpu(&mut output, &cpu_at_percent(0.0)).unwrap();
             hidden.memory(&mut output, memory(bytes)).unwrap();
-            hidden.cpu(&mut output, 0.0).unwrap();
+            hidden.cpu(&mut output, &cpu_at_percent(0.0)).unwrap();
         }
         assert_eq!(runs_required(&[&visible]), 2);
         assert_eq!(runs_required(&[&visible, &hidden]), 5);

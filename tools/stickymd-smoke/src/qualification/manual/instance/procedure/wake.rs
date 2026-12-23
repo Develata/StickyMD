@@ -77,7 +77,7 @@ struct Sampler {
 impl Sampler {
     fn start(
         hwnd: window::WindowHandle,
-        monitors: Vec<manual_probe::Monitor>,
+        monitors: Vec<window::Monitor>,
         kind: String,
         started: Instant,
         initial_ms: u64,
@@ -147,7 +147,7 @@ pub(super) fn run(
             "Put this original window in the {kind} state. Leave it in that state and return here."
         ),
     )?;
-    let monitors = manual_probe::monitors()?;
+    let monitors = window::monitors()?;
     let started = Instant::now();
     let epoch = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -209,7 +209,7 @@ pub(super) fn run(
             String::from_utf8(chunk.to_vec()).map_err(|error| error.to_string())?,
         );
     }
-    if manual_probe::monitors()? != monitors {
+    if window::monitors()? != monitors {
         return Err("display topology changed during wake".to_owned());
     }
     let end = manual_probe::state(hwnd, &monitors)?;

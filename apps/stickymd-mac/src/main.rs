@@ -138,16 +138,12 @@ fn main() -> std::process::ExitCode {
     });
     let host = MacHost::new(paths, note_directory, instance, sink.clone());
     let mut app = DesktopShell::new(host, session, sink, started, warnings);
-    let run = event_loop.run_app(&mut app);
-    let startup_failed = app.startup_failed();
-    drop(app);
-    if let Err(error) = run {
-        fatal_startup(&format!("事件循环异常结束：{error}"));
+    let outcome = event_loop.run_app(&mut app);
+    if app.end(outcome, |message| fatal_startup(message)) {
+        std::process::ExitCode::SUCCESS
+    } else {
+        std::process::ExitCode::FAILURE
     }
-    if startup_failed {
-        return std::process::ExitCode::FAILURE;
-    }
-    std::process::ExitCode::SUCCESS
 }
 
 #[cfg(target_os = "macos")]

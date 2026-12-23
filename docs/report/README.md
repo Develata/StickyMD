@@ -26,6 +26,8 @@
 
 ## 发布政策
 
+- [让图片资源场景真正填满解码缓存](2026-12-22-image-cache-saturation-proposal.md)：`*-image-cache-saturated` 与 Preview→Source 释放场景从未填满 16 MiB 缓存；换夹具、采样前滚到底并以库内回放证明；USER 已批准（2026-12-22），已实施，Windows 已测（2026-12-23）。
+- [Windows 合并检查](2026-12-23-windows-combined-check.md)：窗口外框、图片、窗口与缩放三组资源测量、桌面预检和真实按键的结果；另记主题慢一拍、查找预检、组字中点击与输入法影响读数四项。
 - [缩短发布验收的时间](2026-12-21-acceptance-speedup-proposal.md)：资源测试提前结束、冻结前彩排、CI 合并编译与虚拟机负载等待；USER 已批准（2026-12-21）。
 - [macOS 验收证据改按产品输入指纹锚定](2026-11-17-macos-evidence-anchoring.md)：证据身份由可执行文件哈希改为产品输入指纹，USER 批准（2026-11-17），已写入 plan 11 并实现。
 - [macOS 验收按六级阶梯判定](2026-11-19-macos-acceptance-ladder.md)：程序、agent 自行操作、agent 截图、程序截图交 USER、录屏交 USER、人工；先修账本与截图通道，再逐行转换；USER 批准方案 A（2026-11-19），第 0 步部分完成，第 1 期进行中（R03 按 USER 决定预设隔离标记）。取代同日的[人工行缩减提案](2026-11-19-macos-manual-rows-reduction.md)（codex 审查后暂缓）。

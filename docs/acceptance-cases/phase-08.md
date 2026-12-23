@@ -300,9 +300,11 @@ This supplements the frozen rows above; their statuses are unchanged, and P08-M0
 - Automated entry: `cargo test -p stickymd-desktop --locked -- system_theme` (the shared boundary, painted pixels
   included). Status: `AUTOMATED PASS` (macOS, 2026-12-24).
 - Automated entry, Windows only: `cargo test -p stickymd-win --locked -- system_theme phase8_sent_messages` (the mapping,
-  a real read, and a sent `WM_SETTINGCHANGE` that reaches the sink). Status: `NOT TESTED`; it was only compiled.
-- Windows check, status `NOT TESTED`. Use Settings > Personalization > Colors > Custom and change only the app mode,
-  leaving the Windows mode alone:
+  a real read, and a sent `WM_SETTINGCHANGE` that reaches the sink). Status for `7a728a5`: `AUTOMATED PASS` (5 tests; the
+  Windows headless job of GitHub Actions run `51430923997`, and a Windows 11 desktop as reported below). The
+  sent-message test has since moved and grown with the subclass (next section); there it is `NOT TESTED`.
+- Windows check, status `NOT TESTED` as formal evidence; results of one run are below. Use Settings >
+  Personalization > Colors > Custom and change only the app mode, leaving the Windows mode alone:
   1. System chosen, window shown: Light to Dark, then Dark to Light. Paper, text, Preview, toolbar and the window's edge
      follow at each step.
   2. System chosen, window in the tray: change the app mode, then show the window, in both directions. It shows the new
@@ -316,6 +318,30 @@ This supplements the frozen rows above; their statuses are unchanged, and P08-M0
 - Failure Signals: a step that shows the previous colour means that the signal did not arrive or that Windows still gave
   the old colour when it was read. A debug build started from a terminal prints `system theme and display changes are not
   watched` or `the system theme could not be read` when one of the two calls failed.
+- Results as reported by the Windows session, recorded 2026-12-24; the raw data was not examined here. Windows 11
+  10.0.26300.10251, one 2560x1440 display at 96 DPI, local Release build of `7a728a5` next to one of `82718d5`, which
+  lacks this change. This is not exact-candidate evidence.
+  1. Passed: 4 of 4 switches in a debug and 4 of 4 in a Release build followed at once, in both directions; neither
+     debug message appeared. The build without the change lagged one step in 4 of 4.
+  2. Passed in both directions. A second launch showed the window; the tray menu itself was not used.
+  3. Passed: toolbar, Source, Preview, text and the window's edge kept their pixels. `DWMWA_USE_IMMERSIVE_DARK_MODE`
+     stayed 0 under Light and 1 under Dark; the build without the change set it wrongly at some steps.
+  4. Passed: dark at the first look.
+  5. Passed: 4 of 4.
+  6. Passed: both builds showed the same sampled colours. Dark before; the ordinary Light colours under the "High
+     contrast black" theme; still Light after it was turned off, because Windows had set `AppsUseLightTheme` to 1 when it
+     was turned on. `SPI_SETHIGHCONTRAST` switched it, not the Settings page.
+  7. Measured; no limit is defined, so no verdict. Medians, with the build without the change in brackets: start to
+     visible window, not first frame, 404.7 ms (408.8), 12 runs; private bytes of an empty note in Source, 5 runs,
+     7.40 MiB (7.29) with Microsoft Pinyin and 13.86 MiB (13.63) with WeChat Input.
+- Raw data, on the Windows machine only: `dist\diagnostics\2026-12-23-windows-pr47-pr48` (`README.md`, `SHA256SUMS`).
+- Not covered: other Windows versions, displays and DPI; a contrast theme switched from the Settings page; the tray menu
+  in step 2.
+- Why P08-M07, P08-D016 and P08-D121 stay `NOT TESTED`: all three are mapped to P12-M23 (`light`, `dark`, `system`,
+  `system-to-dark`, `system-to-light`), and this change has no formal observation on a promoted candidate in the
+  declared Windows environment. A local build and a script outside the repository cannot replace it (plan 11). The live switch of
+  all three could move up to a program check, as the build without the change is a bad sample that a check must reject;
+  that needs the script in the repository and the USER's approval of the Mode.
 
 ## 2026-12-24 display-change and resume messages
 

@@ -60,3 +60,21 @@ Windows 11（实测版本 10.0.26300，提交 `bf94e9a`）：主题设为 System
 
 修复在真实 Windows 上的效果、窗口边缘的颜色、高对比度切换、启动时间与内存。检查单在
 [phase-08](../acceptance-cases/phase-08.md#2026-12-24-app-mode-only-theme-change)。
+
+## Resolution（2026-12-24）：Windows 已测
+
+以下是 Windows 会话的报告，本仓库的会话没有看原始数据；被测的是 `7a728a5` 的本地 Release 构建，对照 `82718d5`，不是 exact candidate。
+环境为 Windows 11 10.0.26300.10251，单屏 2560×1440，96 DPI。逐项结果在
+[phase-08](../acceptance-cases/phase-08.md#2026-12-24-app-mode-only-theme-change)。对照上文：
+
+- **`stickymd-win` 的新测试**：在该机器与 Windows CI（run `51430923997`）上都是 5 项通过。
+- **修复的效果**：只改应用模式时，窗口显示中与在托盘都立即跟随；对照版本 4/4 慢一拍。由此推断，在该系统版本上处理
+  `WM_SETTINGCHANGE` 时 `UISettings` 已给出新颜色；这仍没有文档保证。目前不需要 `ColorValuesChanged`。
+- **窗口边缘**：固定 Light 时不变，明暗属性始终正确；对照版本有几步会翻错。
+- **高对比度**：两个版本取样颜色相同。开启“高对比黑色”后都是普通浅色，这就是修复前的行为。关闭后仍为浅色，因为 Windows 在开启时把
+  `AppsUseLightTheme` 改成了 1。
+- **启动时间与内存**（中位数，括号内为对照）：启动到窗口可见 404.7 ms（408.8）；空便签 Source 的 private bytes，微软拼音 7.40 MiB（7.29），
+  微信输入法 13.86 MiB（13.63）。没有约定阈值，不下结论。
+
+仍未验证：其他 Windows 版本、显示器与 DPI；经设置页面切换对比度；用托盘菜单显示窗口。P08-M07、P08-D016 与 P08-D121 保持 `NOT TESTED`，
+原因写在 phase-08。

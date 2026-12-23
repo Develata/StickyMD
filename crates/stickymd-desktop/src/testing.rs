@@ -29,6 +29,7 @@ mod portable_disk;
 
 pub use portable_disk::{PortableDiskPorts, unique_temp_dir};
 
+pub use crate::shell::stopped_startup;
 pub use crate::storage_conformance;
 
 /// One call that reached the host.
@@ -72,6 +73,9 @@ pub enum HostCall {
     /// Recorded by a test through `calls`.
     EventLoopExited,
 }
+
+/// What a test does while an error notice is up; it is given the notice's text.
+pub type BehindError = Box<dyn Fn(&str)>;
 
 /// The answers are public so a test sets what the desktop reports. The defaults are a desktop
 /// where every request works and the window was never placed: no display and no frame to read.
@@ -125,6 +129,11 @@ pub struct FakeHost {
     /// The theme this host reads itself (Windows does); `None` leaves it to the window.
     pub system_theme: Option<Theme>,
     pub keymap: Keymap,
+    /// Runs while the host's error notice is up, with its text: on a real desktop the notice waits
+    /// for the user while events still arrive.
+    pub behind_error: Option<BehindError>,
+    /// The window of a shell that runs in a real event loop.
+    pub window: Rc<RefCell<Option<Arc<Window>>>>,
     /// Goes when the host goes: a test's probe of the drop order.
     pub dropped_with_host: Option<Box<dyn Any>>,
 }
@@ -165,6 +174,8 @@ impl Default for FakeHost {
             present_answers: VecDeque::new(),
             system_theme: None,
             keymap: Keymap::ctrl_standard(),
+            behind_error: None,
+            window: Rc::default(),
             dropped_with_host: None,
         }
     }
@@ -201,6 +212,9 @@ impl ClipboardPort for MemoryClipboard {
 impl FatalNotice for FakeHost {
     fn show_error(&self, _title: &str, body: &str) {
         self.record(HostCall::ShowError(body.to_owned()));
+        if let Some(behind) = &self.behind_error {
+            behind(body);
+        }
     }
 }
 
@@ -339,7 +353,9 @@ impl Host for FakeHost {
         base
     }
 
-    fn window_created(&mut self, _window: &Arc<Window>) {}
+    fn window_created(&mut self, window: &Arc<Window>) {
+        *self.window.borrow_mut() = Some(Arc::clone(window));
+    }
 
     fn system_theme(&self) -> Option<Theme> {
         self.system_theme

@@ -6,6 +6,7 @@ use std::thread;
 use std::time::Duration;
 
 pub(crate) mod covered_sensor;
+mod displays;
 mod ime_profile;
 pub(crate) mod manual_probe;
 mod physical_input;
@@ -21,6 +22,9 @@ pub(crate) use tray_state::tray_item_checked;
 pub(crate) use ime_profile::{
     ImeProfile, ImeProfileGuard, ime_open_status, set_ime_native_mode, set_ime_open_status,
 };
+
+pub(crate) use crate::dock_strip::PrimaryDockEdge;
+pub(crate) use displays::{Monitor, monitors};
 
 use crate::input_injection::{self, CONTROL, Key, SHIFT};
 use physical_input::{
@@ -84,13 +88,6 @@ pub(crate) enum ToolbarControl {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum PrimaryDockEdge {
-    Left,
-    Right,
-    Top,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum DragCompletion {
     /// The product must leave a floating window near the requested position.
     RequestedPosition,
@@ -105,6 +102,17 @@ pub(crate) struct WindowRect {
     pub(crate) y: i32,
     pub(crate) width: u32,
     pub(crate) height: u32,
+}
+
+impl From<WindowRect> for crate::dock_strip::Area {
+    fn from(rect: WindowRect) -> Self {
+        Self {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -176,6 +184,7 @@ unsafe extern "system" {
     fn GetForegroundWindow() -> *mut c_void;
     fn GetShellWindow() -> isize;
     fn GetGUIThreadInfo(thread_id: u32, info: *mut NativeGuiThreadInfo) -> i32;
+    fn IsIconic(window: isize) -> i32;
     fn IsWindowVisible(window: isize) -> i32;
     fn IsWindow(window: isize) -> i32;
     fn GetWindowTextLengthW(window: isize) -> i32;
@@ -366,8 +375,9 @@ pub(crate) fn focus_split_preview(window: WindowHandle) -> Result<(), String> {
     wait_for_window_activation(window)
 }
 
-pub(crate) fn scroll_preview_down(window: WindowHandle, notches: u32) -> Result<(), String> {
-    focus_split_preview(window)?;
+/// Puts the pointer over Preview, which takes the wheel under it in Preview and in Split, and
+/// returns where.
+fn point_at_preview(window: WindowHandle) -> Result<NativePoint, String> {
     let rect = window_rect(window)?;
     let x = rect
         .x
@@ -376,6 +386,60 @@ pub(crate) fn scroll_preview_down(window: WindowHandle, notches: u32) -> Result<
         .y
         .saturating_add(i32::try_from(rect.height / 2).unwrap_or(i32::MAX));
     move_physical_cursor(x, y, "route preview wheel input")?;
+    Ok(NativePoint { x, y })
+}
+
+/// Scrolls Preview down by `notches`, `per_step` at a time with a `pause` after each, so that it
+/// draws on the way. The one click, if the window is not in front yet, lands on the first line of the
+/// note, so that line must be neither an image nor a link. Before every step and after the last the
+/// window must be in front and under the pointer, which must still be over Preview, or the wheel
+/// goes elsewhere.
+pub(crate) fn scroll_preview_at_pace(
+    window: WindowHandle,
+    notches: u32,
+    per_step: u32,
+    pause: Duration,
+) -> Result<(), String> {
+    activate_window_for_physical_input(window)?;
+    wait_for_window_activation(window)?;
+    let target = point_at_preview(window)?;
+    let mut remaining = notches;
+    while remaining > 0 {
+        let step = remaining.min(per_step.max(1));
+        let turned = i32::try_from(step)
+            .map_err(|_| format!("preview scroll step of {step} notches exceeds i32"))?;
+        require_wheel_target(window, target)?;
+        scroll_wheel(-turned)?;
+        remaining -= step;
+        thread::sleep(pause);
+    }
+    require_wheel_target(window, target)
+}
+
+/// Windows sends the wheel to the window under the pointer or to the focused one, by a user
+/// setting: here both are `window`. Which pane takes it is the product's choice by the pointer, so
+/// that has to be where `target` put it, but for the jitter a desk makes.
+fn require_wheel_target(window: WindowHandle, target: NativePoint) -> Result<(), String> {
+    const JITTER_PX: u32 = 8;
+    let facts = activation_facts(window)?;
+    let point = current_cursor_position()?;
+    // SAFETY: both calls copy the point and return borrowed handles that are only compared.
+    let under = unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) };
+    let in_place =
+        point.x.abs_diff(target.x) <= JITTER_PX && point.y.abs_diff(target.y) <= JITTER_PX;
+    let in_front = facts.foreground && facts.active && facts.focused && !facts.captured;
+    if in_front && in_place && under == window.0 {
+        return Ok(());
+    }
+    Err(format!(
+        "the wheel would not reach Preview: {facts:?}, pointer at {point:?} instead of {target:?} over {}",
+        routing::describe(under)
+    ))
+}
+
+pub(crate) fn scroll_preview_down(window: WindowHandle, notches: u32) -> Result<(), String> {
+    focus_split_preview(window)?;
+    point_at_preview(window)?;
     let mut remaining = notches;
     while remaining > 0 {
         let batch = remaining.min(20);
@@ -1781,6 +1845,12 @@ pub(crate) fn is_visible(window: WindowHandle) -> Result<bool, String> {
     Ok(unsafe { IsWindowVisible(window.0) } != 0)
 }
 
+pub(crate) fn is_iconic(hwnd: WindowHandle) -> Result<bool, String> {
+    ensure_window(hwnd)?;
+    // SAFETY: hwnd was validated for this synchronous query, which copies one flag.
+    Ok(unsafe { IsIconic(hwnd.0) } != 0)
+}
+
 fn find_window(process_id: u32, require_visible: bool) -> Result<WindowHandle, String> {
     let mut search = WindowSearch {
         process_id,
@@ -1867,7 +1937,7 @@ pub(crate) fn primary_work_area() -> Result<WindowRect, String> {
     })
 }
 
-fn window_dpi(window: WindowHandle) -> u32 {
+pub(crate) fn window_dpi(window: WindowHandle) -> u32 {
     // SAFETY: the HWND is live for this synchronous query; the API returns a
     // copied scalar and retains no resources.
     unsafe { GetDpiForWindow(window.0) }.max(96)
