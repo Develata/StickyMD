@@ -107,6 +107,7 @@ pub(crate) fn run(
             gates: output.gates,
             samples: output.samples,
             gate_failure: output.failure,
+            input_method: output.input_method,
         });
     }
     JSON_OUTPUT.store(json_output, Ordering::Relaxed);
@@ -344,6 +345,7 @@ fn run_startup_measurement(repository: &Path, root: &Path) -> Result<RuntimeEvid
         gates: startup_gates(),
         samples: startup_samples(&cold, &warm),
         gate_failure,
+        input_method: None,
     })
 }
 
@@ -366,6 +368,7 @@ fn incomplete_startup(
         gates: startup_gates(),
         samples: startup_samples(cold, warm),
         gate_failure: Some(error),
+        input_method: None,
     }
 }
 

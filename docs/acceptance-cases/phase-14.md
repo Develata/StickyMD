@@ -104,8 +104,8 @@ USER waiver 与仍未执行的极端环境项见
 | P14-A83 | 物理输入注入的桌面取证（plan 11 `#physical-input-injection`）：独占 Windows 桌面上，实际 abort 构建的 smoke CLI 到达拒绝桩且零注入（绕过收据复用）；托盘菜单在正常与溢出区两种图标位置下从观察到关闭变为观察到打开；迁移后的 G3/G4 case 经该模块注入并通过 | Automated exact candidate | `phase 14 --g3` 与 `--g4` canonical 入口（迁移后的源码）；abort 构建以 `cargo build -p stickymd-smoke --release` 产出后运行 G4 并绕过复用 | NOT TESTED |
 | P14-A84 | 隐藏与原生最小化后的第二次启动恢复同一窗口、无辅助激活即取得焦点、可以立即输入且第二实例不改写持久文件；双便携副本各自托盘显示/隐藏互不影响 | Automated exact candidate | G4-05；本地补充测试复用同一 case，不写正式候选成功账本 | NOT TESTED |
 | P14-A85 | 三视图缩放上下限、Ctrl+滚轮步进与重置、内容缩放不改变窗口几何；四档原生透明度；偏好重启恢复与 Markdown 不变；最小窗口按真实 DPI 校验并能恢复尺寸 | Automated exact candidate | G5-02/G5-03；本地补充测试复用同一 case；视觉仍属人工 | NOT TESTED |
-| P14-A86 | 资源测量的输入法（plan 11 `#resource-input-method`）：正式资格化只接受美式英文键盘布局与微软拼音，其他在采样前以 `ENVIRONMENT_BLOCKED` 停下，诊断只记录；组结果在成功、失败与检查点中都写输入法；中途改变、共享或缓存自别的输入法的观测不得并入；每份样本与两种压力前后各有模块数；缺项、改动过的记录与协议 2 均拒绝 | Automated | `resource_plan/{input_method,loaded_modules}`、`runner/resource_session` 与诊断缓存回归；其中只能在 Windows 上编译的读取与逐样本复核由 P14-A87 持有 | AUTOMATED PASS |
-| P14-A87 | 资源测量的输入法在真实桌面上的依据（plan 11 `#resource-input-method`）：在英文布局、微软拼音、微信输入法下，以及打开“为每个应用窗口使用不同的输入法”时，工具读到的输入法就是新启动的 StickyMD 实际载入的；运行中切换能被看到；模块数稳定且可分；微软拼音与英文布局在 Source、Split 的 private working set 差别已量出；`runtime/resources/reading` 与 `window_control/ime_profile/active` 的回归在 Windows 上通过 | Automated exact candidate | 独占 Windows 桌面，每种输入法各运行一次 `native_input_method_probe`（ignored 诊断，只写控制台），另运行该两模块的单元测试 | NOT TESTED |
+| P14-A86 | 资源测量的输入法（plan 11 `#resource-input-method`）：正式资格化只接受美式英文键盘布局与微软拼音，其他在采样前以 `ENVIRONMENT_BLOCKED` 停下，诊断只记录；组结果在成功、失败与检查点中都写输入法；中途改变、共享或缓存自别的输入法的观测不得并入；每份样本与两种压力前后各有模块数；缺项、改动过的记录与协议 2 均拒绝 | Automated | `resource_plan/{input_method,loaded_modules}`（判定、收据与校验）、`runner/resource_session`（拒绝的结果使命令失败）与诊断缓存记录的回归；这些规则在 Windows 执行器里的接线（读取、逐次复核、拒绝并入、正式入口的拒绝）只编译过，由 P14-A87 持有 | AUTOMATED PASS |
+| P14-A87 | 资源测量的输入法在真实桌面上的依据（plan 11 `#resource-input-method`）：在英文布局、微软拼音、微信输入法下，以及打开“为每个应用窗口使用不同的输入法”时，工具读到的输入法就是新启动的 StickyMD 实际载入的；运行中切换能被看到；模块数稳定且可分；微软拼音与英文布局在 Source、Split 的 private working set 差别已量出；微信输入法下的正式请求在采样前以非零退出，账本不变；`runtime/resources/reading` 与 `window_control/ime_profile/active` 的回归在 Windows 上通过 | Automated exact candidate | 独占 Windows 桌面，每种输入法各运行一次 `native_input_method_probe`（ignored 诊断，只写控制台），另运行该两模块的单元测试 | NOT TESTED |
 | P14-M01 | Microsoft Pinyin / WeType 候选窗位置、遮挡、字体、动画及 DPI 视觉质量 | Guided Manual | exact candidate G1；自动化矩形/截图只能作 companion evidence | NOT TESTED |
 
 P14-A61 Preconditions：使用当前 Rust CLI 与锁定依赖。
@@ -209,9 +209,10 @@ Failure Signals：不写输入法仍登记成功、失败收据看不出输入�
 P14-A87 Preconditions：独占 Windows 桌面、干净的显式 checkout 与它的 Release 构建，没有 StickyMD 在运行。
 Action：分别选定英文布局、微软拼音、微信输入法，各运行一次
 `cargo test -p stickymd-smoke --locked native_input_method_probe -- --ignored --nocapture --test-threads=1`（设 `STICKYMD_SMOKE_PROBE_REPOSITORY`），
-提示时切换一次输入法；打开“为每个应用窗口使用不同的输入法”后再各运行一次。
-Expected：`tool=` 与产品模块列表所示的输入法一致；切换后出现 `switched`；同一输入法两次运行的模块数相同，三种之间可分。
-Failure Signals：产品载入了微信输入法而 `tool=` 为别的输入法（或相反）；切换后仍读到旧值；模块数在同一输入法下不稳定。
+提示时在 StickyMD 窗口内切换一次输入法；打开“为每个应用窗口使用不同的输入法”后再各运行一次。
+另在微信输入法下，对有效 Promoted Candidate 发起正式的 `phase 14 --resources`。
+Expected：`tool_before_start=`、`tool_after_warmup=` 与产品模块列表所示的输入法一致；切换后出现 `switched`，模块列表随之改变；同一输入法两次运行的模块数相同，三种之间可分；正式请求报告 `ENVIRONMENT_BLOCKED`，五类账本的字节不变。
+Failure Signals：产品载入了微信输入法而工具读到别的输入法（或相反）；切换后仍读到旧值；模块数在同一输入法下不稳定。
 
 P14-A54 Preconditions：显式 Phase 14 Resources 诊断，`target/` 下 ignored JSON 输出；
 程序、harness、全部源码/fixture 输入和可识别的单显示器交互环境身份保持一致。

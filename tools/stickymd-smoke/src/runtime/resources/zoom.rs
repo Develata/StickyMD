@@ -83,14 +83,15 @@ pub(super) fn run_zoom_resource_measurement(
                             unit: "bytes".to_owned(),
                             value: growth as f64,
                         });
-                        check_max(
+                        let judged = check_max(
                             output,
                             "zoom_cycles.private_growth",
                             growth as f64,
                             ZOOM_RESOURCE_PRIVATE_GROWTH_LIMIT as f64,
                             "bytes",
                             "tools/stickymd-smoke/src/runtime.rs::ZOOM_RESOURCE_PRIVATE_GROWTH_LIMIT",
-                        )?;
+                        );
+                        reading::unchanged(output).and(judged)?;
                     }
                     state::confirm_shell(window, ShellStateExpectation::Visible, label)?;
                     let memory = reading::take(&child, output)?;
@@ -102,7 +103,8 @@ pub(super) fn run_zoom_resource_measurement(
                         state::confirm_shell(window, ShellStateExpectation::Visible, label)
                     })?;
                     observer.waited(CPU_INTERVAL.as_secs());
-                    cohort.cpu(output, &cpu)?;
+                    let judged = cohort.cpu(output, &cpu);
+                    reading::unchanged(output).and(judged)?;
                     state::confirm_loaded(&directory, window, fixture.sampled_view(), zoom)?;
                     Ok::<_, String>(memory)
                 })();

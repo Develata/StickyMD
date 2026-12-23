@@ -127,7 +127,19 @@ pub(crate) fn memory(child: &Child) -> Result<MemorySample, String> {
 
 /// How many modules the process has loaded. Take it after the memory reading of the same moment:
 /// it reads the process's module list, which may bring pages of it back into the working set.
+/// The API may fail while a module is being loaded or unloaded, so it gets a few attempts.
 pub(crate) fn loaded_modules(child: &Child) -> Result<u32, String> {
+    const ATTEMPTS: usize = 5;
+    for _ in 1..ATTEMPTS {
+        if let Ok(count) = count_modules(child) {
+            return Ok(count);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    count_modules(child)
+}
+
+fn count_modules(child: &Child) -> Result<u32, String> {
     const LIST_MODULES_ALL: u32 = 3;
     const HANDLE_SIZE: u32 = mem::size_of::<*mut c_void>() as u32;
     let mut first = std::ptr::null_mut();

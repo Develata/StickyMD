@@ -171,8 +171,8 @@ end together. A two-run case reports its raw samples and maximum, no median or p
 (`resource_protocol` 3) must hold exactly the count their own first two samples make due:
 shortened and padded cases are both refused, and so are receipts of an earlier protocol.
 
-**Input method** (plan 11 #resource-input-method): Windows loads the current input method into every
-windowed process, so its memory is measured too. Before the formal entry below, select the US
+**Input method** (plan 11 #resource-input-method): Windows loads the current input method into the
+process that takes text, so its memory is measured too. Before the formal entry below, select the US
 keyboard or Microsoft Pinyin; under any other, each group stops with `ENVIRONMENT_BLOCKED` before
 it samples. The tool never switches it. Do not switch it during the run either: a change fails the
 measurement. Diagnostics run under any input method. Every group result records it as

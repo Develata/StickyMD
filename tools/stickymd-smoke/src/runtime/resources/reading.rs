@@ -15,9 +15,15 @@ pub(super) fn take(child: &Child, output: &Output) -> Result<Reading, String> {
         memory: process_metrics::memory(child)?,
         loaded_modules: process_metrics::loaded_modules(child)?,
     };
-    let current = crate::window_control::active_input_method()?;
-    same_input_method(output, Some(&current))?;
+    unchanged(output)?;
     Ok(reading)
+}
+
+/// After a CPU window or a stress procedure: `unchanged(output).and(judged)?`, so that a switch
+/// during it is the error reported, whatever the gate says.
+pub(super) fn unchanged(output: &Output) -> Result<(), String> {
+    let current = crate::window_control::active_input_method()?;
+    same_input_method(output, Some(&current))
 }
 
 /// One result has one input method, so observations of another cannot join it.

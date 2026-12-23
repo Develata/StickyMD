@@ -69,7 +69,8 @@ pub(super) fn run(
                         check(child, window, case, Some(dpi)).map(|_| ())
                     })?;
                     observer.waited(CPU_INTERVAL.as_secs());
-                    cohorts[index].cpu(output, &cpu)?;
+                    let judged = cohorts[index].cpu(output, &cpu);
+                    reading::unchanged(output).and(judged)?;
                     facts(output, &child, window, case, repetition + 1, "after", dpi)?;
                     if fs::read(directory.join("note/note.md")).map_err(|e| e.to_string())? != note
                     {

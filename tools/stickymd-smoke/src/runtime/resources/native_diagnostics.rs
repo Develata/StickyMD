@@ -21,6 +21,7 @@ fn native_window_comparison_diagnostic() {
             gates: output.gates,
             samples: output.samples,
             gate_failure: result.err(),
+            input_method: output.input_method,
         })
     });
 }
@@ -45,6 +46,7 @@ fn native_zoom_cpu_diagnostic() {
             gates: output.gates,
             samples: output.samples,
             gate_failure: result.err(),
+            input_method: output.input_method,
         })
     });
 }

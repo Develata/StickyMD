@@ -179,6 +179,7 @@ struct TaskEvidence {
     gates: Vec<EvidenceGate>,
     samples: Vec<EvidenceSample>,
     owners: Vec<String>,
+    input_method: Option<crate::resource_plan::input_method::InputMethod>,
 }
 
 impl Task {
@@ -423,7 +424,7 @@ fn execute_tasks(
                     gates: evidence.gates,
                     samples: evidence.samples,
                     owners: evidence.owners,
-                    input_method: None,
+                    input_method: evidence.input_method,
                 }),
                 #[cfg(windows)]
                 Ok(TaskExecution::Failed { detail, evidence }) => {
@@ -435,7 +436,7 @@ fn execute_tasks(
                         gates: evidence.gates,
                         samples: evidence.samples,
                         owners: Vec::new(),
-                        input_method: None,
+                        input_method: evidence.input_method,
                     });
                     return Err(detail);
                 }
@@ -858,6 +859,7 @@ fn run_runtime(
                     gates: outcome.gates,
                     samples: outcome.samples,
                     owners: Vec::new(),
+                    input_method: outcome.input_method,
                 },
             }
         } else {
@@ -866,6 +868,7 @@ fn run_runtime(
                 gates: outcome.gates,
                 samples: outcome.samples,
                 owners: Vec::new(),
+                input_method: outcome.input_method,
             })
         }
     })

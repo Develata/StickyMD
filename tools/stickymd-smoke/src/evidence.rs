@@ -71,13 +71,15 @@ pub(crate) struct EvidenceSample {
 /// Runtime results retain measurements even when the final cleanup fails.
 #[cfg(any(windows, test))]
 pub(crate) mod runtime_result {
-    use super::{EvidenceGate, EvidenceMeasurement, EvidenceSample};
+    use super::{EvidenceGate, EvidenceMeasurement, EvidenceSample, InputMethod};
 
     pub(crate) struct RuntimeEvidence {
         pub(crate) measurements: Vec<EvidenceMeasurement>,
         pub(crate) gates: Vec<EvidenceGate>,
         pub(crate) samples: Vec<EvidenceSample>,
         pub(crate) gate_failure: Option<String>,
+        /// See `EvidenceResult::input_method`.
+        pub(crate) input_method: Option<InputMethod>,
     }
 
     impl RuntimeEvidence {
@@ -87,6 +89,7 @@ pub(crate) mod runtime_result {
                 gates: Vec::new(),
                 samples: Vec::new(),
                 gate_failure: None,
+                input_method: None,
             }
         }
     }
@@ -161,11 +164,16 @@ pub(crate) mod runtime_result {
                 let mut evidence = RuntimeEvidence::passed(measurements.clone());
                 evidence.gates = gates.clone();
                 evidence.samples = samples.clone();
+                let input_method = Some(InputMethod::KeyboardLayout {
+                    layout: 0x0409_0409,
+                });
+                evidence.input_method = input_method.clone();
                 evidence.gate_failure = gate_failure.map(str::to_owned);
                 let result = with_runtime_cleanup(Ok(evidence), Err("stuck".into())).unwrap();
                 assert_eq!(result.measurements, measurements);
                 assert_eq!(result.gates, gates);
                 assert_eq!(result.samples, samples);
+                assert_eq!(result.input_method, input_method);
                 assert_eq!(result.gate_failure.as_deref(), Some(expected));
             }
         }

@@ -6,6 +6,7 @@ use super::*;
 use crate::window_control::{active_input_method, window_keyboard_layout};
 
 const SWITCH_WAIT: Duration = Duration::from_secs(30);
+const SETTLE: Duration = Duration::from_secs(5);
 
 #[test]
 #[ignore = "exclusive Windows desktop for about two minutes; requires STICKYMD_SMOKE_PROBE_REPOSITORY; diagnostic only"]
@@ -37,22 +38,19 @@ fn observe(repository: &Path, root: &Path, view: &str) -> Result<(), String> {
         crate::window_control::park_cursor_outside_window(window)?;
         thread::sleep(RESOURCE_WARMUP);
         ensure_alive(&mut child, "input method probe")?;
-        let reading = reading::take(&child, &Output::under(started.clone()))?;
+        let memory = process_metrics::memory(&child)?;
+        let settled = active_input_method()?;
         eprintln!(
-            "INPUT_METHOD_PROBE view={view} accepted={} tool={} product_layout={:08X} loaded_modules={} private_working_set_bytes={} private_bytes={}",
+            "INPUT_METHOD_PROBE view={view} accepted={} tool_before_start={} tool_after_warmup={} private_working_set_bytes={} private_bytes={}",
             started.accepted(),
             started.json(),
-            window_keyboard_layout(window)?,
-            reading.loaded_modules,
-            reading.memory.private_working_set_bytes,
-            reading.memory.private_bytes,
+            settled.json(),
+            memory.private_working_set_bytes,
+            memory.private_bytes,
         );
-        eprintln!(
-            "INPUT_METHOD_PROBE view={view} modules={}",
-            module_names(child.id())?
-        );
+        show_product(&child, window, view)?;
         if view == "split" {
-            watch_for_a_switch(&child, window, &started)?;
+            watch_for_a_switch(&child, window, &settled)?;
         }
         Ok(())
     })();
@@ -74,23 +72,32 @@ fn watch_for_a_switch(
         thread::sleep(Duration::from_secs(1));
         let current = active_input_method()?;
         if current != *started {
-            eprintln!(
-                "INPUT_METHOD_PROBE switched tool={} product_layout={:08X} loaded_modules={}",
-                current.json(),
-                window_keyboard_layout(window)?,
-                process_metrics::loaded_modules(child)?,
-            );
-            return Ok(());
+            eprintln!("INPUT_METHOD_PROBE switched tool={}", current.json());
+            // The product loads the new one a moment later.
+            thread::sleep(SETTLE);
+            return show_product(child, window, "after-switch");
         }
     }
+    eprintln!("INPUT_METHOD_PROBE no switch seen");
+    show_product(child, window, "no-switch")
+}
+
+/// What the product itself has. Only the module names tell two text services of one language apart;
+/// the layout does not.
+fn show_product(
+    child: &Child,
+    window: crate::window_control::WindowHandle,
+    moment: &str,
+) -> Result<(), String> {
     eprintln!(
-        "INPUT_METHOD_PROBE no switch seen product_layout={:08X}",
-        window_keyboard_layout(window)?
+        "INPUT_METHOD_PROBE at={moment} product_layout={:08X} loaded_modules={} modules={}",
+        window_keyboard_layout(window)?,
+        process_metrics::loaded_modules(child)?,
+        module_names(child.id())?
     );
     Ok(())
 }
 
-/// The names tell which input method the product loaded, and their number checks the count.
 fn module_names(process: u32) -> Result<String, String> {
     let output = Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command"])

@@ -106,7 +106,8 @@ pub(super) fn run_window_resource_measurement(
                     |_| confirm_shell(window, ShellStateExpectation::Visible, "visible-source"),
                 )?;
                 observer.waited(CPU_INTERVAL.as_secs());
-                visible_cohort.cpu(output, &cpu)?;
+                let judged = visible_cohort.cpu(output, &cpu);
+                reading::unchanged(output).and(judged)?;
                 crate::window_control::move_to_primary_left_edge(window)?;
                 wait_for_config_field(&directory, "dock_edge = \"left\"")?;
                 crate::window_control::park_cursor_at_primary_right(window)?;
@@ -149,12 +150,14 @@ pub(super) fn run_window_resource_measurement(
                     |_| confirm_shell(window, COLLAPSED, "docked-collapsed"),
                 )?;
                 observer.waited(CPU_INTERVAL.as_secs());
-                collapsed_cohort.cpu(output, &cpu)?;
+                let judged = collapsed_cohort.cpu(output, &cpu);
+                reading::unchanged(output).and(judged)?;
                 if repetition == 0 {
                     observer.stage("window-stress", repetition + 1, "stress", 0)?;
                     let [before, after] =
                         run_window_leak_cycles(&directory, &executable, &mut child, window)?;
-                    record_stress(output, before, after)?;
+                    let judged = record_stress(output, before, after);
+                    reading::unchanged(output).and(judged)?;
                     // Persistence/image stress replaces the document. Restore the same
                     // baseline before hidden warmup so every sample measures it.
                     crate::atomic_evidence::write(&note, &baseline_note)?;
@@ -206,7 +209,8 @@ pub(super) fn run_window_resource_measurement(
                     |_| confirm_shell(window, ShellStateExpectation::Hidden, "hidden-to-tray"),
                 )?;
                 observer.waited(CPU_INTERVAL.as_secs());
-                hidden_cohort.cpu(output, &cpu)?;
+                let judged = hidden_cohort.cpu(output, &cpu);
+                reading::unchanged(output).and(judged)?;
                 let observed_note = fs::read(&note)
                     .map_err(|error| format!("cannot verify hidden resource baseline: {error}"))?;
                 if observed_note != baseline_note {
