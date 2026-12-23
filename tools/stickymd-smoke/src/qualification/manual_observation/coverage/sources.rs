@@ -197,7 +197,7 @@ const SECTIONS: &[(&str, usize, &str)] = &[
     (
         "phase08:document",
         62,
-        "c8a6984fb2fdb3697e529166bc30a80dbcc46d3659e93b5ad86ac43eb81aa95a",
+        "03e26d9ec6544ae945a3905f2141ea33cefd09164e94f745da95ce5216d1b199",
     ),
     (
         "plan09:dock",
