@@ -36,6 +36,8 @@ mod runtime;
 mod startup_details;
 mod startup_timing;
 mod startup_trace;
+#[cfg(test)]
+mod test_support;
 mod timing_summary;
 mod unit_owners;
 #[cfg(windows)]

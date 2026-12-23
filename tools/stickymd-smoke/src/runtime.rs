@@ -4,7 +4,7 @@ use std::fs;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -2311,11 +2311,17 @@ fn byte_mismatch_summary(expected: &[u8], actual: &[u8]) -> String {
 }
 
 fn create_smoke_root() -> Result<PathBuf, String> {
+    // Parallel tests can read the same clock value; the sequence keeps their roots apart.
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|error| format!("system clock is before Unix epoch: {error}"))?
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("stickymd-smoke-{}-{nonce}", std::process::id()));
+    let root = std::env::temp_dir().join(format!(
+        "stickymd-smoke-{}-{nonce}-{}",
+        std::process::id(),
+        SEQUENCE.fetch_add(1, Ordering::Relaxed)
+    ));
     fs::create_dir(&root)
         .map_err(|error| format!("cannot create smoke root {}: {error}", root.display()))?;
     Ok(root)
