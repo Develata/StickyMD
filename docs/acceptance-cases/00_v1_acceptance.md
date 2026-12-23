@@ -416,7 +416,7 @@ Ctrl+Shift+S 导出到目标目录。
 主题控件可用。
 
 ### Action
-切换 Light/System/Dark；System 模式下改变 Windows 主题。
+切换 Light/System/Dark；System 模式下改变 Windows 主题，包括只改“应用模式”。
 
 ### Expected
 默认 System；切换立即生效；System 跟随系统且运行时立即响应；选择写入配置。

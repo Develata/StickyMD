@@ -81,6 +81,7 @@ impl<H: Host> DesktopShell<H> {
             }
             HostSignal::Tray(command) => self.handle_tray_command(command),
             HostSignal::DisplayTopologyChanged => self.recover_display_topology(),
+            HostSignal::SystemThemeChanged => self.apply_system_theme(None),
             HostSignal::QuitDeadlinePassed => self.dispatch_window_intent(
                 stickymd_app::flow::window::state::WindowIntent::AbandonQuit,
             ),

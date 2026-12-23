@@ -285,6 +285,37 @@ This supplements the frozen rows above; their statuses are unchanged.
   failed at the first check (alpha 179, `opacity = 70`). The exact candidate (G4, G5) opens the popup but never
   presses the button again.
 
+## 2026-12-24 app-mode-only theme change
+
+This supplements the frozen rows above; their statuses are unchanged, and P08-M07, P08-D016 and P08-D121 stay
+`NOT TESTED`.
+
+- Contract: [`09` theme](../plan/09_windows_shell.md#theme-opacity-and-content-zoom): System follows the system's app
+  theme and a change at run time shows at once.
+- Defect: with System chosen, changing only the Windows app mode left the window on the previous colour, one step behind
+  (Windows 11 10.0.26300, commit `bf94e9a`). Cause and alternatives:
+  [report](../report/phase-08-system-theme-fallback.md).
+- Expected: the Windows host reads the app theme on every settings change and the shell believes it over winit's answer;
+  a changed theme is painted once and only while System is chosen; high contrast counts as Light, as before.
+- Automated entry: `cargo test -p stickymd-desktop --locked -- system_theme` (the shared boundary, painted pixels
+  included). Status: `AUTOMATED PASS` (macOS, 2026-12-24).
+- Automated entry, Windows only: `cargo test -p stickymd-win --locked -- system_theme` (the mapping, a real read, and a
+  sent `WM_SETTINGCHANGE` that reaches the sink). Status: `NOT TESTED`; it was only compiled.
+- Windows check, status `NOT TESTED`. Use Settings > Personalization > Colors > Custom and change only the app mode,
+  leaving the Windows mode alone:
+  1. System chosen, window shown: Light to Dark, then Dark to Light. Paper, text, Preview, toolbar and the window's edge
+     follow at each step.
+  2. System chosen, window in the tray: change the app mode, then show the window, in both directions. It shows the new
+     colour.
+  3. Light chosen: change the app mode in both directions. Nothing changes, the window's edge included.
+  4. Light chosen: set the app mode to Dark, then choose System. It turns dark at once.
+  5. System chosen: switch light and dark as a whole, both directions, as a regression check.
+  6. System chosen, apps dark: turn a contrast theme on, then off. The note turns light, then dark.
+  7. Compare the startup time and the private bytes of an empty note with a build without this change.
+- Failure Signals: a step that shows the previous colour means that the signal did not arrive or that Windows still gave
+  the old colour when it was read. A debug build started from a terminal prints `system theme changes are not watched` or
+  `the system theme could not be read` when one of the two calls failed.
+
 ## Current Phase Gate
 
 Phase 8 automated acceptance is **PASS** after the checked-in headless, Release-performance,

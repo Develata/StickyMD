@@ -11,7 +11,7 @@ use stickymd_app::ports::{
     ExportTargetPicker, FailureKind, FatalNotice, HostFailure, MonitorSource, PreviewCompletion,
     PreviewImages, ShellLauncher, TrayCommand, TrayView, WindowHost,
 };
-use winit::window::{Window, WindowAttributes};
+use winit::window::{Theme, Window, WindowAttributes};
 
 use crate::frame::FrameLedger;
 use crate::input::Keymap;
@@ -46,6 +46,8 @@ pub enum HostSignal {
     /// A second start of the program asks this one to come forward.
     ShowRequested,
     DisplayTopologyChanged,
+    /// The system's theme may have changed: the shell reads it again (`Host::system_theme`).
+    SystemThemeChanged,
     NoteDirectoryChanged,
     WatchFailed(String),
     /// See `Host::keeps_pointer_after_leave`.
@@ -155,6 +157,13 @@ pub trait Host:
 
     /// The window exists and nothing of it is shown yet: the host keeps what its ports need.
     fn window_created(&mut self, window: &Arc<Window>);
+
+    /// The system's app theme as the host reads it, for a desktop where the window's own answer can
+    /// be an old one: the shell then believes this and not the window. `None` leaves it to the
+    /// window.
+    fn system_theme(&self) -> Option<Theme> {
+        None
+    }
 
     fn keymap(&self) -> &Keymap;
 

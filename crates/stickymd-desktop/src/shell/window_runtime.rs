@@ -19,11 +19,12 @@ use stickymd_app::ports::{FailureKind, TrayView, Visibility};
 #[cfg(test)]
 use stickymd_app::session::AppSession;
 
-/// The theme a window is given for a preference: none of its own when it follows the system.
-pub(super) const fn window_theme(theme: ThemeMode) -> Option<Theme> {
+/// The theme a window is given for a preference. One that follows the system gets the theme the
+/// host read (`Host::system_theme`), or none of its own where the window finds it itself.
+pub(super) const fn window_theme(theme: ThemeMode, read: Option<Theme>) -> Option<Theme> {
     match theme {
         ThemeMode::Light => Some(Theme::Light),
-        ThemeMode::System => None,
+        ThemeMode::System => read,
         ThemeMode::Dark => Some(Theme::Dark),
     }
 }
@@ -71,10 +72,24 @@ impl<H: Host> DesktopShell<H> {
         self.with_session(|app, _, out| app.dispatch_window_preference(intent, out));
     }
 
-    /// Takes the system's theme, which shows only while the preference follows it.
-    pub(super) fn apply_system_theme(&mut self, theme: Theme) {
+    /// Takes the system's theme, as the host reads it or else as the window `reported` it. Only a
+    /// changed one is painted, and only while the preference follows the system.
+    pub(super) fn apply_system_theme(&mut self, reported: Option<Theme>) {
+        let preference = self.app.config().current().theme;
+        let read = self.host.system_theme();
+        // A host that reads the theme has a window that can be behind. That window has just themed
+        // its edge by its own answer, whatever the preference, so it gets the right one each time.
+        if let (Some(window), Some(_)) = (&self.window, read) {
+            window.set_theme(window_theme(preference, read));
+        }
+        let Some(theme) = read.or(reported) else {
+            return;
+        };
+        if theme == self.system_theme {
+            return;
+        }
         self.system_theme = theme;
-        if self.app.config().current().theme == ThemeMode::System {
+        if preference == ThemeMode::System {
             self.request_preview_relayout();
             self.request_redraw();
         }
@@ -85,14 +100,15 @@ impl<H: Host> DesktopShell<H> {
         match effect {
             WindowPreferenceEffect::NoOp | WindowPreferenceEffect::ApplySplitScrollSync(_) => {}
             WindowPreferenceEffect::ApplyTheme(theme) => {
+                let read = self.host.system_theme();
                 if let Some(window) = &self.window {
-                    window.set_theme(window_theme(theme));
-                    // macOS reports no system change while the window has a theme of its own.
-                    if theme == ThemeMode::System
-                        && let Some(system) = window.theme()
-                    {
-                        self.system_theme = system;
-                    }
+                    window.set_theme(window_theme(theme, read));
+                }
+                // macOS reports no system change while the window has a theme of its own.
+                if theme == ThemeMode::System
+                    && let Some(system) = read.or_else(|| self.window.as_ref()?.theme())
+                {
+                    self.system_theme = system;
                 }
                 self.source_paint_key = None;
                 self.request_preview_relayout();

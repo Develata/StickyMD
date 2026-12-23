@@ -19,7 +19,7 @@ use stickymd_app::ports::{
 };
 use stickymd_render::image::PreviewImageSource;
 use stickymd_render::preview::LinkKind;
-use winit::window::{Window, WindowAttributes};
+use winit::window::{Theme, Window, WindowAttributes};
 
 use crate::host::{CaretOverlay, EventSink, Host, PresentFacts, StartupProbe, TrayHost};
 use crate::input::Keymap;
@@ -122,6 +122,8 @@ pub struct FakeHost {
     pub presents_frames: bool,
     /// What the next `present_frame` calls answer, one per call, before `Presented`.
     pub present_answers: VecDeque<crate::host::PresentOutcome>,
+    /// The theme this host reads itself (Windows does); `None` leaves it to the window.
+    pub system_theme: Option<Theme>,
     pub keymap: Keymap,
     /// Goes when the host goes: a test's probe of the drop order.
     pub dropped_with_host: Option<Box<dyn Any>>,
@@ -161,6 +163,7 @@ impl Default for FakeHost {
             releases_hidden_frames: false,
             presents_frames: false,
             present_answers: VecDeque::new(),
+            system_theme: None,
             keymap: Keymap::ctrl_standard(),
             dropped_with_host: None,
         }
@@ -337,6 +340,10 @@ impl Host for FakeHost {
     }
 
     fn window_created(&mut self, _window: &Arc<Window>) {}
+
+    fn system_theme(&self) -> Option<Theme> {
+        self.system_theme
+    }
 
     fn keymap(&self) -> &Keymap {
         &self.keymap
