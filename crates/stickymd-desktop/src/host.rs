@@ -168,6 +168,11 @@ pub trait Host:
     /// file events keeps at most one in the event queue.
     fn acknowledge_watch(&mut self);
 
+    /// The system's input method gives up the composition it holds in the window, without a result
+    /// the note would take: the shell has the text (plan 07 #composition-kept). Called while the
+    /// IME is still allowed; without a composition nothing happens.
+    fn discard_composition(&mut self);
+
     fn caret_overlay(&mut self) -> Option<&mut dyn CaretOverlay> {
         None
     }

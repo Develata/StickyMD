@@ -18,6 +18,15 @@ use stickymd_app::session::ZoomInput;
 
 impl<H: Host> DesktopShell<H> {
     pub(super) fn handle_mouse_button(&mut self, state: ElementState, button: MouseButton) {
+        self.route_mouse_button(state, button);
+        // After everything the release does with the frame on screen, which this makes stale, and
+        // whichever way it was routed.
+        if state == ElementState::Released && button == MouseButton::Left {
+            self.write_held_composition();
+        }
+    }
+
+    fn route_mouse_button(&mut self, state: ElementState, button: MouseButton) {
         // A rail press owns the pointer until its release, whatever lies under it by then.
         if state == ElementState::Released
             && button == MouseButton::Left
@@ -88,6 +97,7 @@ impl<H: Host> DesktopShell<H> {
                         }
                     );
                     self.preview_focused = true;
+                    self.hold_composition();
                     self.yield_search_keyboard();
                     self.sync_ime_allowed();
                     if !self.press_copy_rail() {
@@ -105,11 +115,12 @@ impl<H: Host> DesktopShell<H> {
                 self.yield_search_keyboard();
                 self.sync_ime_allowed();
                 // A press that ends a composition is a single one, whatever came before it.
-                if !self.app.editor.is_composing() {
+                if self.app.editor.is_composing() {
+                    self.press_source_after_composition(source_position);
+                } else {
                     self.source_clicks = source_clicks;
+                    self.press_source_selection(source_position);
                 }
-                self.app.editor.cancel_preedit();
-                self.press_source_selection(source_position);
             }
             ElementState::Released => {
                 if self.preview_dragging {
@@ -196,7 +207,7 @@ impl<H: Host> DesktopShell<H> {
             self.track_drag_autoscroll();
             return;
         }
-        if self.app.editor.dragging_selection {
+        if self.app.editor.dragging_selection && !self.press_still_settles(position) {
             self.extend_source_selection(position);
             self.track_drag_autoscroll();
         }
@@ -240,6 +251,7 @@ impl<H: Host> DesktopShell<H> {
         let Some(projection) = &self.projection else {
             return;
         };
+        self.settling_press = None;
         let hit = projection.hit_test(x, y);
         let under = projection.character_under(hit, x, y);
         let extend = self.modifiers.shift_key();

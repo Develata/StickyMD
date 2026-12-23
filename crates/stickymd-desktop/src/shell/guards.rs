@@ -26,7 +26,7 @@ impl<H: Host> DesktopShell<H> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn runtime_guards_read_both_compositions_and_focus_loss_cancels_them() {
+    fn runtime_guards_read_both_compositions_and_focus_loss_ends_them() {
         use crate::shell::headless_tests::fixture;
         use stickymd_app::interaction::ImeSignal;
         for editor in [false, true] {
@@ -66,8 +66,13 @@ mod tests {
                 assert!(!app.window_guards().window_focused);
                 assert_eq!(app.app.search.open, search);
                 assert_eq!(app.app.search.query, if search { "canonical" } else { "" });
-                assert_eq!(app.app.coordinator.snapshot(), snapshot);
-                assert!(!app.app.coordinator.view().dirty);
+                // The note keeps what was composed in it (plan 07 #composition-kept).
+                let kept = if editor { "nihao" } else { "" };
+                assert_eq!(
+                    app.app.coordinator.view().text,
+                    format!("{kept}{}", snapshot.text)
+                );
+                assert_eq!(app.app.coordinator.view().dirty, editor);
             }
         }
     }

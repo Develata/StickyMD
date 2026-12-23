@@ -24,6 +24,7 @@ use winit::window::{Window, WindowAttributes};
 use crate::platform::windows::caret_overlay::{CaretOverlayRect, toggle_caret_overlay};
 use crate::platform::windows::export_dialog::choose_markdown_export;
 use crate::platform::windows::file_watch::{FileWatchSignal, NoteDirectoryWatcher};
+use crate::platform::windows::input_method;
 use crate::platform::windows::message_box;
 use crate::platform::windows::program_dir::RuntimePaths;
 use crate::platform::windows::shell::open_target;
@@ -205,6 +206,12 @@ impl Host for WinHost {
     fn acknowledge_watch(&mut self) {
         if let Some(watcher) = &self.watcher {
             watcher.acknowledge_hint();
+        }
+    }
+
+    fn discard_composition(&mut self) {
+        if let Some(window) = &self.window {
+            input_method::discard_composition(window);
         }
     }
 

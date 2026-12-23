@@ -224,6 +224,11 @@ impl<H: Host> DesktopShell<H> {
                     self.copy_rail.press = None;
                     // Nor does a selection drag: input that comes back finds no button held.
                     self.end_selection_drags();
+                    // The text a press on Preview held goes with the press.
+                    if self.app.editor.holds_composition() {
+                        self.app.editor.cancel_preedit();
+                        self.sync_preedit();
+                    }
                     if self.controls.opacity_input_focused {
                         // Hiding or quitting takes the keyboard from the field, which commits it
                         // (plan 09) before the hide clears the popup or the quit flushes config.

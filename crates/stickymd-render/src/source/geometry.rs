@@ -224,6 +224,32 @@ impl SourceProjection {
             .map(|viewport| viewport.caret)
     }
 
+    /// The box the composition is painted in, over the text it does not move; `None` without one
+    /// or with it out of view.
+    pub fn preedit_rect(&mut self) -> Option<EditorRect> {
+        let preedit = self.preedit.clone()?;
+        if !selection_valid(&self.canonical, preedit.replacement) {
+            return None;
+        }
+        let origin = self.caret_rect(preedit.replacement.start())?;
+        let overlay = self.preedit_buffer(&preedit, origin);
+        let viewport = self.preedit_viewport(&overlay, &preedit, origin)?;
+        Some(EditorRect {
+            x: viewport.left,
+            width: self.preedit_width(&overlay, &viewport),
+            ..origin
+        })
+    }
+
+    pub(super) fn preedit_width(&self, overlay: &Buffer, viewport: &PreeditViewport) -> f32 {
+        overlay
+            .layout_runs()
+            .map(|run| run.line_w - viewport.offset)
+            .fold(0.0f32, f32::max)
+            .max(self.scale_factor * 2.0)
+            .min(viewport.right - viewport.left)
+    }
+
     pub fn ensure_caret_visible(&mut self, byte: usize) -> Result<(), SourceProjectionError> {
         let cursor = self
             .cursor_for_global(byte)

@@ -31,6 +31,9 @@ impl<H: Host> DesktopShell<H> {
     }
 
     pub(super) fn end_view_focus(&mut self) {
+        // First: ending a drag tells the window flow that the focus is gone, after which a window
+        // shown by hover takes no edit.
+        self.commit_composition();
         self.cancel_scrollbar_drag();
         self.end_selection_drags();
         self.source_clicks.reset();

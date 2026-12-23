@@ -458,8 +458,9 @@ at the adapter boundary. Action: exercise actual scroll application and both-pan
 full Preview completion admission, editor/Search focus guards, every window effect and complete
 event-pass settlement. Expected: canonical text/generation/dirty remain unchanged by scrolling;
 gutter geometry is independent of content length/zoom; empty gutters consume presses; every move
-uses cached document height; stale receipts retain frame/offset; both compositions cancel on blur
-without clearing Search query; only failed note Quit establishes its notice and each complete
+uses cached document height; stale receipts retain frame/offset; blur ends both compositions,
+writing the editor's into the note (plan 07 #composition-kept, 2026-12-24; it was cancelled before)
+and cancelling Search's without clearing its query; only failed note Quit establishes its notice and each complete
 pass settles it once after scheduled work using all three persistence barriers.
 Failure Signals: any changed canonical/session state, stale pixels or offset, surviving drag,
 latched Search composition, lost notice while a barrier remains, or settling before scheduling.

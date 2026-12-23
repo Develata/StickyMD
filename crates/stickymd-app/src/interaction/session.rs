@@ -35,6 +35,20 @@ pub enum ImeSignal {
     Commit(String),
 }
 
+/// Whose the note's composition is (plan 07 #composition-kept).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum CompositionOwner {
+    /// The input method's: its events make and end the composition.
+    #[default]
+    InputMethod,
+    /// The note's: the input method was told to give it up, and the text waits to be written.
+    /// Nothing the input method still sends reaches it.
+    Note,
+    /// Nobody's: it was written or dropped after the input method was told to give it up. A
+    /// `Commit` that still comes is late; the next composition starts with `Enabled` or a preedit.
+    Ended,
+}
+
 /// What a press selects and a drag from it extends by: one, two or three clicks.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SelectionUnit {
@@ -50,6 +64,7 @@ pub struct EditorSession {
     /// The column the last vertical movement aimed for, in pixels; any other selection drops it.
     preferred_x: Option<f32>,
     pub ime: ImeCompositionState,
+    composition_owner: CompositionOwner,
     pub dragging_selection: bool,
     /// The unit of the drag in progress, and what its press selected in that unit.
     drag_unit: SelectionUnit,
@@ -64,6 +79,7 @@ impl Default for EditorSession {
             selection: Selection::caret(0),
             preferred_x: None,
             ime: ImeCompositionState::Inactive,
+            composition_owner: CompositionOwner::InputMethod,
             dragging_selection: false,
             drag_unit: SelectionUnit::Character,
             drag_origin: 0..0,
@@ -99,6 +115,18 @@ impl EditorSession {
         generation: Generation,
         timestamp_ms: u64,
     ) -> Option<AppIntent> {
+        match self.composition_owner {
+            CompositionOwner::InputMethod => {}
+            CompositionOwner::Note => return None,
+            CompositionOwner::Ended => match &signal {
+                ImeSignal::Enabled => self.composition_owner = CompositionOwner::InputMethod,
+                ImeSignal::Preedit { text, .. } if !text.is_empty() => {
+                    self.composition_owner = CompositionOwner::InputMethod;
+                }
+                ImeSignal::Commit(_) => return None,
+                ImeSignal::Preedit { .. } | ImeSignal::Disabled => {}
+            },
+        }
         match signal {
             ImeSignal::Enabled => {
                 self.ime = ImeCompositionState::Enabled;
@@ -353,7 +381,41 @@ impl EditorSession {
         self.caret_visible = true;
     }
 
+    /// The input method no longer owns the composition; its text stays shown until
+    /// `take_composition` or `cancel_preedit`. `true` when the input method has to be told.
+    pub(crate) fn hold_composition(&mut self) -> bool {
+        let taken_over =
+            self.is_composing() && self.composition_owner == CompositionOwner::InputMethod;
+        if taken_over {
+            self.composition_owner = CompositionOwner::Note;
+        }
+        taken_over
+    }
+
+    /// Whether the composition waits to be written, out of the input method's reach.
+    pub fn holds_composition(&self) -> bool {
+        self.composition_owner == CompositionOwner::Note
+    }
+
+    /// Ends a held composition and hands over its text and what it replaces.
+    pub(crate) fn take_composition(&mut self) -> Option<(String, Selection)> {
+        if !self.holds_composition() {
+            return None;
+        }
+        self.composition_owner = CompositionOwner::Ended;
+        match std::mem::replace(&mut self.ime, ImeCompositionState::Enabled) {
+            ImeCompositionState::Preediting {
+                text, replacement, ..
+            } => Some((text, replacement)),
+            ImeCompositionState::Inactive | ImeCompositionState::Enabled => None,
+        }
+    }
+
+    /// Drops the composition, a held one too.
     pub fn cancel_preedit(&mut self) {
+        if self.holds_composition() {
+            self.composition_owner = CompositionOwner::Ended;
+        }
         self.ime = match self.ime {
             ImeCompositionState::Inactive => ImeCompositionState::Inactive,
             ImeCompositionState::Enabled | ImeCompositionState::Preediting { .. } => {

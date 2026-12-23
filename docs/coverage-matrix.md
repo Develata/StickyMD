@@ -1,10 +1,19 @@
 # coverage-matrix.md - 契约覆盖矩阵
 
+2026-12-24 离开组字时保留文字（USER 批准 2026-12-24；在分支 `claude/intelligent-montalcini-96f311`）：
+
+- **Plan：** `07` `composition-kept`；`06` `split-scroll-sync`；`09` 两个平台的实现映射。
+- **验收：** [Phase 19](acceptance-cases/phase-19.md) P19-S15 至 S17、P19-X12 至 X16，全部 Automated；真实输入法清单在该文件末尾，全部 `NOT TESTED`。
+- **代码：** 组字归谁与忽略迟到的 `Commit`（`crates/stickymd-app/src/interaction/session.rs`）；写入正文（`session/document.rs`）；
+  按下、按住与换算（`crates/stickymd-desktop/src/shell/composition.rs`）；`Host::discard_composition` 的两个 adapter
+  （`apps/stickymd-win/src/platform/windows/input_method.rs`、`apps/stickymd-mac/src/platform/macos/window.rs`）。
+- **测试：** `shell::composition_tests`。
+
 2026-12-23 Phase 19 常用编辑操作及其相互影响（USER 2026-12-23 要求解耦、自动化验收矩阵与优化；在分支 `refactor/editing-modules`）：
 
 - **Plan：** `11` `phase-19-editing-operations`；`07` `source-editor`、`source-find-replace`、`ime-semantics`、`common-editing`、`undo-grouping` 与 `06`
   `reading-position` 的新增规则（USER 批准 2026-12-23）。
-- **验收：** [Phase 19](acceptance-cases/phase-19.md) 79 行，全部 Automated；入口 `tools/smoke/phase-19.ps1` 与 `stickymd-smoke phase 19 --performance`。
+- **验收：** [Phase 19](acceptance-cases/phase-19.md) 79 行（2026-12-24 起 87 行），全部 Automated；入口 `tools/smoke/phase-19.ps1` 与 `stickymd-smoke phase 19 --performance`。
 - **代码：** 选区唯一写入口与删除意图（`crates/stickymd-app/src/interaction/session.rs`、`instruction/intent.rs`）；面板何时影响正文（`session/search.rs`）；
   正文自己的键（`crates/stickymd-desktop/src/shell/note_keys.rs`）；只排版一屏（`crates/stickymd-render/src/source/projection.rs` 的 `show_from`）；
   预览排版只有一处（`preview/pipeline.rs` 的 `lay_out`）。

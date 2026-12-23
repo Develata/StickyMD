@@ -25,6 +25,7 @@ impl AppSession {
     }
 
     pub(super) fn end_focus(&mut self, out: &mut ShellEffects) {
+        // The shell has kept the note's composition with what it owns (`commit_composition`).
         self.editor.cancel_preedit();
         // Focus loss ends either keyboard owner's provisional composition.
         // Do not depend on a later native Ime::Disabled event to release the guard.

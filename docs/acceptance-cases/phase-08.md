@@ -325,7 +325,8 @@ the adapter boundary. Action: run the application-state owners described in
 Expected: both scroll panes preserve canonical text/generation/dirty and session state;
 gutter presses are consumed, each drag update applies, all four drag endings release the
 guard, cached Preview height drives scrolling and stale receipts cannot replace pixels
-or offset. Editor and Search preedit cancel on blur while the query remains. Quit notices
+or offset. On blur the editor's preedit is written into the note (plan 07 #composition-kept,
+2026-12-24; it was cancelled before) and Search's is cancelled while the query remains. Quit notices
 follow actual effects and settle once after scheduling from the canonical note barriers.
 Failure Signals: any violated invariant, stale composition guard, or notice settled early.
 Sixteen of the 19 named mapping gaps now have actual application unit owners, subject to

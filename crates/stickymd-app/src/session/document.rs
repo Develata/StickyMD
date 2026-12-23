@@ -8,7 +8,7 @@ use crate::flow::ChangeCount;
 use crate::flow::notice::Notice;
 use crate::instruction::AppIntent;
 use crate::interaction::rules::clamp_selection;
-use stickymd_core::{DocumentSnapshot, Generation, TextDelta};
+use stickymd_core::{DocumentSnapshot, EditKind, Generation, TextDelta};
 
 use super::turns::Turn;
 use super::{AppSession, ShellEffect, ShellEffects};
@@ -21,6 +21,15 @@ pub enum ProjectionChange {
         delta: TextDelta,
     },
     FullResync(DocumentSnapshot),
+}
+
+/// Whether the views show the place of an edit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Follow {
+    /// Source reveals the caret, and Preview follows it in Split.
+    Caret,
+    /// Both stay where they are: the user is looking somewhere else.
+    Nothing,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +67,46 @@ impl AppSession {
         }
     }
 
+    /// The input method gives the note's composition up; its text stays shown for
+    /// `commit_composition` to write (plan 07 #composition-kept).
+    pub fn hold_composition(&mut self, out: &mut ShellEffects) {
+        if self.editor.hold_composition() {
+            out.push(ShellEffect::DiscardComposition);
+        }
+    }
+
+    /// Ends the note's composition and writes the text it shows where it stands, as one edit that
+    /// moves no viewport. A frozen note drops it (plan 07 #composition-kept).
+    pub fn commit_composition(&mut self, out: &mut ShellEffects) {
+        self.hold_composition(out);
+        let Some((inserted, selection)) = self.editor.take_composition() else {
+            return;
+        };
+        if !self.takes_edits() {
+            out.push(ShellEffect::SelectionChanged);
+            return;
+        }
+        let intent = AppIntent::Edit {
+            expected_generation: self.coordinator.view().generation,
+            selection,
+            inserted,
+            kind: EditKind::ImeCommit,
+            timestamp_ms: self.now_ms(),
+        };
+        match self.coordinator.dispatch(intent) {
+            Ok(effect) => self.apply_effect(effect, Follow::Nothing, out),
+            Err(error) => {
+                self.show_notice(Notice::editor_failure(&error), out);
+                out.push(ShellEffect::SelectionChanged);
+            }
+        }
+    }
+
     pub fn apply_app_effect(&mut self, effect: AppEffect, out: &mut ShellEffects) {
+        self.apply_effect(effect, Follow::Caret, out);
+    }
+
+    fn apply_effect(&mut self, effect: AppEffect, follow: Follow, out: &mut ShellEffects) {
         match effect {
             AppEffect::DocumentChanged {
                 generation,
@@ -77,7 +125,7 @@ impl AppSession {
                     .on_document_changed(self.now_ms(), generation);
                 out.push(ShellEffect::PreviewDocumentChanged(
                     generation,
-                    Some(selection.active.byte),
+                    (follow == Follow::Caret).then_some(selection.active.byte),
                 ));
                 out.turn(Turn::DocumentAccepted {
                     generation,
@@ -87,7 +135,10 @@ impl AppSession {
                     generation,
                     delta,
                 }));
-                out.push(ShellEffect::PresentationChanged);
+                out.push(match follow {
+                    Follow::Caret => ShellEffect::PresentationChanged,
+                    Follow::Nothing => ShellEffect::SelectionChanged,
+                });
                 out.push(ShellEffect::TitleDirty);
                 if !asset_effects.is_empty() {
                     out.turn(Turn::AssetEffects {

@@ -34,7 +34,10 @@ impl<H: Host> DesktopShell<H> {
             .app
             .mutation_allowed(self.preview_focused, self.shell_input_enabled)
         {
-            self.app.editor.cancel_preedit();
+            // What a press on Preview holds is out of the input method's reach (`composition.rs`).
+            if !self.app.editor.holds_composition() {
+                self.app.editor.cancel_preedit();
+            }
             self.sync_preedit();
             return;
         }

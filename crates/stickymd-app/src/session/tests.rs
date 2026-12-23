@@ -149,6 +149,7 @@ fn label(effect: &ShellEffect) -> String {
         ShellEffect::PresentationChanged => "PresentationChanged".to_owned(),
         ShellEffect::ViewModeChanged { to, .. } => format!("ViewModeChanged({to:?})"),
         ShellEffect::SelectionChanged => "SelectionChanged".to_owned(),
+        ShellEffect::DiscardComposition => "DiscardComposition".to_owned(),
         ShellEffect::KeyboardOwnerChanged => "KeyboardOwnerChanged".to_owned(),
         ShellEffect::SourceFocused => "SourceFocused".to_owned(),
         ShellEffect::ImeAreaChanged => "ImeAreaChanged".to_owned(),
