@@ -1365,14 +1365,6 @@ fn written_ahead_of_code(path: &Path) -> bool {
         .is_some_and(|name| name == "phase-16.md" || name == "phase-17.md" || name == "phase-18.md")
 }
 
-/// The Phase 7 rows whose receipts measured an image cache that was not full (USER 2026-12-22, plan
-/// 11 #resource-image-saturation): they wait for a run on the Windows desktop, and readiness
-/// refuses them until then. Drop a row from here once it has passed.
-fn waits_for_a_new_measurement(path: &Path, id: &str) -> bool {
-    path.file_name().is_some_and(|name| name == "phase-07.md")
-        && matches!(id, "P07-A19" | "P07-D100" | "P07-D102")
-}
-
 fn read_matrix_rows(path: &Path) -> Result<Vec<MatrixRow>, String> {
     matrix_rows(&read_text(path)?, path)
 }
@@ -1420,7 +1412,6 @@ fn matrix_rows(content: &str, path: &Path) -> Result<Vec<MatrixRow>, String> {
             // not run stay `NOT TESTED`); only Phase 16 W15/W16 keep an in-matrix waiver without a
             // mode. Readiness still refuses a waiting automated row when its phase is judged.
             "Automated" if status == "NOT TESTED" && written_ahead_of_code(path) => {}
-            "Automated" if status == "NOT TESTED" && waits_for_a_new_measurement(path, row.id) => {}
             "—" if status == "USER 豁免" && allows_matrix_waiver(path, row.id) => {}
             // The acceptance ladder of the macOS matrix (plan 11 #phase-16-macos-host): agents
             // judge `Agent` rows; the USER judges `Review` rows from screenshots or video. Until
@@ -1817,11 +1808,6 @@ mod tests {
         }
         assert_eq!(matrix_rows(&waiting, ahead).unwrap().len(), 1);
         assert!(matrix_rows(&waived, ahead).is_err());
-        // Three rows of Phase 7 wait for a new measurement, and none beside them.
-        let images = std::path::Path::new("phase-07.md");
-        assert!(matrix_rows(&waiting.replace("P16-S06", "P07-A19"), images).is_ok());
-        assert!(matrix_rows(&waiting.replace("P16-S06", "P07-A19"), other).is_err());
-        assert!(matrix_rows(&waiting.replace("P16-S06", "P07-A18"), images).is_err());
         let ladder = format!(
             "{header}| P16-W05 | act | Agent | waits | NOT TESTED |\n\
              | P16-W06 | act | Agent | capture failed | BLOCKED |\n\

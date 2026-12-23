@@ -161,7 +161,7 @@ parser/layout/font crates完成 native math projection。项目采用审计过�
 不能从 headless 测试推断主观视觉。Phase 7 的 managed image、bounded decode/cache 和 portable
 export 同样由 Rust smoke CLI 持有；无图片/懒加载/4K/填满 cache 的进程资源矩阵及标准 Windows
 clipboard/export/recovery/asset-safety 路径已进入 exact automation。填满 cache 的场景自 2026-12-22 起先滚过全部图片，
-尚未在 Windows 上重测（`phase-07.md` P07-A19）。
+2026-12-23 在 Windows 上重测通过（`phase-07.md` P07-A19）。
 
 Phase 8 将桌面窗口行为收口为一个平台无关 reducer：
 

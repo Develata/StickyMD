@@ -233,3 +233,10 @@ Windows 的资源运行不固定 DPI，只记录它（`docs/plan/10_performance_
 - 三行的说明写历史读数为 0.8–7.0 MiB：上文的 1.9–7.0 只计了 Preview，Split 在 100% 下是 0.84 MiB。
 
 滚轮注入只在 Windows 上编译与运行，本机只检查过它能编译。
+
+## Resolution 补记（2026-12-24）：Windows 已测
+
+2026-12-23 在 Windows 桌面上于 `bf94e9a` 用 `phase 07 --resources` 跑完十个场景，每个两次，全部通过，三个滚动场景的格数与规定一致（[报告](2026-12-23-windows-combined-check.md)）。
+P07-A19、P07-D100 与 P07-D102 据此改为 `AUTOMATED PASS`，`governance.rs` 中允许它们等待的例外随之删除。
+
+释放场景在切回 Source 之后为 13.3–13.4 MiB，同一次运行中没有图片的 Source 为 8.6 MiB。是否给它设上限仍未决定；同一程序的读数随输入法相差约 5 MiB，设上限之前应先固定输入法。
