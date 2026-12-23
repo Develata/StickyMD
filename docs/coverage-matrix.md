@@ -3,7 +3,7 @@
 2026-12-24 离开组字时保留文字（USER 批准 2026-12-24；在分支 `claude/intelligent-montalcini-96f311`）：
 
 - **Plan：** `07` `composition-kept`；`06` `split-scroll-sync`；`09` 两个平台的实现映射。
-- **验收：** [Phase 19](acceptance-cases/phase-19.md) P19-S15 至 S17、P19-X12 至 X16，全部 Automated；真实输入法清单在该文件末尾，全部 `NOT TESTED`。
+- **验收：** [Phase 19](acceptance-cases/phase-19.md) P19-S15 至 S17、P19-X12 至 X16，全部 Automated；真实输入法清单与结果在该文件末尾：Windows 于 2026-12-24 脚本实测，macOS `NOT TESTED`。
 - **代码：** 组字归谁与忽略迟到的 `Commit`（`crates/stickymd-app/src/interaction/session.rs`）；写入正文（`session/document.rs`）；
   按下、按住与换算（`crates/stickymd-desktop/src/shell/composition.rs`）；`Host::discard_composition` 的两个 adapter
   （`apps/stickymd-win/src/platform/windows/input_method.rs`、`apps/stickymd-mac/src/platform/macos/window.rs`）。
