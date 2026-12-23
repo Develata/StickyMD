@@ -32,7 +32,6 @@ fn main() -> std::process::ExitCode {
     use platform::windows::single_instance::{InstanceDisposition, SingleInstanceGuard};
     use startup::StartupDiagnostics;
     use startup::{BootstrapMilestone, bootstrap_observed};
-    use std::sync::{Arc, Mutex};
     use std::time::Instant;
     use stickymd_app::execution::{IoCompletion, PersistenceWorker};
     use stickymd_app::flow::reconcile_at_startup;
@@ -78,19 +77,8 @@ fn main() -> std::process::ExitCode {
         bootstrap.warnings.push(warning);
     }
 
-    let native_sink: Arc<Mutex<Option<EventSink>>> = Arc::new(Mutex::new(None));
-    let native_sink_for_hook = Arc::clone(&native_sink);
     let mut event_loop_builder = EventLoop::<DesktopEvent>::with_user_event();
-    event_loop_builder.with_msg_hook(move |message| {
-        let action = platform::windows::native_message::handle_message(message);
-        if let Some(signal) = action.signal
-            && let Ok(sink) = native_sink_for_hook.lock()
-            && let Some(sink) = sink.as_ref()
-        {
-            sink.post(DesktopEvent::Host(signal));
-        }
-        action.handled
-    });
+    event_loop_builder.with_msg_hook(platform::windows::native_message::repair_drag_message);
     let event_loop = match event_loop_builder.build() {
         Ok(event_loop) => event_loop,
         Err(error) => fatal_startup(&format!("无法创建事件循环：{error}")),
@@ -100,9 +88,6 @@ fn main() -> std::process::ExitCode {
     let sink = EventSink::new(move |event| {
         let _ = proxy.send_event(event);
     });
-    if let Ok(mut slot) = native_sink.lock() {
-        *slot = Some(sink.clone());
-    }
     let wake_sink = sink.clone();
     if let Err(error) = instance.start_listener(move || {
         wake_sink.post(DesktopEvent::Host(HostSignal::ShowRequested));

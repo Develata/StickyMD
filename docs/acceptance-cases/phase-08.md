@@ -299,8 +299,8 @@ This supplements the frozen rows above; their statuses are unchanged, and P08-M0
   a changed theme is painted once and only while System is chosen; under high contrast winit's answer holds, as before.
 - Automated entry: `cargo test -p stickymd-desktop --locked -- system_theme` (the shared boundary, painted pixels
   included). Status: `AUTOMATED PASS` (macOS, 2026-12-24).
-- Automated entry, Windows only: `cargo test -p stickymd-win --locked -- system_theme` (the mapping, a real read, and a
-  sent `WM_SETTINGCHANGE` that reaches the sink). Status: `NOT TESTED`; it was only compiled.
+- Automated entry, Windows only: `cargo test -p stickymd-win --locked -- system_theme phase8_sent_messages` (the mapping,
+  a real read, and a sent `WM_SETTINGCHANGE` that reaches the sink). Status: `NOT TESTED`; it was only compiled.
 - Windows check, status `NOT TESTED`. Use Settings > Personalization > Colors > Custom and change only the app mode,
   leaving the Windows mode alone:
   1. System chosen, window shown: Light to Dark, then Dark to Light. Paper, text, Preview, toolbar and the window's edge
@@ -314,8 +314,41 @@ This supplements the frozen rows above; their statuses are unchanged, and P08-M0
      the same colours; write down which.
   7. Compare the startup time and the private bytes of an empty note with a build without this change.
 - Failure Signals: a step that shows the previous colour means that the signal did not arrive or that Windows still gave
-  the old colour when it was read. A debug build started from a terminal prints `system theme changes are not watched` or
-  `the system theme could not be read` when one of the two calls failed.
+  the old colour when it was read. A debug build started from a terminal prints `system theme and display changes are not
+  watched` or `the system theme could not be read` when one of the two calls failed.
+
+## 2026-12-24 display-change and resume messages
+
+This supplements the frozen rows above; their statuses are unchanged, and P08-M10 and P08-D138 stay `NOT TESTED`.
+
+- Contract: [`09`](../plan/09_windows_shell.md), the multi-display section: a display removed while the program runs, a
+  switch of the primary display, and sleep and wake are followed.
+- Defect, found by reading: the host looked for `WM_DISPLAYCHANGE` and `WM_POWERBROADCAST` in winit's message hook, which
+  sees only messages taken from the queue. Windows documents the
+  [first](https://learn.microsoft.com/windows/win32/gdi/wm-displaychange) as sent to top-level windows, so the hook never
+  got it. For the [second](https://learn.microsoft.com/windows/win32/power/wm-powerbroadcast) this is inferred: it goes to
+  the window procedure and asks for a return value. Only a change of the window's DPI led to a recovery.
+- P08-D091 rested on a test that built the message by hand, so it never showed that the message arrives. The test below
+  replaces it.
+- Expected: the window's one subclass posts `DisplayTopologyChanged` for a display change and for
+  `PBT_APMRESUMEAUTOMATIC`, and for no other power event.
+- Automated entry, Windows only: `cargo test -p stickymd-win --locked -- phase8_sent_messages` (each message sent to a
+  real hidden window). Status: `NOT TESTED`; it was only compiled.
+- Known and open: a recovery opens a note collapsed at its edge, by design, but starts no collapse timer. The note then
+  stays open, after every wake too, until another event refreshes the guards. macOS shares this code.
+- Known and open: a recovery onto the primary display also saves that display as the note's own. A second display that is
+  only switched off or slow to wake can count as removed; the note then stays on the primary one when it comes back.
+- Windows check, status `NOT TESTED`. Steps 1 to 3 need two displays with the same scale:
+  1. Note floating on the second display: unplug it. The note is fully visible on the remaining display. Plug it in
+     again, and once more only switch it off and on; write down where the note is each time.
+  2. Note docked and collapsed on the second display: unplug it. The note is on the same edge of the remaining display.
+  3. Note in the tray, last shown on the second display: unplug it, then show the note. It is fully visible.
+  4. Note docked at the right edge: lower the resolution, then restore it. The note stays on the edge both times,
+     neither under the taskbar nor away from it.
+  5. Sleep and wake with the note floating, then docked and collapsed. It is reachable and accepts text; write down
+     whether the collapsed one opened and whether it closed again, and what `powercfg /a` lists as the sleep states.
+- Failure Signals: a note left outside every display, or one that moves only after a drag or a restart, means that the
+  signal did not arrive.
 
 ## Current Phase Gate
 

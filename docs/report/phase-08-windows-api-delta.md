@@ -10,7 +10,8 @@ Phase 8 adds only the native capabilities needed for the desktop shell. All call
 | `QueryDisplayConfig` | enumerate active CCD paths | yes | `monitor.rs` |
 | `DisplayConfigGetDeviceInfo` | map GDI source names to stable device paths | yes | `monitor.rs` |
 | `GetMonitorInfoW` | obtain signed taskbar-excluded `rcWork` | yes | `monitor.rs` |
-| winit Windows message hook | translate display/resume facts and repair winit's malformed synthetic non-client drag payload | yes | `native_message.rs` |
+| winit Windows message hook | repair winit's malformed synthetic non-client drag payload | yes | `native_message.rs` |
+| `SetWindowSubclass` / `DefSubclassProc` / `RemoveWindowSubclass` | read the settings, display and resume messages, which Windows sends past the hook (2026-12-24) | yes | `native_message.rs` |
 | `GetWindowLongPtrW` / `SetWindowLongPtrW` | preserve and update only `WS_EX_LAYERED` | yes | `window_opacity.rs` |
 | `SetLayeredWindowAttributes` | apply whole-window alpha | yes | `window_opacity.rs` |
 | `SetWindowPos` | apply configured or temporary topmost without activation | yes | `window_topmost.rs` |

@@ -293,6 +293,7 @@ floating_x_ratio、floating_y_ratio
 | 文件剪贴板 | `CF_HDROP` |
 | 链接打开 | Windows Shell |
 | 系统主题变化 | 主题变化事件/注册表监听 |
+| 显示器变化 | 主窗口子类接收 `WM_DISPLAYCHANGE` 与 `WM_POWERBROADCAST`（`PBT_APMRESUMEAUTOMATIC`），转 `DisplayTopologyChanged`；系统直接发送到窗口过程，winit 的消息钩子收不到 |
 | session shutdown | 系统会话通知 |
 | 外部文件监听 | notify 的 Windows backend；回调只发轻量事件 |
 
