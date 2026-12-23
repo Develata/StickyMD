@@ -126,8 +126,11 @@ fn select_before_replace(
     checks: &mut Checks,
 ) -> Result<(), String> {
     open_replace(window)?;
-    // The normal Source click collapses its selection while the Search remains open.
+    // The normal Source click collapses its selection and takes the keyboard while the Search
+    // remains open. Ctrl+F gives the keyboard back without moving the query, the active match or
+    // the selection, so the first Replace only selects.
     input::focus_source_editor(window)?;
+    input::press_find(window)?;
     input::press_control_enter(window)?;
     unchanged(program, window, ORIGINAL)?;
     checks.record("search-select-before-replace", &[]);
