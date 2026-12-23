@@ -749,7 +749,7 @@ fn phase8_a_system_theme_change_shows_only_while_it_is_followed() {
     );
     assert_eq!(app.app.config.current().theme, ThemeMode::System);
     app.pending_redraw = PendingRedraw::None;
-    app.apply_system_theme(Theme::Dark);
+    app.apply_system_theme(Some(Theme::Dark));
     assert!(app.resolved_dark_theme());
     assert_eq!(app.pending_redraw, PendingRedraw::Full);
 
@@ -758,7 +758,7 @@ fn phase8_a_system_theme_change_shows_only_while_it_is_followed() {
         .update(|c| c.theme = ThemeMode::Dark)
         .unwrap();
     app.pending_redraw = PendingRedraw::None;
-    app.apply_system_theme(Theme::Light);
+    app.apply_system_theme(Some(Theme::Light));
     assert!(app.resolved_dark_theme());
     assert_eq!(app.pending_redraw, PendingRedraw::None);
 

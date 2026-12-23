@@ -119,7 +119,7 @@ fn main() -> std::process::ExitCode {
     };
     let started = Instant::now();
     let (session, warnings) = bootstrap.into_session(worker, started);
-    let host = WinHost::new(paths, instance, startup_diagnostics);
+    let host = WinHost::new(paths, instance, startup_diagnostics, sink.clone());
     let mut app = DesktopShell::new(host, session, sink, started, warnings);
     let outcome = event_loop.run_app(&mut app);
     let diagnostic_exit_code = app.host().startup_diagnostic_exit_code();
