@@ -4,7 +4,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::status::success_status;
 use super::{Lookup, ModuleId, compatible_success, lookup, record_success, record_success_at};
@@ -21,14 +20,7 @@ struct ReleaseClone {
 
 impl ReleaseClone {
     fn new() -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock")
-            .as_nanos();
-        let base = std::env::temp_dir().join(format!(
-            "stickymd-ledger-reuse-{}-{nonce}",
-            std::process::id()
-        ));
+        let base = crate::temp_path::unique("ledger-reuse");
         let clone = Self {
             main: base.join("main"),
             linked: base.join("release-worktree"),

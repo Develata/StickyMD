@@ -2,7 +2,6 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::super::record::LedgerRecord;
 use super::{LedgerStore, RETAINED_RECORDS};
@@ -11,14 +10,7 @@ struct TempStore(PathBuf);
 
 impl TempStore {
     fn new() -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        Self(std::env::temp_dir().join(format!(
-            "stickymd-ledger-store-{}-{nonce}",
-            std::process::id()
-        )))
+        Self(crate::temp_path::unique("ledger-store"))
     }
 
     fn store(&self) -> LedgerStore {

@@ -5,14 +5,7 @@ use std::{cell::Cell, fs, path::PathBuf};
 struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "stickymd-shared-tests-{}-{nonce}",
-            std::process::id()
-        ));
+        let path = crate::temp_path::unique("shared-tests");
         fs::create_dir(&path).unwrap();
         Self(path)
     }

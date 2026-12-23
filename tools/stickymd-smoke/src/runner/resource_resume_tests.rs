@@ -6,23 +6,12 @@ use crate::{
     cli::ResourceModule,
     resource_plan::{self, progress::Console},
 };
-use std::{
-    fs,
-    path::PathBuf,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{fs, path::PathBuf};
 
 struct Root(PathBuf);
 impl Root {
     fn new() -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "stickymd-failure-first-{}-{nonce}",
-            std::process::id()
-        ));
+        let path = crate::temp_path::unique("failure-first");
         fs::create_dir(&path).unwrap();
         Self(path)
     }
