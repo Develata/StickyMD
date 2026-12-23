@@ -12,7 +12,7 @@ use winit::window::CursorIcon;
 use super::DesktopShell;
 use super::pointer::WHEEL_LINE_PIXELS;
 use crate::host::Host;
-use crate::input::KeyCommand;
+use crate::input::{ClipboardAlias, KeyCommand};
 use crate::preview::{pane_local, view_cursor};
 use crate::scroll::{ScrollPane, page_pixels};
 use stickymd_app::flow::notice::Notice;
@@ -54,6 +54,18 @@ impl<H: Host> DesktopShell<H> {
         shortcut: bool,
         shift: bool,
     ) {
+        // While Preview is pressed it holds the note's composition, which these end as in the note.
+        if self.app.editor.holds_composition()
+            && (matches!(command, Some(KeyCommand::Undo | KeyCommand::Redo))
+                || matches!(
+                    self.clipboard_command(code, shortcut, shift),
+                    Some(ClipboardAlias::Cut | ClipboardAlias::Paste)
+                ))
+        {
+            self.drop_composition();
+            self.after_caret_move();
+            return;
+        }
         let chorded = shortcut || self.modifiers.alt_key() || self.modifiers.super_key();
         match preview_command(code, command, shortcut, chorded, shift) {
             PreviewCommand::None => {}

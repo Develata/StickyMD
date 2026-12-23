@@ -241,6 +241,15 @@ impl SourceProjection {
         })
     }
 
+    /// The right edge of the text on the row at `y_px`; past it the row is blank.
+    pub fn row_end(&self, y_px: f32) -> Option<f32> {
+        let y = y_px - self.padding();
+        self.buffer
+            .layout_runs()
+            .find(|run| (run.line_top..run.line_top + run.line_height).contains(&y))
+            .map(|run| run.line_w + self.padding())
+    }
+
     pub(super) fn preedit_width(&self, overlay: &Buffer, viewport: &PreeditViewport) -> f32 {
         overlay
             .layout_runs()

@@ -8,7 +8,7 @@ use crate::flow::ChangeCount;
 use crate::flow::notice::Notice;
 use crate::instruction::AppIntent;
 use crate::interaction::rules::clamp_selection;
-use stickymd_core::{DocumentSnapshot, EditKind, Generation, TextDelta};
+use stickymd_core::{DocumentSnapshot, EditKind, Generation, Selection, TextDelta};
 
 use super::turns::Turn;
 use super::{AppSession, ShellEffect, ShellEffects};
@@ -76,15 +76,18 @@ impl AppSession {
     }
 
     /// Ends the note's composition and writes the text it shows where it stands, as one edit that
-    /// moves no viewport. A frozen note drops it (plan 07 #composition-kept).
-    pub fn commit_composition(&mut self, out: &mut ShellEffects) {
+    /// moves no viewport. `true` when the text then stands there. It is dropped when the note is
+    /// frozen, and when no undo could bring back what it replaces: the user did not commit it
+    /// (plan 07 #composition-kept).
+    pub fn commit_composition(&mut self, out: &mut ShellEffects) -> bool {
         self.hold_composition(out);
         let Some((inserted, selection)) = self.editor.take_composition() else {
-            return;
+            return false;
         };
-        if !self.takes_edits() {
-            out.push(ShellEffect::SelectionChanged);
-            return;
+        // What the composition showed goes, whether or not the note changes.
+        out.push(ShellEffect::SelectionChanged);
+        if !self.takes_edits() || !self.coordinator.can_undo_replacing(selection, &inserted) {
+            return false;
         }
         let intent = AppIntent::Edit {
             expected_generation: self.coordinator.view().generation,
@@ -94,12 +97,15 @@ impl AppSession {
             timestamp_ms: self.now_ms(),
         };
         match self.coordinator.dispatch(intent) {
+            // The same text stood there: it is replaced all the same, so nothing stays selected.
+            Ok(AppEffect::NoOp) => self.editor.select(Selection::caret(selection.end())),
             Ok(effect) => self.apply_effect(effect, Follow::Nothing, out),
             Err(error) => {
                 self.show_notice(Notice::editor_failure(&error), out);
-                out.push(ShellEffect::SelectionChanged);
+                return false;
             }
         }
+        true
     }
 
     pub fn apply_app_effect(&mut self, effect: AppEffect, out: &mut ShellEffects) {

@@ -22,7 +22,7 @@ use crate::assets::{
 use crate::edit::{EditOutcome, RedoOutcome, TextDelta, UndoOutcome};
 use crate::selection::position_is_valid;
 use crate::text_store::{StringTextStore, TextStore, validate_range};
-use crate::undo::{UndoEntry, UndoManager};
+use crate::undo::{MAX_UNDO_BYTES, UndoEntry, UndoManager, entry_bytes};
 use crate::{
     CursorSnapshot, DocumentError, DocumentSnapshot, EditRequest, Generation, Hash32, LineEnding,
 };
@@ -111,6 +111,18 @@ impl DocumentState {
 
     pub fn text_for_disk(&self) -> String {
         self.line_ending.apply(self.store.as_str())
+    }
+
+    /// Whether one undo would take back replacing `range` by `inserted`: `edit` records no entry
+    /// past the history's budget, and clears the rest. O(the text replaced and inserted).
+    pub fn can_undo_replacing(&self, range: Range<usize>, inserted: &str) -> bool {
+        let (_, asset_effects) = reference_changes_after_replace(
+            self.store.as_str(),
+            &range,
+            inserted,
+            &self.managed_ref_counts,
+        );
+        entry_bytes(range.len(), inserted.len(), &asset_effects) <= MAX_UNDO_BYTES
     }
 
     /// Apply one typed edit request.
@@ -614,6 +626,31 @@ mod tests {
         assert!(!outcome.undo_recorded);
         assert!(!doc.can_undo());
         assert_eq!(doc.undo.history_bytes(), 0);
+    }
+
+    /// The question and the recording use one budget, at its very edge and with managed images.
+    #[test]
+    fn can_undo_replacing_says_what_the_history_then_does() {
+        let name = format!("stickymd-{}.png", "a".repeat(64));
+        let image = format!("![](assets/{name})");
+        for (text, assets) in [("", 0), (image.as_str(), name.len() + 32)] {
+            let most = MAX_UNDO_BYTES - 128 - "ni".len() - assets;
+            for (len, undoable) in [(most, true), (most + 1, false)] {
+                let whole = format!("{text}{}", " ".repeat(len - text.len()));
+                let mut doc = DocumentState::loaded(&whole, LineEnding::Lf, None);
+                assert_eq!(doc.can_undo_replacing(0..len, "ni"), undoable);
+                let edit = request(
+                    &doc,
+                    0..len,
+                    "ni".to_owned(),
+                    CursorSnapshot::caret(0),
+                    CursorSnapshot::caret(2),
+                    EditKind::ImeCommit,
+                    0,
+                );
+                assert_eq!(doc.edit(edit).unwrap().undo_recorded, undoable);
+            }
+        }
     }
 
     #[test]

@@ -125,6 +125,19 @@ fn a_press_beside_the_composition_goes_to_its_near_side() {
         assert_eq!(note(&app), "oneni'hao");
         assert_eq!(app.app.editor.selection, Selection::caret(9), "{below}");
     }
+    // Past a composition that covers the end of its line, which a wider one shows as blank.
+    let mut app = composing("ab\ncd", Selection::caret(1));
+    let box_ = app.projection.as_mut().unwrap().preedit_rect().unwrap();
+    let at = in_source(&app, box_.x + box_.width + 5.0, box_.y + 3.0);
+    press_at(&mut app, at);
+    assert_eq!(note(&app), "ani'haob\ncd");
+    assert_eq!(app.app.editor.selection, Selection::caret(7));
+    // With text to be seen after it, the blank past the line is the line's end as ever.
+    let mut app = composing("ab two three four", Selection::caret(1));
+    let end = app.projection.as_ref().unwrap().caret_rect(17).unwrap();
+    let at = in_source(&app, end.x + 20.0, end.y + 3.0);
+    press_at(&mut app, at);
+    assert_eq!(app.app.editor.selection, Selection::caret(23));
     // The trailing half of the character before it.
     let mut app = composing("one two", Selection::caret(3));
     let caret = app.projection.as_ref().unwrap().caret_rect(3).unwrap();
@@ -449,4 +462,103 @@ fn a_change_under_a_held_composition_loses_nothing() {
         app.preview_selection,
         PreviewSelection::caret(app.preview_selection.active)
     );
+}
+
+/// Text that is the same as what it replaces changes nothing, but it is no longer selected: what
+/// is typed next goes after it.
+#[test]
+fn a_composition_of_the_very_text_it_replaces_ends_the_selection() {
+    let text = "one ni'hao two three four";
+    let selected = Selection::new(4, 10);
+    let mut app = composing(text, selected);
+    let before = generation(&app);
+    app.apply_focus_change(false);
+    assert_eq!(generation(&app), before);
+    assert_eq!(app.app.editor.selection, Selection::caret(10));
+    app.apply_focus_change(true);
+    plain(&mut app, KeyCode::KeyX, Some("x"));
+    assert_eq!(note(&app), "one ni'haox two three four");
+    // A Shift press extends from its end, as after a write.
+    let mut app = composing(text, selected);
+    let at = beside(&mut app, 16);
+    app.modifiers = ModifiersState::SHIFT;
+    press_at(&mut app, at);
+    assert_eq!(app.app.editor.selection, Selection::new(10, 16));
+    // Held by a press on Preview, nothing of it stays painted.
+    let (mut app, _) = split_with_preview("one ni'hao\n\nthree");
+    app.app.editor.selection = selected;
+    compose(&mut app);
+    let at = in_preview(&app, "three");
+    app.handle_cursor_moved(at);
+    app.handle_mouse_button(ElementState::Pressed, MouseButton::Left);
+    late_events(&mut app);
+    assert!(app.projection.as_ref().unwrap().preedit().is_some());
+    app.handle_mouse_button(ElementState::Released, MouseButton::Left);
+    assert!(app.projection.as_ref().unwrap().preedit().is_none());
+    assert_eq!(note(&app), "one ni'hao\n\nthree");
+}
+
+/// The user did not commit the text, so it never replaces what no undo could bring back.
+#[test]
+fn a_composition_over_more_than_undo_holds_is_dropped() {
+    let line = format!("{}\n", "x".repeat(1023));
+    let text = line.repeat(4 * 1024);
+    let mut app = drawn(in_view("one", ViewMode::Source));
+    let generation_ = app.app.coordinator().view().generation;
+    app.dispatch(AppIntent::Edit {
+        expected_generation: generation_,
+        selection: Selection::new(0, 3),
+        inserted: text.clone(),
+        kind: stickymd_core::EditKind::Paste,
+        timestamp_ms: 1,
+    });
+    app.app.editor.selection = Selection::new(0, text.len());
+    compose(&mut app);
+    let before = generation(&app);
+    app.apply_focus_change(false);
+    assert_eq!(generation(&app), before);
+    assert!(note(&app) == text);
+    assert!(!app.app.editor.is_composing());
+    assert_eq!(discards(&app), 1);
+}
+
+/// While Preview is pressed the keys that end a composition in the note end the held one.
+#[test]
+fn the_keys_that_cancel_a_composition_drop_a_held_one() {
+    for (code, kept) in [
+        (KeyCode::KeyZ, false),
+        (KeyCode::KeyY, false),
+        (KeyCode::KeyX, false),
+        (KeyCode::KeyV, false),
+        (KeyCode::KeyC, true),
+    ] {
+        let (mut app, _) = split_with_preview("one two\n\nthree");
+        app.app.editor.selection = Selection::caret(4);
+        compose(&mut app);
+        let at = in_preview(&app, "three");
+        app.handle_cursor_moved(at);
+        app.handle_mouse_button(ElementState::Pressed, MouseButton::Left);
+        press_key(&mut app, ModifiersState::CONTROL, code, None);
+        assert_eq!(app.app.editor.is_composing(), kept, "{code:?}");
+        app.handle_mouse_button(ElementState::Released, MouseButton::Left);
+        late_events(&mut app);
+        let expected = if kept {
+            "one ni'haotwo\n\nthree"
+        } else {
+            "one two\n\nthree"
+        };
+        assert_eq!(note(&app), expected, "{code:?}");
+    }
+}
+
+/// A quit drops the composition, so one that is cancelled leaves nothing for a later focus loss.
+#[test]
+fn a_cancelled_quit_brings_no_composition_back() {
+    let mut app = composing("one two", Selection::caret(4));
+    app.apply_window_effect(WindowEffect::SetEditorInputEnabled(false));
+    assert!(!app.app.editor.is_composing());
+    assert!(app.projection.as_ref().unwrap().preedit().is_none());
+    app.apply_window_effect(WindowEffect::SetEditorInputEnabled(true));
+    app.apply_focus_change(false);
+    assert_eq!(note(&app), "one two");
 }

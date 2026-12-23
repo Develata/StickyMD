@@ -119,6 +119,7 @@ impl<H: Host> DesktopShell<H> {
                     self.press_source_after_composition(source_position);
                 } else {
                     self.source_clicks = source_clicks;
+                    self.end_settling_press();
                     self.press_source_selection(source_position);
                 }
             }
@@ -251,7 +252,6 @@ impl<H: Host> DesktopShell<H> {
         let Some(projection) = &self.projection else {
             return;
         };
-        self.settling_press = None;
         let hit = projection.hit_test(x, y);
         let under = projection.character_under(hit, x, y);
         let extend = self.modifiers.shift_key();

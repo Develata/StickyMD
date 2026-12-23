@@ -158,7 +158,7 @@ impl<H: Host> DesktopShell<H> {
     /// ends this way activates no link: only a release can.
     pub(super) fn end_selection_drags(&mut self) {
         self.app.editor.dragging_selection = false;
-        self.settling_press = None;
+        self.end_settling_press();
         self.preview_dragging = false;
         self.preview_press_position = None;
         self.preview_press_action = None;

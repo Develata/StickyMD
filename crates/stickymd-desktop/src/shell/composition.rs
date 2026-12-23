@@ -32,13 +32,16 @@ impl<H: Host> DesktopShell<H> {
         self.with_session(|app, _, out| app.hold_composition(out));
     }
 
-    /// Ends the note's composition, if there is one, and keeps its text in the note.
-    pub(super) fn commit_composition(&mut self) {
+    /// Ends the note's composition, if there is one, and keeps its text in the note. `true` when
+    /// the text then stands there.
+    pub(super) fn commit_composition(&mut self) -> bool {
+        let mut written = false;
         if self.app.editor.is_composing() {
-            self.with_session(|app, _, out| app.commit_composition(out));
+            self.with_session(|app, _, out| written = app.commit_composition(out));
             // The composition held the window open.
             self.refresh_window_guards();
         }
+        written
     }
 
     /// Writes what a press on Preview held. The press has ended, or was cut short.
@@ -48,15 +51,19 @@ impl<H: Host> DesktopShell<H> {
         }
     }
 
+    /// Drops the note's composition, a held one too: the input it would be written by is gone.
+    pub(super) fn drop_composition(&mut self) {
+        self.app.editor.cancel_preedit();
+        self.sync_preedit();
+    }
+
     /// A press on the note that ends its composition: a single one. The viewport stays, and until
     /// the pointer moves as far as a drag does the press selects nothing, since the write may have
     /// moved the text from under it.
     pub(super) fn press_source_after_composition(&mut self, at: (f32, f32)) {
         let target = self.press_target(at);
-        let before = self.app.coordinator().view().generation;
-        self.commit_composition();
-        // A frozen note dropped the text and moved nothing: the press lands where it is.
-        let written = self.app.coordinator().view().generation != before;
+        // Text that was dropped moved nothing: the press lands where it is.
+        let written = self.commit_composition();
         let end = self.app.editor.selection.active.byte;
         let hit = match (target, &self.projection) {
             (Some(PressTarget::Before(byte)), _) if written => byte,
@@ -75,10 +82,16 @@ impl<H: Host> DesktopShell<H> {
         let projection = self.projection.as_mut()?;
         let replaced = projection.preedit()?.replacement;
         if let Some(text) = projection.preedit_rect()
-            && (text.x..text.x + text.width).contains(&x)
             && (text.y..text.y + text.height).contains(&y)
         {
-            return Some(PressTarget::OnText);
+            let end = text.x + text.width;
+            if (text.x..end).contains(&x) {
+                return Some(PressTarget::OnText);
+            }
+            // It covers the rest of its row, which nobody aims at in the blank past it.
+            if x >= end && projection.row_end(y).is_some_and(|row| row <= end) {
+                return Some(PressTarget::After(0));
+            }
         }
         let byte = projection.hit_test(x, y);
         // At the very place of the composition only the pointer tells its two sides apart: past
@@ -97,13 +110,19 @@ impl<H: Host> DesktopShell<H> {
 
     /// Whether the press that ended a composition is still a click at `position`.
     pub(super) fn press_still_settles(&mut self, position: PhysicalPosition<f64>) -> bool {
+        let Some(start) = self.settling_press else {
+            return false;
+        };
         let scale = self.shell_dpi().unwrap_or(1.0);
-        let settles = self
-            .settling_press
-            .is_some_and(|start| !meaningful_preview_drag(start, position, scale));
+        let settles = !meaningful_preview_drag(start, position, scale);
         if !settles {
-            self.settling_press = None;
+            self.end_settling_press();
         }
         settles
+    }
+
+    /// The press is over, or was no click: the pointer selects again.
+    pub(super) fn end_settling_press(&mut self) {
+        self.settling_press = None;
     }
 }

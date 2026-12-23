@@ -411,6 +411,14 @@ impl EditorSession {
         }
     }
 
+    /// Drops the composition while it is the input method's, whose events the note does not take
+    /// now. A held one is out of the input method's reach and stays.
+    pub fn cancel_input_method_preedit(&mut self) {
+        if !self.holds_composition() {
+            self.cancel_preedit();
+        }
+    }
+
     /// Drops the composition, a held one too.
     pub fn cancel_preedit(&mut self) {
         if self.holds_composition() {
@@ -535,6 +543,60 @@ mod tests {
                 .handle_keyboard_text("你好", generation, 4)
                 .is_some()
         );
+    }
+
+    /// A held composition is the note's: only the note writes or drops it, and what the input
+    /// method sends about it is late from then on.
+    #[test]
+    fn a_held_composition_is_out_of_the_input_methods_reach() {
+        let generation = Generation::initial();
+        let preedit = |text: &str| ImeSignal::Preedit {
+            text: text.to_owned(),
+            cursor: None,
+        };
+        let sent = || {
+            [
+                preedit(""),
+                ImeSignal::Commit("你好".to_owned()),
+                preedit("hao"),
+                ImeSignal::Disabled,
+                ImeSignal::Enabled,
+            ]
+        };
+        let mut session = EditorSession {
+            selection: Selection::new(2, 5),
+            ..EditorSession::default()
+        };
+        assert!(!session.hold_composition(), "nothing to hold");
+        session.handle_ime(preedit("ni"), generation, 0);
+        assert!(session.hold_composition());
+        assert!(!session.hold_composition(), "the input method is told once");
+        for signal in sent() {
+            assert_eq!(session.handle_ime(signal, generation, 1), None);
+            session.cancel_input_method_preedit();
+            assert!(session.is_composing());
+        }
+        assert_eq!(
+            session.take_composition(),
+            Some(("ni".to_owned(), Selection::new(2, 5)))
+        );
+        assert_eq!(session.take_composition(), None);
+        // Dropped instead of taken, it leaves the same guard behind.
+        session.handle_ime(preedit("ni"), generation, 2);
+        session.hold_composition();
+        session.cancel_preedit();
+        assert!(!session.is_composing());
+        for signal in sent().into_iter().take(2) {
+            assert_eq!(session.handle_ime(signal, generation, 3), None);
+        }
+        // `Enabled` alone starts the next one: its text may come without a preedit.
+        session.handle_ime(ImeSignal::Enabled, generation, 3);
+        let next = session.handle_ime(ImeSignal::Commit("好".to_owned()), generation, 3);
+        assert!(next.is_some());
+        // The input method's own composition does go.
+        session.handle_ime(preedit("hao"), generation, 4);
+        session.cancel_input_method_preedit();
+        assert!(!session.is_composing());
     }
 
     #[test]
