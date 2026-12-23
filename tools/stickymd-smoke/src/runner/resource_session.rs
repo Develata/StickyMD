@@ -221,6 +221,65 @@ pub(super) fn append_result(
     }
 }
 
+/// Adds a group's outcome. The group may already be in the ledger, so a progress file that then
+/// cannot be written leaves its result alone and fails the command as a task of its own.
+pub(super) fn finish_group(
+    results: &mut Vec<EvidenceResult>,
+    task_name: &str,
+    outcome: Result<EvidenceResult, String>,
+    progress: Result<(), String>,
+) -> Result<(), String> {
+    let outcome = match outcome {
+        Ok(result) => append_result(results, result),
+        Err(error) => {
+            results.push(failed_task(task_name, &error));
+            Err(error)
+        }
+    };
+    let Err(error) = progress else {
+        return outcome;
+    };
+    results.push(failed_task(
+        &format!("{task_name} progress finalization"),
+        &error,
+    ));
+    let error = format!("progress finalization failed: {error}");
+    Err(match outcome {
+        Ok(()) => error,
+        Err(original) => format!("{original}; {error}"),
+    })
+}
+
+#[cfg(test)]
+mod finish_tests {
+    use super::*;
+
+    #[test]
+    fn a_progress_write_failure_never_changes_the_group_result() {
+        let passed = crate::resource_plan::tests::valid_resource_result(ResourceModule::Math);
+        let finish = |outcome, progress| {
+            let mut results = Vec::new();
+            let outcome = finish_group(&mut results, "math", outcome, progress);
+            (results, outcome)
+        };
+        let (results, outcome) = finish(Ok(passed.clone()), Ok(()));
+        outcome.unwrap();
+        assert_eq!(results, std::slice::from_ref(&passed));
+
+        let (results, outcome) = finish(Ok(passed.clone()), Err("locked".into()));
+        assert!(outcome.unwrap_err().contains("locked"));
+        assert_eq!(results[0], passed);
+        assert_eq!(results[1].id, "math progress finalization");
+        assert_eq!(results[1].status, EvidenceStatus::Failed);
+
+        let (results, outcome) = finish(Err("over".into()), Err("locked".into()));
+        let error = outcome.unwrap_err();
+        assert!(error.starts_with("over; ") && error.contains("locked"));
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].detail.as_deref(), Some("over"));
+    }
+}
+
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
@@ -281,7 +340,8 @@ mod tests {
         assert_eq!(result.field("status").unwrap().string().unwrap(), "FAILED");
         assert_eq!(result.field("samples").unwrap().array().unwrap().len(), 1);
         assert_eq!(result.field("gates").unwrap().array().unwrap().len(), 1);
-        assert!(text.contains("0.110000"));
+        // Idle CPU is written in full precision, not rounded to six decimals.
+        assert!(text.contains(r#""name":"idle_cpu","unit":"percent","value":0.11}"#));
         for group in crate::resource_plan::GROUPS {
             assert_eq!(
                 fs::read(ledger_root.join(format!("{}.json", group.ledger_id()))).unwrap(),

@@ -13,9 +13,8 @@ const QUIET_PERCENT: u32 = 70;
 pub(crate) const WINDOW_STATES: [&str; 3] =
     ["visible-source", "docked-collapsed", "hidden-to-tray"];
 
-/// Whether a reading is at most 70% of its hard limit. Both are taken as evidence writes them, to
-/// six decimals, and compared as integers: the executor holds the unrounded reading and the reader
-/// the written one, and near the line they must agree on the run count.
+/// Whether a reading is at most 70% of its hard limit. The executor and the receipt reader
+/// both round to six decimals before the integer comparison, so they agree near the line.
 pub(crate) fn quiet(value: f64, limit: f64) -> bool {
     let millionths = |value: f64| -> Option<u128> {
         // A negative or non-finite reading does not parse, so it is never quiet.

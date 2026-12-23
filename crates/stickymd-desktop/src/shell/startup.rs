@@ -3,6 +3,8 @@
 //!
 //! plan_ref: docs/plan/09_windows_shell.md#windows-shell-failure-paths
 
+use std::fmt::Display;
+
 use super::DesktopShell;
 use crate::host::{Host, StartupDetail};
 use stickymd_app::config::ViewMode;
@@ -14,14 +16,33 @@ impl<H: Host> DesktopShell<H> {
     /// Ends a startup that cannot go on. The event loop still delivers what it buffered after
     /// `exit`, so the failure is recorded first and every callback returns at once from then on:
     /// nothing typed behind the notice reaches the note. The tray goes before the notice, so that
-    /// no icon offers commands while the notice waits for the user.
+    /// no icon offers commands while the notice waits for the user. So does the window: inside a
+    /// callback winit puts off a visible window's redraw by asking for the next one, so the message
+    /// queue never runs empty, and Windows shows a message box only once it does.
     pub(super) fn abort_startup(&mut self, stop: &StartupStop, exit: impl FnOnce()) {
         self.startup_failed = true;
         let message = stop.to_string();
         eprintln!("{message}");
         self.host.destroy();
+        if let Some(window) = &self.window {
+            window.set_visible(false);
+        }
         self.host.show_error("StickyMD", &message);
         exit();
+    }
+
+    /// Ends the shell after its event loop returned, and says whether the program ended well. The
+    /// tray, the worker and the single-instance guard end first: `explain` shows a notice that waits
+    /// for the user, and nothing may still answer behind it. A startup that stopped has explained
+    /// itself already.
+    pub fn end(self, outcome: Result<(), impl Display>, explain: impl FnOnce(&str)) -> bool {
+        let startup_failed = self.startup_failed;
+        drop(self);
+        if let Err(error) = outcome {
+            explain(&format!("事件循环异常结束：{error}"));
+            return false;
+        }
+        !startup_failed
     }
 
     /// Goes on without something the note can do without. Each such failure is its own important

@@ -79,6 +79,11 @@ pub(super) fn required_gates(group: ResourceModule) -> Vec<EvidenceGate> {
             );
         }
     }
+    if group == ResourceModule::Window {
+        for (name, unit, limit) in window_stress::LIMITS {
+            add(window_stress::growth_metric(name), f64::from(limit), unit);
+        }
+    }
     if group == ResourceModule::Zoom {
         add(
             "zoom_cycles.private_growth".into(),
@@ -124,6 +129,7 @@ pub(crate) fn validate_case(result: &Value, case: ResourceCase) -> Result<(), St
             return Err(format!("incomplete diagnostic protocol {}", expected.name));
         }
     }
+    saturation::validate(&summary, case, runs)?;
     // Reuse the authoritative group rules for a diagnostic case, including
     // memory gates. A cached case must not be weaker than a full group receipt.
     let group = GROUPS
@@ -256,12 +262,9 @@ fn validate_cohorts(
         {
             return Err(format!("invalid resource hard gate {name}"));
         }
-        let observed = checked(
-            summary,
-            name,
-            &expected.unit,
-            name != "zoom_cycles.private_growth",
-        )?;
+        // A stress procedure may end below its baseline; every other gated reading is a level.
+        let growth = name.ends_with("growth");
+        let observed = checked(summary, name, &expected.unit, !growth)?;
         if observed > expected.value {
             return Err(format!("resource hard gate {name} exceeded"));
         }
@@ -278,7 +281,7 @@ fn runs_per_cohort<'a>(
     required: &[EvidenceGate],
     observed: &Observed<'_>,
 ) -> Result<BTreeMap<&'a str, usize>, String> {
-    // Every `_max` gate is checked on each run; the zoom growth is measured once and is not.
+    // Every `_max` gate is checked on each run; a stress growth is measured once and is not.
     let quiet = |name: &str, run: u64| {
         let Some((values, _)) = observed.get(&(name, run)) else {
             return false;

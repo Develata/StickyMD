@@ -172,7 +172,9 @@ fn path_domains(path: &str) -> u64 {
     if path == "tests/fixtures/performance/typical-note-seed.md" {
         return PERFORMANCE_HARNESS;
     }
-    if path == "tests/fixtures/performance/resource-note-seed.md" {
+    if path == "tests/fixtures/performance/resource-note-seed.md"
+        || path == "tests/fixtures/performance/image_cache_saturation.rs"
+    {
         return RESOURCES_HARNESS;
     }
     if is_non_behavior_document(path) || is_judgement_projection(path) || is_manual_only(path) {
@@ -387,6 +389,7 @@ const EVERY_SESSION: &[&str] = &[
     "crates/stickymd-desktop/src/shell/notice_runtime.rs",
     "crates/stickymd-desktop/src/shell/opacity_field.rs",
     "crates/stickymd-desktop/src/shell/persistence_runtime.rs",
+    "crates/stickymd-desktop/src/shell/phase15_failure_tests.rs",
     "crates/stickymd-desktop/src/shell/phase15_host_tests.rs",
     "crates/stickymd-desktop/src/shell/phase15_receipt_tests.rs",
     "crates/stickymd-desktop/src/shell/phase15_session_tests.rs",
@@ -422,6 +425,7 @@ const EVERY_SESSION: &[&str] = &[
     "crates/stickymd-desktop/src/shell/shell_pins_tests.rs",
     "crates/stickymd-desktop/src/shell/startup.rs",
     "crates/stickymd-desktop/src/shell/startup_tests.rs",
+    "crates/stickymd-desktop/src/shell/stopped_startup.rs",
     "crates/stickymd-desktop/src/shell/storage_conformance.rs",
     "crates/stickymd-desktop/src/shell/title.rs",
     "crates/stickymd-desktop/src/shell/window_geometry_runtime.rs",
@@ -639,7 +643,7 @@ fn harness_domains(path: &str) -> u64 {
     if path.starts_with("tools/stickymd-smoke/src/runtime/resources/window")
         || path.starts_with("tools/stickymd-smoke/src/runtime/window_stress")
         || path == "tools/stickymd-smoke/src/runtime/resources/comparison.rs"
-        || path == "tools/stickymd-smoke/src/resource_plan/window_comparison.rs"
+        || path.starts_with("tools/stickymd-smoke/src/resource_plan/window")
         || path == "tools/stickymd-smoke/src/window_control/resource_comparison.rs"
     {
         return WINDOW_RESOURCES;

@@ -15,6 +15,7 @@ fn owned(child: &Child, window: WindowHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// The client size in pixels and the window's DPI.
 pub(crate) fn facts(child: &Child, window: WindowHandle) -> Result<(f64, f64, u32), String> {
     owned(child, window)?;
     let style = style_facts(window)?;
@@ -25,12 +26,7 @@ pub(crate) fn facts(child: &Child, window: WindowHandle) -> Result<(f64, f64, u3
     if dpi == 0 {
         return Err("cannot observe comparison window DPI".into());
     }
-    let scale = f64::from(dpi) / 96.0;
-    Ok((
-        f64::from(rect.width) / scale,
-        f64::from(rect.height) / scale,
-        dpi,
-    ))
+    Ok((f64::from(rect.width), f64::from(rect.height), dpi))
 }
 
 /// The product's tool window: anything else would measure another style.

@@ -202,23 +202,11 @@ fn edge_state(
         return Err("dock geometry is still animating".to_owned());
     }
     let work = crate::window_control::primary_work_area()?;
-    let rect_right = i64::from(rect.x) + i64::from(rect.width);
-    let rect_bottom = i64::from(rect.y) + i64::from(rect.height);
-    let work_right = i64::from(work.x) + i64::from(work.width);
-    let collapsed = match edge {
-        crate::window_control::PrimaryDockEdge::Left => {
-            rect.x < work.x && (1..=16).contains(&(rect_right - i64::from(work.x)))
-        }
-        crate::window_control::PrimaryDockEdge::Right => {
-            rect_right > work_right && (1..=16).contains(&(work_right - i64::from(rect.x)))
-        }
-        crate::window_control::PrimaryDockEdge::Top => {
-            rect.y < work.y && (1..=16).contains(&(rect_bottom - i64::from(work.y)))
-        }
-    };
-    if collapsed {
+    if crate::dock_strip::primary_edge_collapsed(rect.into(), work.into(), edge) {
         return Ok(true);
     }
+    let rect_right = i64::from(rect.x) + i64::from(rect.width);
+    let work_right = i64::from(work.x) + i64::from(work.width);
     let expanded = match edge {
         crate::window_control::PrimaryDockEdge::Left => (rect.x - work.x).abs() <= 1,
         crate::window_control::PrimaryDockEdge::Right => (rect_right - work_right).abs() <= 1,

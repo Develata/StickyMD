@@ -16,20 +16,24 @@ pub(crate) const CASES: &[ResourceCase] = &[
     case("split-compact-tool", "split", 20, 0, true),
 ];
 
+/// The one judgement of the measured client size, in pixels, for the executor and the receipt.
+/// The product multiplies its DIP size by the scale factor and rounds; the order matters, since
+/// 120 DIP at 98 DPI falls just below 122.5 px that way.
 pub(crate) fn validate_geometry(
     case: ResourceCase,
     width: f64,
     height: f64,
     dpi: f64,
 ) -> Result<(), String> {
-    if !dpi.is_finite()
-        || !(96.0..=960.0).contains(&dpi)
-        || !width.is_finite()
-        || !height.is_finite()
-        || (width - f64::from(WIDTH_DIP)).abs() > 96.0 / dpi
-        || (height - f64::from(HEIGHT_DIP)).abs() > 96.0 / dpi
+    let expected = |dip: u32| (f64::from(dip) * (dpi / 96.0)).round();
+    if !(96.0..=960.0).contains(&dpi)
+        || width != expected(WIDTH_DIP)
+        || height != expected(HEIGHT_DIP)
     {
-        return Err(format!("{} has unexpected client size or DPI", case.label));
+        return Err(format!(
+            "{} has unexpected client size or DPI: {width}x{height} px at {dpi} DPI",
+            case.label
+        ));
     }
     Ok(())
 }
@@ -58,7 +62,7 @@ pub(super) fn validate_facts(
                         .ok_or_else(|| format!("missing comparison fact {name}"))
                 };
                 let dpi = read("dpi", "dpi")?;
-                validate_geometry(case, read("width", "dip")?, read("height", "dip")?, dpi)?;
+                validate_geometry(case, read("width", "px")?, read("height", "px")?, dpi)?;
                 validate_matching_dpi(*cohort_dpi.get_or_insert(dpi), dpi)?;
                 if read("style_verified", "count")? != 1.0 {
                     return Err("comparison native style changed".into());
@@ -89,10 +93,17 @@ mod tests {
     #[test]
     fn observed_geometry_must_match_at_actual_dpi() {
         let compact = CASES[0];
-        assert!(validate_geometry(compact, 220.0, 120.0, 144.0).is_ok());
+        assert!(validate_geometry(compact, 330.0, 180.0, 144.0).is_ok());
+        assert!(validate_geometry(compact, 225.0, 122.0, 98.0).is_ok());
         for (width, height, dpi) in [
-            (520.0, 680.0, 144.0),
+            (780.0, 1020.0, 144.0),
+            // One pixel off, which a tolerance in DIP let the executor pass and the receipt,
+            // rounded to six decimals, refuse.
+            (331.0, 180.0, 144.0),
+            (330.0, 179.0, 144.0),
+            (221.0, 120.0, 96.0),
             (220.0, 120.0, 0.0),
+            (220.0, 120.0, f64::NAN),
             (f64::NAN, 120.0, 96.0),
         ] {
             assert!(validate_geometry(compact, width, height, dpi).is_err());
@@ -100,9 +111,25 @@ mod tests {
         assert!(validate_matching_dpi(144.0, 144.0).is_ok());
         // Both geometries are valid individually, but their resource samples
         // cannot be compared across a monitor/DPI change.
-        assert!(validate_geometry(compact, 220.0, 120.0, 192.0).is_ok());
+        assert!(validate_geometry(compact, 440.0, 240.0, 192.0).is_ok());
         assert!(validate_matching_dpi(144.0, 192.0).is_err());
         assert!(validate_matching_dpi(f64::NAN, f64::NAN).is_err());
+    }
+    #[test]
+    fn a_receipt_of_dip_sizes_or_one_pixel_off_is_refused() {
+        use super::super::{tests, validate_receipt};
+        let group = crate::cli::ResourceModule::Window;
+        let complete = tests::valid_resource_result(group);
+        for (unit, value) in [("dip", 220.0), ("px", 331.0)] {
+            let mut result = complete.clone();
+            let width = result
+                .measurements
+                .iter_mut()
+                .find(|m| m.name == "split-compact-tool.run_1.after.width")
+                .unwrap();
+            (width.unit, width.value) = (unit.into(), value);
+            assert!(validate_receipt(&tests::document(group, &result), group).is_err());
+        }
     }
     #[test]
     fn old_or_mislabeled_window_observations_cannot_close_comparison_coverage() {

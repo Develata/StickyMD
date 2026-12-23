@@ -365,8 +365,8 @@ fn a_missing_tray_is_told_once_while_the_recovery_prompt_keeps_its_buttons() {
 }
 
 /// The event loop still delivers what it buffered after `exit`, and `ApplicationHandler` needs a
-/// real event loop, so what each callback does first is pinned in the source. That the guard
-/// keeps buffered input out of the note is P15-S06.
+/// real event loop, so what each callback does first is pinned in the source. The guard itself runs
+/// in `stopped_startup`, in the event loop of a host.
 #[test]
 fn every_callback_starts_by_returning_after_a_failed_startup() {
     let source = include_str!("handler.rs");
