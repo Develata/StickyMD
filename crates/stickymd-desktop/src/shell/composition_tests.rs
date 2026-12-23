@@ -185,6 +185,9 @@ fn the_press_is_a_click_until_the_pointer_really_moves() {
     let to = beside(&mut app, 30);
     app.handle_cursor_moved(to.into());
     assert_eq!(app.app.editor.selection, Selection::new(25, 30));
+    // It is a drag from then on, back at its start too.
+    app.handle_cursor_moved(at.into());
+    assert!(app.app.editor.selection.active.byte < 25);
     release(&mut app);
 
     let mut app = composing(text, Selection::caret(4));
