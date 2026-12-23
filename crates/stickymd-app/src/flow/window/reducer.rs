@@ -4,7 +4,7 @@
 
 use super::geometry::{
     MonitorGeometry, PhysicalRect, WindowPlacement, collapsed_frame, expanded_frame,
-    placement_from_frame, recover_placement, should_undock, snap_edge,
+    placement_from_frame, recover_placement, should_undock, snap_edge, stayed_put,
 };
 use super::placement::{NO_RECEIPT, PlacementCommit};
 use super::state::{
@@ -45,10 +45,8 @@ impl WindowShellCoordinator {
                     ),
                     hover_revealed: false,
                 },
-                confirmed_placement: placement.clone(),
                 placement,
                 frame,
-                confirmed_dock_edge: edge,
                 guards: WindowGuardSnapshot::default(),
                 deadlines: Default::default(),
                 lifecycle: LifecycleState::Running,
@@ -58,6 +56,7 @@ impl WindowShellCoordinator {
                 focus_pending: None,
                 placement_pending: None,
                 native_move_active: false,
+                native_move_origin: None,
                 topmost: TopmostState {
                     sensor_confirmed: matches!(
                         initial_visibility,
@@ -146,7 +145,7 @@ impl WindowShellCoordinator {
             WindowIntent::DisplayTopologyChanged { monitors, now_ms } => {
                 self.recover_topology(&monitors, now_ms, &mut effects);
             }
-            WindowIntent::MoveResizeStarted => self.start_native_move(),
+            WindowIntent::MoveResizeStarted { frame } => self.start_native_move(frame),
             WindowIntent::MoveResizeEnded => self.state.native_move_active = false,
             WindowIntent::PlacementObserved {
                 id,
@@ -250,8 +249,17 @@ impl WindowShellCoordinator {
         now_ms: u64,
         effects: &mut Vec<WindowEffect>,
     ) {
+        let origin = self.state.native_move_origin.take();
         // Only a window on screen can land here: a hide or a show in progress keeps its decision.
         if self.state.lifecycle.is_quitting() || !self.may_animate() {
+            return;
+        }
+        // A press that moved nothing chooses no place. Taking it for a choice would keep a note
+        // that only stands in here from going back, or save a size cut to fit this display.
+        let origin = origin.unwrap_or(self.state.frame);
+        if (self.away_from_its_display() || self.cut_to_fit())
+            && stayed_put(origin, frame, &monitor)
+        {
             return;
         }
         self.state.deadlines.clear();
@@ -285,6 +293,25 @@ impl WindowShellCoordinator {
         }
     }
 
+    /// The note's own display is missing and it stands on another one for now.
+    fn away_from_its_display(&self) -> bool {
+        self.state
+            .placement
+            .monitor_identity
+            .as_ref()
+            .is_some_and(|own| *own != self.state.dock.monitor.identity)
+    }
+
+    /// The saved size does not fit the display the note is on, so the window is smaller than it.
+    fn cut_to_fit(&self) -> bool {
+        let (placement, monitor) = (&self.state.placement, &self.state.dock.monitor);
+        placement.width_dip * monitor.scale_factor > f64::from(monitor.work_area.width)
+            || placement.height_dip * monitor.scale_factor > f64::from(monitor.work_area.height)
+    }
+
+    /// Puts the window on its own display, or on the primary one while that is missing. Which
+    /// display is its own stays as it is, so each change of the displays starts from it again
+    /// (plan 09 #display-return).
     fn recover_topology(
         &mut self,
         monitors: &[MonitorGeometry],
@@ -304,7 +331,6 @@ impl WindowShellCoordinator {
             // A pending show lands expanded too, so its frame follows the display change here.
             edge.map_or(StableVisibility::Floating, StableVisibility::DockedExpanded)
         };
-        self.state.placement.monitor_identity = Some(monitor.identity.clone());
         self.state.dock.monitor = monitor.clone();
         self.state.dock.edge = edge;
         self.state.dock.hover_revealed = false;
@@ -349,14 +375,8 @@ impl WindowShellCoordinator {
             );
         } else {
             // A hidden or hiding window is not moved, so there is no frame to confirm. What was
-            // waiting cannot be confirmed any more either, and only the monitor it now belongs to
-            // is recorded, on the placement a frame last proved.
+            // waiting cannot be confirmed any more either, and nothing is left to record.
             self.abandon_placement();
-            self.state.confirmed_placement.monitor_identity = Some(monitor.identity.clone());
-            effects.push(WindowEffect::CommitPlacement {
-                placement: self.state.confirmed_placement.clone(),
-                dock_edge: self.state.confirmed_dock_edge,
-            });
         }
         // The recovery opens a collapsed window, and no change of the guards need follow it.
         self.arm_auto_collapse(now_ms, effects);

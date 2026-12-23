@@ -365,21 +365,33 @@ This supplements the frozen rows above; their statuses are unchanged, and P08-M1
   open after every wake. macOS shares this code and changes with it.
 - Automated entry: `cargo test -p stickymd-app --locked -- a_note_opened_by_a_topology_recovery` (folds back without
   focus, stays open with it). Status: `AUTOMATED PASS` (macOS, 2026-12-24).
-- Known and open: a recovery onto the primary display also saves that display as the note's own. A second display that is
-  only switched off or slow to wake can count as removed; the note then stays on the primary one when it comes back.
+- The note goes back to its own display when that returns, as
+  [the plan](../plan/09_windows_shell.md#display-return) says; before, a recovery saved the primary display as the note's
+  own, and the note stayed there. macOS shares this code and changes with it.
+- Automated entries, status `AUTOMATED PASS` (macOS, 2026-12-24): `cargo test -p stickymd-app --locked -- display_return`
+  (each edge, three rounds, a changed display, moves, presses, the tray, an animation, a running drag),
+  `cargo test -p stickymd-app --locked -- a_start_without_the_configured_display` and
+  `cargo test -p stickymd-desktop --locked -- a_display_change_leaves_a_composition_alone`. They run the shared code, not
+  either system's own signals; no macOS check with a real second display was made (`NOT TESTED`).
 - Windows check, status `NOT TESTED`. Steps 1 to 3 need a second display, with the same scale as the first; steps 4 and 5
   need only one:
-  1. Note floating on the second display: unplug it. The note is fully visible on the remaining display. Plug it in
-     again, and once more only switch it off and on; write down where the note is each time.
+  1. Note floating on the second display: unplug it. The note is fully visible on the remaining display. Click its title
+     bar once without moving it, then plug the display in again: the note is back at its old place and size. Unplug and
+     plug once more, then only switch the display off and on: the same each time. Then unplug it, drag the note
+     somewhere else on the remaining display and plug in: the note stays where it was dragged.
   2. Note docked and collapsed on the second display: unplug it. The note is on the same edge of the remaining display.
-  3. Note in the tray, last shown on the second display: unplug it, then show the note. It is fully visible.
+     Plug in: it is back on that edge of the second display, and folds without focus. Unplug, quit, start the note, plug
+     in: it goes back too.
+  3. Note in the tray, last shown on the second display: unplug it, then show the note. It is fully visible. Hide it, plug
+     in, show it: it is on the second display.
   4. Note docked at the right edge: lower the resolution, then restore it. The note stays on the edge both times,
      neither under the taskbar nor away from it.
   5. Sleep and wake with the note floating, then docked and collapsed. It is reachable and accepts text. The
      collapsed one may open, and without focus it folds back within about a second. Write down what `powercfg /a` lists
      as the sleep states.
 - Failure Signals: a note left outside every display, or one that moves only after a drag or a restart, means that the
-  signal did not arrive.
+  signal did not arrive. A note that stays on the remaining display after steps 1 to 3 plug the other one in, without
+  having been dragged or resized, means that the return failed.
 
 ## Current Phase Gate
 

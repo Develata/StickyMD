@@ -23,13 +23,14 @@ use stickymd_app::ports::{
 };
 use stickymd_render::preview::{LinkKind, SpanAction};
 use winit::dpi::{PhysicalPosition, PhysicalSize};
-use winit::event::{ElementState, WindowEvent};
+use winit::event::{ElementState, Ime, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
 use crate::shell::headless_tests::{
     HeadlessApp, clocked_fixture, fixture, fixture_on, started_on, window_flow,
 };
 use crate::shell::input::ShellKey;
+use crate::shell::keyboard_owner_tests::note;
 use crate::shell::window_geometry_runtime::{GeometryEvent, geometry_event};
 use stickymd_app::config::{DockEdge as DockEdgeConfig, ViewMode};
 
@@ -349,12 +350,15 @@ fn phase15_a_scale_change_is_recovered_only_on_the_next_event_turn() {
 
     app.run_deferred_display_recovery();
     let calls = app.host.take_calls();
-    assert!(matches!(calls[0], HostCall::ApplyFrame(_)), "{calls:?}");
+    assert!(
+        matches!(calls[0], HostCall::ApplyFrame(frame) if frame.x >= 4000),
+        "{calls:?}"
+    );
     assert_eq!(calls[1], HostCall::ObserveFrame, "{calls:?}");
     assert_eq!(
         app.app.config.current().window.monitor_id,
-        "elsewhere",
-        "only after the deferred turn"
+        before,
+        "a stand-in display is not saved"
     );
 
     app.run_deferred_display_recovery();
@@ -400,9 +404,57 @@ fn phase15_no_observation_settles_a_placement_while_recovery_is_due() {
     assert_eq!(pending_placement(&app), None, "the recovery's own frame");
     assert_eq!(
         app.app.config.current().window.monitor_id,
-        "elsewhere",
-        "the old drag is not what got written"
+        "headless",
+        "the display the drag chose, not the stand-in"
     );
+    assert_eq!(config_dock(&app), DockEdgeConfig::Left);
+}
+
+/// The note's display goes and returns while the user is composing: the window moves both times,
+/// and the text, the composition and the keyboard stay as they are.
+#[test]
+fn a_display_change_leaves_a_composition_alone() {
+    let display = |name: &str, x: i32, primary: bool| {
+        MonitorGeometry::new(
+            MonitorIdentity::new(name),
+            PhysicalRect::new(x, 0, 1920, 1080),
+            1.0,
+            primary,
+        )
+    };
+    let mut app = fixture("start");
+    dock_drag(&mut app);
+    app.handle_ime(Ime::Preedit("ni".into(), Some((0, 2))));
+    let before = (
+        note(&app).to_owned(),
+        app.app.editor.ime.clone(),
+        app.window_guards(),
+    );
+    assert!(app.app.editor.is_composing());
+
+    let stand_in = display("elsewhere", 4000, true);
+    let own = display("headless", 0, false);
+    for (displays, moved_to) in [(vec![stand_in.clone()], 4000), (vec![stand_in, own], 0)] {
+        app.host.monitors = Ok(MonitorSnapshot {
+            displays,
+            current: None,
+        });
+        app.host.take_calls();
+        app.recover_display_topology();
+        let calls = app.host.take_calls();
+        assert!(
+            matches!(calls[0], HostCall::ApplyFrame(frame) if frame.x == moved_to),
+            "{calls:?}"
+        );
+        assert!(!calls.contains(&HostCall::Focus), "{calls:?}");
+        let after = (
+            note(&app).to_owned(),
+            app.app.editor.ime.clone(),
+            app.window_guards(),
+        );
+        assert_eq!(after, before);
+        assert_eq!(app.app.config.current().window.monitor_id, "headless");
+    }
 }
 
 /// A recovery that creates no placement still lets the waiting one be judged afterwards.

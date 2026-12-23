@@ -452,6 +452,37 @@ fn the_window_flow_starts_where_the_configuration_put_the_window() {
     ));
 }
 
+/// A start while the configured display is missing opens on another one and still belongs to the
+/// configured one; with none configured, the note belongs to the one it opened on.
+#[test]
+fn a_start_without_the_configured_display_keeps_the_note_its_own() {
+    for (configured, belongs_to) in [("own", "own"), ("", "stand-in")] {
+        let mut session = session("text");
+        session.window_flow = None;
+        session
+            .config
+            .update(|config| config.window.monitor_id = configured.into())
+            .unwrap();
+        session.start_window_flow(display("stand-in", true), true);
+        let standing_on = |session: &AppSession| {
+            let state = session.window_flow.as_ref().unwrap().state();
+            state.dock().monitor.identity.as_str().to_owned()
+        };
+        assert_eq!(standing_on(&session), "stand-in");
+        run(&mut session, |session, out| {
+            session.dispatch_window_intent(
+                WindowIntent::DisplayTopologyChanged {
+                    monitors: vec![display("stand-in", true), display("own", false)],
+                    now_ms: 10,
+                },
+                out,
+            );
+        });
+        assert_eq!(standing_on(&session), belongs_to);
+        assert_eq!(session.config.current().window.monitor_id, configured);
+    }
+}
+
 fn open(session: &mut AppSession, replace: bool) -> (SearchOpenStep, Vec<String>) {
     let mut step = SearchOpenStep::Done;
     let seen = run(session, |session, out| {

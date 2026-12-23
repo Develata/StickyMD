@@ -46,7 +46,6 @@ impl PhysicalRect {
         i64::from(self.x) + i64::from(self.width)
     }
 
-    #[cfg(test)]
     pub fn bottom(self) -> i64 {
         i64::from(self.y) + i64::from(self.height)
     }
@@ -97,6 +96,8 @@ impl MonitorGeometry {
 pub struct WindowPlacement {
     pub width_dip: f64,
     pub height_dip: f64,
+    /// The display the note belongs to. It can be missing for a while; the note then stands on
+    /// another one (`DockState::monitor`) and goes back when it returns (plan 09 #display-return).
     pub monitor_identity: Option<MonitorIdentity>,
     pub dock_offset_ratio: f64,
     pub floating_x_ratio: f64,
@@ -234,6 +235,20 @@ pub fn recover_placement<'a>(
         .or_else(|| monitors.iter().find(|monitor| monitor.primary))
         .or_else(|| monitors.first())?;
     Some((monitor, expanded_frame(placement, edge, monitor)))
+}
+
+/// Whether a drag or resize that ended at `to` left the window where it was, at `from`: no edge
+/// moved by a whole DIP. That also covers a host that places frames on a coarser grid.
+pub(super) fn stayed_put(from: PhysicalRect, to: PhysicalRect, monitor: &MonitorGeometry) -> bool {
+    let one_dip = valid_scale(monitor.scale_factor);
+    [
+        i64::from(from.x).abs_diff(i64::from(to.x)),
+        i64::from(from.y).abs_diff(i64::from(to.y)),
+        from.right().abs_diff(to.right()),
+        from.bottom().abs_diff(to.bottom()),
+    ]
+    .into_iter()
+    .all(|moved| (moved as f64) < one_dip)
 }
 
 pub(crate) fn placement_from_frame(

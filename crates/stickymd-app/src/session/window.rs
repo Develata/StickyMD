@@ -4,7 +4,9 @@
 
 use crate::config::DockEdge as ConfigDockEdge;
 use crate::flow::notice::Notice;
-use crate::flow::window::geometry::{MonitorGeometry, PhysicalRect, WindowPlacement};
+use crate::flow::window::geometry::{
+    MonitorGeometry, MonitorIdentity, PhysicalRect, WindowPlacement,
+};
 use crate::flow::window::reducer::WindowShellCoordinator;
 use crate::flow::window::state::{
     DockEdge, QuitBarrier, ShowReason, StableVisibility, WindowEffect, WindowGuardSnapshot,
@@ -23,16 +25,21 @@ impl AppSession {
 
     /// Starts the window flow at the configured size, place and dock edge on `display`, and
     /// returns the frame the window takes first. Without a tray the flow never hides the window.
+    /// The note still belongs to the configured display when that one is missing.
     pub fn start_window_flow(
         &mut self,
         display: MonitorGeometry,
         tray_available: bool,
     ) -> PhysicalRect {
         let configured = &self.config.current().window;
+        let own_display = match configured.monitor_id.as_str() {
+            "" => display.identity.clone(),
+            identity => MonitorIdentity::new(identity),
+        };
         let placement = WindowPlacement::new(
             configured.width_dip as f64,
             configured.height_dip as f64,
-            Some(display.identity.clone()),
+            Some(own_display),
             configured.dock_offset_ratio as f64,
             configured.floating_x_ratio as f64,
             configured.floating_y_ratio as f64,
