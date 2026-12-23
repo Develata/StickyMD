@@ -11,7 +11,7 @@ use std::{fs, path::PathBuf};
 struct Root(PathBuf);
 impl Root {
     fn new() -> Self {
-        let path = crate::test_support::unique_temp_path("failure-first");
+        let path = crate::temp_path::unique("failure-first");
         fs::create_dir(&path).unwrap();
         Self(path)
     }

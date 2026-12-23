@@ -4,9 +4,9 @@ use std::fs;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::dock_strip::primary_edge_collapsed;
 use crate::evidence::runtime_result::{RuntimeEvidence, with_cleanup, with_runtime_cleanup};
@@ -2311,17 +2311,7 @@ fn byte_mismatch_summary(expected: &[u8], actual: &[u8]) -> String {
 }
 
 fn create_smoke_root() -> Result<PathBuf, String> {
-    // Parallel tests can read the same clock value; the sequence keeps their roots apart.
-    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|error| format!("system clock is before Unix epoch: {error}"))?
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "stickymd-smoke-{}-{nonce}-{}",
-        std::process::id(),
-        SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    ));
+    let root = crate::temp_path::unique("smoke");
     fs::create_dir(&root)
         .map_err(|error| format!("cannot create smoke root {}: {error}", root.display()))?;
     Ok(root)

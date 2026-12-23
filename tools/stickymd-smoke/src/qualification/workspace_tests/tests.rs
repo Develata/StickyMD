@@ -5,7 +5,7 @@ use std::{cell::Cell, fs, path::PathBuf};
 struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {
-        let path = crate::test_support::unique_temp_path("shared-tests");
+        let path = crate::temp_path::unique("shared-tests");
         fs::create_dir(&path).unwrap();
         Self(path)
     }

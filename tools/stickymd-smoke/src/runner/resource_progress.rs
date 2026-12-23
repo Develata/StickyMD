@@ -61,7 +61,7 @@ mod tests {
 
     impl Fixture {
         fn new() -> Self {
-            let root = crate::test_support::unique_temp_path("resource-progress");
+            let root = crate::temp_path::unique("resource-progress");
             fs::create_dir_all(root.join("dist/evidence/module-success")).unwrap();
             Self(root)
         }

@@ -96,7 +96,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let root = crate::test_support::unique_temp_path("resource-reuse");
+        let root = crate::temp_path::unique("resource-reuse");
         fs::create_dir(&root).unwrap();
         fs::write(
             root.join("Cargo.toml"),

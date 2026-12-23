@@ -10,7 +10,7 @@ struct TempStore(PathBuf);
 
 impl TempStore {
     fn new() -> Self {
-        Self(crate::test_support::unique_temp_path("ledger-store"))
+        Self(crate::temp_path::unique("ledger-store"))
     }
 
     fn store(&self) -> LedgerStore {

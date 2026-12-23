@@ -20,7 +20,7 @@ struct ReleaseClone {
 
 impl ReleaseClone {
     fn new() -> Self {
-        let base = crate::test_support::unique_temp_path("ledger-reuse");
+        let base = crate::temp_path::unique("ledger-reuse");
         let clone = Self {
             main: base.join("main"),
             linked: base.join("release-worktree"),
