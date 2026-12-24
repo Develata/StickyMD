@@ -141,8 +141,10 @@ fn a_composition_commits_after_the_image_pasted_under_it() {
     super::keyboard_owner_tests::compose_in_note(&mut app);
     app.handle_io_completion(pasted(current, Selection::new(0, 5)));
     assert_eq!(app.app.coordinator().view().text, "![](images/a.png)");
-    app.handle_ime(winit::event::Ime::Commit("你".into()));
+    super::keyboard_owner_tests::commit_in_note(&mut app, "你");
     assert_eq!(app.app.coordinator().view().text, "![](images/a.png)你");
+    app.dispatch(stickymd_app::instruction::AppIntent::Undo);
+    assert_eq!(app.app.coordinator().view().text, "![](images/a.png)");
 }
 
 #[test]

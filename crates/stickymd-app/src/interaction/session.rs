@@ -20,7 +20,6 @@ pub enum ImeCompositionState {
     Preediting {
         text: String,
         cursor: Option<Range<usize>>,
-        replacement: Selection,
     },
 }
 
@@ -60,6 +59,9 @@ pub enum SelectionUnit {
 
 #[derive(Debug, Clone)]
 pub struct EditorSession {
+    /// Also what a composition replaces, and the only record of it: the input method ends the
+    /// composition with an empty preedit before it commits, so nothing kept with the composition
+    /// would still be there. While one is shown only a change of the text moves it.
     pub selection: Selection,
     /// The column the last vertical movement aimed for, in pixels; any other selection drops it.
     preferred_x: Option<f32>,
@@ -96,14 +98,10 @@ impl EditorSession {
 
     pub fn preedit_visual(&self) -> Option<PreeditVisual> {
         match &self.ime {
-            ImeCompositionState::Preediting {
-                text,
-                cursor,
-                replacement,
-            } => Some(PreeditVisual {
+            ImeCompositionState::Preediting { text, cursor } => Some(PreeditVisual {
                 text: text.clone(),
                 cursor: cursor.clone(),
-                replacement: *replacement,
+                replacement: self.selection,
             }),
             ImeCompositionState::Inactive | ImeCompositionState::Enabled => None,
         }
@@ -141,30 +139,18 @@ impl EditorSession {
                     self.ime = ImeCompositionState::Enabled;
                     return None;
                 }
-                let replacement = match &self.ime {
-                    ImeCompositionState::Preediting { replacement, .. } => *replacement,
-                    ImeCompositionState::Inactive | ImeCompositionState::Enabled => self.selection,
-                };
                 let cursor = valid_preedit_cursor(&text, cursor);
-                self.ime = ImeCompositionState::Preediting {
-                    text,
-                    cursor,
-                    replacement,
-                };
+                self.ime = ImeCompositionState::Preediting { text, cursor };
                 None
             }
             ImeSignal::Commit(text) => {
-                let replacement = match &self.ime {
-                    ImeCompositionState::Preediting { replacement, .. } => *replacement,
-                    ImeCompositionState::Inactive | ImeCompositionState::Enabled => self.selection,
-                };
                 self.ime = ImeCompositionState::Enabled;
                 if text.is_empty() {
                     return None;
                 }
                 Some(edit_intent(
                     generation,
-                    replacement,
+                    self.selection,
                     text,
                     EditKind::ImeCommit,
                     timestamp_ms,
@@ -253,9 +239,6 @@ impl EditorSession {
     }
 
     pub fn move_horizontal(&mut self, text: &str, direction: i32, extend: bool) {
-        if self.is_composing() {
-            return;
-        }
         let target = if !extend && !self.selection.is_collapsed() {
             if direction < 0 {
                 self.selection.start()
@@ -272,13 +255,11 @@ impl EditorSession {
 
     /// One word-wise step (plan 07 #common-editing), from the active end even with a selection.
     pub fn move_word(&mut self, text: &str, forward: bool, extend: bool) {
-        if !self.is_composing() {
-            let step = word_step(text, self.selection.active.byte, forward);
-            if extend && self.selection.is_collapsed() {
-                self.select(Selection::caret(step.anchor.byte));
-            }
-            self.move_to(step.active.byte, extend);
+        let step = word_step(text, self.selection.active.byte, forward);
+        if extend && self.selection.is_collapsed() {
+            self.select(Selection::caret(step.anchor.byte));
         }
+        self.move_to(step.active.byte, extend);
     }
 
     /// Deletes the selection, or without one what a word-wise step would cross. Each is an undo
@@ -336,9 +317,6 @@ impl EditorSession {
     }
 
     pub fn move_line_boundary(&mut self, text: &str, end: bool, extend: bool) {
-        if self.is_composing() {
-            return;
-        }
         let active = self.selection.active.byte;
         let target = if end {
             logical_line_end(text, active)
@@ -349,9 +327,7 @@ impl EditorSession {
     }
 
     pub fn move_document_boundary(&mut self, text_len: usize, end: bool, extend: bool) {
-        if !self.is_composing() {
-            self.move_to(if end { text_len } else { 0 }, extend);
-        }
+        self.move_to(if end { text_len } else { 0 }, extend);
     }
 
     pub fn move_to(&mut self, byte: usize, extend: bool) {
@@ -373,9 +349,16 @@ impl EditorSession {
         self.preferred_x
     }
 
-    /// Every product path that puts a selection somewhere comes through here, so that nothing of
-    /// the last one stays behind.
+    /// Every key, press and search that puts a selection somewhere comes through here. A
+    /// composition keeps the one it began over (plan 07 #ime-semantics).
     pub fn select(&mut self, selection: Selection) {
+        if !self.is_composing() {
+            self.place(selection);
+        }
+    }
+
+    /// Nothing of the last selection stays behind.
+    fn place(&mut self, selection: Selection) {
         self.selection = selection;
         self.preferred_x = None;
         self.caret_visible = true;
@@ -404,9 +387,7 @@ impl EditorSession {
         }
         self.composition_owner = CompositionOwner::Ended;
         match std::mem::replace(&mut self.ime, ImeCompositionState::Enabled) {
-            ImeCompositionState::Preediting {
-                text, replacement, ..
-            } => Some((text, replacement)),
+            ImeCompositionState::Preediting { text, .. } => Some((text, self.selection)),
             ImeCompositionState::Inactive | ImeCompositionState::Enabled => None,
         }
     }
@@ -435,13 +416,13 @@ impl EditorSession {
     /// The text changed. A word or line drag resumes from the new caret; a composition commits
     /// there and replaces nothing, since what it stood for may be other text by now.
     pub fn accept_document_selection(&mut self, selection: Selection) {
-        let caret = Selection::caret(selection.active.byte);
-        if let ImeCompositionState::Preediting { replacement, .. } = &mut self.ime {
-            *replacement = caret;
-        }
         let by_unit = self.dragging_selection && self.drag_unit != SelectionUnit::Character;
         self.drag_unit = SelectionUnit::Character;
-        self.select(if by_unit { caret } else { selection });
+        self.place(if by_unit || self.is_composing() {
+            Selection::caret(selection.active.byte)
+        } else {
+            selection
+        });
     }
 }
 
@@ -624,6 +605,42 @@ mod tests {
             None
         );
         assert_eq!(session.ime, ImeCompositionState::Enabled);
+    }
+
+    /// With nothing else going on, the selection is what a commit replaces: after the empty
+    /// preedit that ends its composition, after a cancelled one, and without any.
+    #[test]
+    fn a_commit_replaces_the_selection() {
+        let generation = Generation::initial();
+        let preedit = |text: &str| ImeSignal::Preedit {
+            text: text.to_owned(),
+            cursor: None,
+        };
+        let selected = Selection::new(2, 5);
+        for before in [
+            vec![
+                ImeSignal::Enabled,
+                preedit("ni"),
+                preedit("nihao"),
+                preedit(""),
+            ],
+            vec![ImeSignal::Enabled, preedit("ni"), preedit(""), preedit("")],
+            vec![],
+        ] {
+            let mut session = EditorSession {
+                selection: selected,
+                ..EditorSession::default()
+            };
+            for signal in before {
+                assert_eq!(session.handle_ime(signal, generation, 0), None);
+                assert_eq!(session.selection, selected);
+            }
+            let commit = session.handle_ime(ImeSignal::Commit("你好".to_owned()), generation, 1);
+            assert!(matches!(
+                commit,
+                Some(AppIntent::Edit { selection, .. }) if selection == selected
+            ));
+        }
     }
 
     #[test]

@@ -579,6 +579,7 @@ fn a_composition_keeps_the_editing_keys() {
         (SHIFT, KeyCode::PageDown),
         (NONE, KeyCode::ArrowDown),
         (NONE, KeyCode::Home),
+        (CTRL, KeyCode::KeyA),
     ] {
         let mut app = drawn(in_view(&text, ViewMode::Source));
         app.app.editor.selection = Selection::caret(6);

@@ -1,5 +1,12 @@
 # coverage-matrix.md - 契约覆盖矩阵
 
+2026-12-25 组字替换的范围（USER 同意修复；在分支 `fix/composition-range`）：
+
+- **Plan：** `07` `ime-semantics`；其中全选与拖选一条待 USER 确认。
+- **验收：** [Phase 19](acceptance-cases/phase-19.md) P19-X06、P19-X07，Automated；真实输入法 `NOT TESTED`。
+- **代码：** 组字要替换的就是 `EditorSession::selection`，不另存一份；组字期间只有正文改变能移动它（`crates/stickymd-app/src/interaction/session.rs`）。
+- **测试：** `shell::feature_seam_tests`、`session::notice_tests` 与 `EditorSession` 的 `a_commit_replaces_the_selection`，按 winit 的事件顺序先发空的 `Preedit`。
+
 2026-12-24 离开组字时保留文字（USER 批准 2026-12-24；在分支 `claude/intelligent-montalcini-96f311`）：
 
 - **Plan：** `07` `composition-kept`；`06` `split-scroll-sync`；`09` 两个平台的实现映射。

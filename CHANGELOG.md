@@ -43,6 +43,9 @@ All notable changes are recorded here.
 - Switching to another window and back no longer scrolls the note back to the caret.
 - Text composed with an input method while the note changes outside (a reload, the `$` button) goes in at the caret; it could
   land in the wrong place and replace other text.
+- Text composed over a selection replaces only what was selected when the composition began, and nothing once the note
+  changed outside. Before, a reload, the `$` button, Select All or a drag still held during the composition could make it
+  replace other text, even the whole note.
 
 ## 0.3.0 - 2026-12-20
 
