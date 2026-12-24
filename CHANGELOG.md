@@ -51,8 +51,9 @@ All notable changes are recorded here.
 - Switching to another window and back no longer scrolls the note back to the caret.
 - Text composed with an input method while the note changes outside (a reload, the `$` button) goes in at the caret; it could
   land in the wrong place and replace other text.
-- After choosing to keep the local text in a conflict with the file, a later outside change is asked about again; before,
-  a rare timing let a later save overwrite it without asking.
+- Keeping the local text in a conflict with the file replaces only the version of the file shown when you chose. If the
+  file changed again meanwhile, it is left alone and you are asked again; before, a newer version could be overwritten
+  without asking, then or by a later save. A file over the size limit is not read, so only its length can be compared.
 - The `$` button keeps only the part of the note it changed for undo; in a large note one press used to take most of the
   undo history, or all of it.
 - Quitting no longer waits forever when the note was reloaded from an outside change just as the program was tidying

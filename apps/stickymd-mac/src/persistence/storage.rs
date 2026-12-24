@@ -265,22 +265,17 @@ impl NoteFiles {
 
         // The final guard: after the temporary is durable, immediately before publishing. The
         // watcher is only a hint; this check is what protects external edits.
-        let publish_new = match request.mode {
-            PersistMode::Guarded { expected } => {
-                let observed = self.observe()?;
-                let expected = self.expected_given_unconfirmed(&observed, expected);
-                match guarded_publish_verdict(&observed, expected) {
-                    PublishVerdict::PublishNew => true,
-                    PublishVerdict::ReplaceExisting => false,
-                    PublishVerdict::Conflict => {
-                        return Ok(PersistResult::Conflict {
-                            generation: request.generation,
-                            observed,
-                        });
-                    }
-                }
+        let observed = self.observe()?;
+        let mode = self.mode_given_unconfirmed(&observed, request.mode);
+        let publish_new = match guarded_publish_verdict(&observed, mode) {
+            PublishVerdict::PublishNew => true,
+            PublishVerdict::ReplaceExisting => false,
+            PublishVerdict::Conflict => {
+                return Ok(PersistResult::Conflict {
+                    generation: request.generation,
+                    observed,
+                });
             }
-            PersistMode::ForceOverwrite => false,
         };
 
         before_publish(self);
@@ -313,24 +308,24 @@ impl NoteFiles {
         })
     }
 
-    /// A retry after a failed directory flush finds its own earlier bytes on disk.
-    fn expected_given_unconfirmed(
+    /// A retry after a failed directory flush finds its own earlier bytes on disk, whatever it
+    /// expected there.
+    fn mode_given_unconfirmed(
         &self,
         observed: &ExternalFileState,
-        expected: Option<DiskFingerprint>,
-    ) -> Option<DiskFingerprint> {
-        match (observed, self.unconfirmed_publish) {
-            (ExternalFileState::Present(fact), Some(published))
-                if fact.fingerprint == published =>
+        mode: PersistMode,
+    ) -> PersistMode {
+        let found = PersistMode::expecting(observed);
+        match self.unconfirmed_publish {
+            Some(published)
+                if found
+                    == PersistMode::Guarded {
+                        expected: Some(published),
+                    } =>
             {
-                Some(published)
+                found
             }
-            (ExternalFileState::InvalidUtf8 { fingerprint }, Some(published))
-                if *fingerprint == published =>
-            {
-                Some(published)
-            }
-            _ => expected,
+            _ => mode,
         }
     }
 
@@ -549,15 +544,66 @@ mod tests {
     }
 
     #[test]
-    fn force_overwrite_skips_the_guard() {
-        let (root, mut files) = fixture("persist-force");
-        fs::write(root.join(NOTE_NAME), b"external").unwrap();
+    fn a_version_changed_before_the_publish_is_not_replaced() {
+        let (root, mut files) = fixture("persist-changed");
+        let note = root.join(NOTE_NAME);
+        fs::write(&note, b"chosen").unwrap();
         let outcome = files
-            .persist(&request("mine", PersistMode::ForceOverwrite))
+            .persist_with(
+                &request("mine", guarded(b"chosen")),
+                |_| {},
+                DirectoryHandle::sync,
+            )
             .unwrap();
         assert!(matches!(outcome, PersistResult::Saved { .. }));
-        assert_eq!(fs::read(root.join(NOTE_NAME)).unwrap(), b"mine");
+        fs::write(&note, b"changed").unwrap();
+        let outcome = files.persist(&request("mine", guarded(b"chosen"))).unwrap();
+        assert!(matches!(outcome, PersistResult::Conflict { .. }));
+        assert_eq!(fs::read(&note).unwrap(), b"changed");
+
+        // A file over the size limit is compared by its length alone.
+        let large = MAX_NOTE_LOAD + 2;
+        let too_large = PersistMode::StillTooLarge { bytes: large };
+        fs::File::create(&note).unwrap().set_len(large + 1).unwrap();
+        let outcome = files.persist(&request("mine", too_large)).unwrap();
+        assert!(matches!(outcome, PersistResult::Conflict { .. }));
+        assert_eq!(fs::metadata(&note).unwrap().len(), large + 1);
+        fs::File::create(&note).unwrap().set_len(large).unwrap();
+        let outcome = files.persist(&request("mine", too_large)).unwrap();
+        assert!(matches!(outcome, PersistResult::Saved { .. }));
+        assert_eq!(fs::read(&note).unwrap(), b"mine");
         fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A keep-local save whose directory flush failed finds its own bytes when it is retried.
+    #[test]
+    fn a_retried_keep_local_save_accepts_its_own_unconfirmed_bytes() {
+        for mode in [
+            guarded(b"external"),
+            PersistMode::StillTooLarge {
+                bytes: MAX_NOTE_LOAD + 1,
+            },
+        ] {
+            let (root, mut files) = fixture("persist-keep-flush");
+            let note = root.join(NOTE_NAME);
+            match mode {
+                PersistMode::Guarded { .. } => fs::write(&note, b"external").unwrap(),
+                PersistMode::StillTooLarge { bytes } => {
+                    fs::File::create(&note).unwrap().set_len(bytes).unwrap();
+                }
+            }
+            files
+                .persist_with(
+                    &request("mine", mode),
+                    |_| {},
+                    |_| Err(io::Error::other("disk")),
+                )
+                .unwrap_err();
+            let retry = files.persist(&request("mine", mode)).unwrap();
+            assert!(matches!(retry, PersistResult::Saved { .. }), "{mode:?}");
+            assert_eq!(fs::read(&note).unwrap(), b"mine");
+            fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]

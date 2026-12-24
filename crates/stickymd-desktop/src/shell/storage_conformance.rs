@@ -49,7 +49,8 @@ macro_rules! storage_conformance {
             restoring_over_an_invalid_canonical_moves_it_aside_first,
             using_the_canonical_removes_the_temporary_without_a_save,
             using_a_missing_canonical_publishes_it_before_removing_the_temporary,
-            keeping_local_forces_the_save_and_refuses_a_second_choice,
+            keeping_local_saves_over_the_chosen_version_and_refuses_a_second_choice,
+            keeping_local_leaves_a_version_changed_before_the_publish,
         );
     };
     (@rows $factory:path; $($row:ident,)*) => {
@@ -63,7 +64,6 @@ macro_rules! storage_conformance {
 }
 
 pub(super) const GUARDED: PersistMode = PersistMode::Guarded { expected: None };
-pub(super) const FORCED: PersistMode = PersistMode::ForceOverwrite;
 const RECOVERY_DONE: &str = "恢复选择已完成；正在核对受管图片后启用编辑。";
 /// "Keep local" in progress, as the derived layer shows it.
 pub(super) const KEEPING_LOCAL: &str = "正在用内存文本执行“保留本地”…";
@@ -140,6 +140,11 @@ pub(super) fn next(receipts: &Receiver<IoCompletion>) -> IoCompletion {
             receipt => return receipt,
         }
     }
+}
+
+/// The mode of the save that keeps the local text over the conflict of `enter_conflict`.
+pub(super) fn chosen() -> PersistMode {
+    PersistMode::expecting(&ExternalFileState::Present(external("outside")))
 }
 
 pub(super) fn saved_mode(receipt: &IoCompletion) -> PersistMode {
@@ -271,7 +276,9 @@ pub fn using_a_missing_canonical_publishes_it_before_removing_the_temporary(
     assert!(!app.paths.note_tmp.exists());
 }
 
-pub fn keeping_local_forces_the_save_and_refuses_a_second_choice(storage: StorageFactory) {
+pub fn keeping_local_saves_over_the_chosen_version_and_refuses_a_second_choice(
+    storage: StorageFactory,
+) {
     let (mut app, receipts) = receipt_fixture_on(storage, "start");
     fs::write(&app.paths.note_file, "outside").unwrap();
     type_letter(&mut app);
@@ -287,7 +294,7 @@ pub fn keeping_local_forces_the_save_and_refuses_a_second_choice(storage: Storag
         }
     );
     let save = next(&receipts);
-    assert_eq!(saved_mode(&save), FORCED);
+    assert_eq!(saved_mode(&save), chosen());
     assert_eq!(
         press(&mut app, true),
         Outcome {
@@ -308,4 +315,32 @@ pub fn keeping_local_forces_the_save_and_refuses_a_second_choice(storage: Storag
         app.app.coordinator.view().text.as_bytes()
     );
     assert!(receipts.recv_timeout(Duration::from_millis(200)).is_err());
+}
+
+/// The file changes between the choice and the write: nothing is replaced, the choice ends and
+/// the new conflict is shown with its choices.
+pub fn keeping_local_leaves_a_version_changed_before_the_publish(storage: StorageFactory) {
+    let (mut app, receipts) = receipt_fixture_on(storage, "start");
+    fs::write(&app.paths.note_file, "changed").unwrap();
+    type_letter(&mut app);
+    enter_conflict(&mut app);
+    assert_eq!(press(&mut app, false).saves, 1);
+    let save = next(&receipts);
+    let outcome = deliver(&mut app, save);
+    assert!(
+        outcome.conflict && outcome.dirty && !outcome.keep_local,
+        "{outcome:?}"
+    );
+    assert_eq!(outcome.saves, 0);
+    assert_eq!(fs::read(&app.paths.note_file).unwrap(), b"changed");
+
+    // Choosing again is about the version now shown.
+    assert_eq!(press(&mut app, false).saves, 1);
+    let save = next(&receipts);
+    app.handle_io_completion(save);
+    assert!(app.app.persistence.conflict().is_none());
+    assert_eq!(
+        fs::read(&app.paths.note_file).unwrap(),
+        app.app.coordinator.view().text.as_bytes()
+    );
 }

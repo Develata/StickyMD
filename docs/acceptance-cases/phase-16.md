@@ -16,7 +16,7 @@
 | ID | Requirement | Mode | Evidence | Status |
 | --- | --- | --- | --- | --- |
 | P16-S01 | 真实存储通过 `storage_conformance!` 全部行 | Automated | `persistence::storage_conformance`（5 行全部通过） | AUTOMATED PASS |
-| P16-S02 | 已存在目标：guard 不符返回 Conflict，目标不变；`ForceOverwrite` 跳过 guard | Automated | `persistence::storage::tests` | AUTOMATED PASS |
+| P16-S02 | 已存在目标：guard 不符返回 Conflict，目标不变；“保留本地”同样走 guard，过大文件只比较长度 | Automated | `persistence::storage::tests` | AUTOMATED PASS |
 | P16-S03 | 首次创建：目标突然出现时 Conflict，不覆盖 | Automated | `persistence::storage::tests` | AUTOMATED PASS |
 | P16-S04 | 目录同步失败报保存失败，保持 dirty；重试不与自己冲突 | Automated | `persistence::storage::tests` | AUTOMATED PASS |
 | P16-S05 | 保留 canonical：内容未变改名；内容已变移回并报 `Changed`；移回失败报失败，文件不丢 | Automated | `persistence::storage::tests` | AUTOMATED PASS |

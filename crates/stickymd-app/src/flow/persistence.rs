@@ -9,7 +9,7 @@ use stickymd_core::{
 use super::{
     AutosaveAction, AutosaveScheduler, ExternalDecision, SaveTrigger, decide_external_change,
 };
-use crate::ports::FailureKind;
+use crate::ports::{FailureKind, PersistMode};
 
 pub const EXTERNAL_DEBOUNCE_MS: u64 = 150;
 
@@ -48,18 +48,6 @@ pub struct SaveFault {
     pub text: String,
 }
 
-/// "Keep local" from the choice until its forced write is settled.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum KeepLocal {
-    #[default]
-    Idle,
-    /// The conflict it was chosen on is still the open one.
-    Chosen,
-    /// That conflict ended while the write was not settled yet. The write is still waited for,
-    /// and the choice says nothing about a conflict that opens meanwhile.
-    ConflictEnded,
-}
-
 #[derive(Debug, Default)]
 pub struct PersistenceCoordinator {
     autosave: AutosaveScheduler,
@@ -69,7 +57,10 @@ pub struct PersistenceCoordinator {
     note_save_in_flight: bool,
     required_write_in_flight: bool,
     durability_required: bool,
-    keep_local: KeepLocal,
+    /// "Keep local" from the choice until its save is settled: the mode of that save, which
+    /// names the version the choice was made on. `Some` only while the open conflict is about
+    /// that version; anything else that becomes of the conflict ends the choice.
+    keep_local: Option<PersistMode>,
     /// Set by any failed save and by a stopped worker; only a later successful save clears it.
     unresolved_failure: Option<SaveFault>,
     /// The generation a manual save (Ctrl+S) asked for. The worker coalesces note writes and a
@@ -131,7 +122,7 @@ impl PersistenceCoordinator {
     /// starts.
     pub fn worker_stopped(&mut self, text: String) -> bool {
         self.worker_stopped = true;
-        self.keep_local = KeepLocal::Idle;
+        self.keep_local = None;
         self.note_save_in_flight = false;
         self.required_write_in_flight = false;
         self.record_save_failure(SaveFaultKind::WorkerUnavailable, text)
@@ -240,12 +231,14 @@ impl PersistenceCoordinator {
     }
 
     pub fn enter_conflict(&mut self, conflict: FileConflict) {
+        self.end_keep_local_over_another_version(&conflict);
         self.conflict = Some(conflict);
         self.refresh_autosave_pause();
     }
 
     pub fn update_conflict(&mut self, conflict: FileConflict) {
         debug_assert!(self.conflict.is_some());
+        self.end_keep_local_over_another_version(&conflict);
         self.conflict = Some(conflict);
     }
 
@@ -255,27 +248,36 @@ impl PersistenceCoordinator {
 
     pub fn clear_conflict(&mut self) {
         self.conflict = None;
-        if self.keep_local == KeepLocal::Chosen {
-            self.keep_local = KeepLocal::ConflictEnded;
-        }
+        self.keep_local = None;
         self.refresh_autosave_pause();
     }
 
-    pub fn begin_keep_local(&mut self) {
-        self.keep_local = KeepLocal::Chosen;
+    /// Chooses "keep local" on the open conflict: the mode of the save that carries it out.
+    pub fn begin_keep_local(&mut self) -> Option<PersistMode> {
+        self.keep_local = self
+            .conflict
+            .as_ref()
+            .map(|conflict| PersistMode::expecting(&conflict.external));
+        self.keep_local
     }
 
     pub fn end_keep_local(&mut self) {
-        self.keep_local = KeepLocal::Idle;
+        self.keep_local = None;
     }
 
     pub fn keep_local_in_progress(&self) -> bool {
-        self.keep_local != KeepLocal::Idle
+        self.keep_local.is_some()
     }
 
-    /// Whether the open conflict is the one "keep local" was chosen on.
-    pub fn keep_local_covers_conflict(&self) -> bool {
-        self.keep_local == KeepLocal::Chosen && self.conflict.is_some()
+    pub fn keep_local_mode(&self) -> Option<PersistMode> {
+        self.keep_local
+    }
+
+    /// The same version reported again leaves the choice standing.
+    fn end_keep_local_over_another_version(&mut self, conflict: &FileConflict) {
+        if self.keep_local != Some(PersistMode::expecting(&conflict.external)) {
+            self.keep_local = None;
+        }
     }
 
     pub fn set_recovery_pending(&mut self, pending: bool) {
@@ -392,7 +394,12 @@ mod tests {
     #[test]
     fn a_stopped_worker_ends_what_waits_on_it() {
         let mut flow = PersistenceCoordinator::default();
-        flow.begin_keep_local();
+        flow.enter_conflict(FileConflict {
+            external: ExternalFileState::Missing,
+            detected_at_generation: Generation::initial(),
+            previous_disk_fingerprint: None,
+        });
+        assert!(flow.begin_keep_local().is_some());
         flow.note_save_submitted(SaveTrigger::KeepLocal);
         flow.begin_manual_save(Generation::initial());
         assert!(flow.worker_available());

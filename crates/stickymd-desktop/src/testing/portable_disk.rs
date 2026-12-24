@@ -24,8 +24,7 @@ use stickymd_app::flow::{PublishVerdict, guarded_publish_verdict};
 use stickymd_app::ports::{
     AssetPasteCompletion, AssetPasteFailure, AssetPasteRequest, AssetReconcileReport,
     AssetSyncRequest, ConfigStorage, ExportCompletion, ExportRequest, ExportSink, FailureKind,
-    ManagedAssetStore, NoteStorage, PersistMode, PersistRequest, PersistResult, PreserveOutcome,
-    StorageFailure,
+    ManagedAssetStore, NoteStorage, PersistRequest, PersistResult, PreserveOutcome, StorageFailure,
 };
 use stickymd_core::{
     ExternalFileState, LoadedDocument, ManagedAssetLocation, PreserveExpectation, hash_bytes,
@@ -112,14 +111,12 @@ impl NoteStorage for PortableDiskPorts {
             .map_err(|error| failed("create", &self.note_dir, error))?;
         let bytes = LoadedDocument::encode_runtime(&request.text, request.line_ending);
         fs::write(&temporary, &bytes).map_err(|error| failed("write", &temporary, error))?;
-        if let PersistMode::Guarded { expected } = request.mode {
-            let observed = observe_note(&target)?;
-            if guarded_publish_verdict(&observed, expected) == PublishVerdict::Conflict {
-                return Ok(PersistResult::Conflict {
-                    generation: request.generation,
-                    observed,
-                });
-            }
+        let observed = observe_note(&target)?;
+        if guarded_publish_verdict(&observed, request.mode) == PublishVerdict::Conflict {
+            return Ok(PersistResult::Conflict {
+                generation: request.generation,
+                observed,
+            });
         }
         fs::rename(&temporary, &target).map_err(|error| failed("publish", &target, error))?;
         Ok(PersistResult::Saved {
@@ -237,6 +234,7 @@ pub fn unique_temp_dir(label: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use stickymd_app::ports::PersistMode;
     use stickymd_core::{Generation, LineEnding};
 
     use super::*;
@@ -316,6 +314,7 @@ mod tests {
 
 #[cfg(test)]
 mod body_cr_tests {
+    use stickymd_app::ports::PersistMode;
     use stickymd_core::{
         CursorSnapshot, DocumentState, EditKind, EditMeta, EditRequest, Generation,
     };
@@ -360,7 +359,9 @@ mod body_cr_tests {
                 generation: snapshot.generation,
                 text: snapshot.text,
                 line_ending: snapshot.line_ending,
-                mode: PersistMode::ForceOverwrite,
+                mode: PersistMode::Guarded {
+                    expected: Some(hash_bytes(b"a\r\r\nb\nc\nd")),
+                },
             })
             .unwrap();
         let reloaded = load(&mut disk);

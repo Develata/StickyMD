@@ -368,7 +368,9 @@ fn a_failed_keep_local_shows_its_reason_with_the_choices_kept() {
     });
     let failed = IoCompletion::Note(NoteReceipt::Save {
         generation: generation(&session),
-        mode: PersistMode::ForceOverwrite,
+        mode: PersistMode::Guarded {
+            expected: Some(hash_bytes(b"outside")),
+        },
         result: Err(StorageFailure::new(FailureKind::Failed, "disk full")),
     });
     deliver(&mut session, failed);

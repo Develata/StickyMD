@@ -199,7 +199,8 @@ enum ConflictState {
 ```
 
 - 用户选择“载入外部”：丢弃未保存 buffer、载入、清空 undo、更新 hash、reconcile assets。
-- 用户选择“保留本地”：原子覆盖外部文件、更新 hash、保留 undo、恢复 autosave。
+- 用户选择“保留本地”：原子覆盖选择时所见的那个外部版本、更新 hash、保留 undo、恢复 autosave；文件或冲突已换成另一版本时
+  选择结束，重新给出选项（`05` external-change-conflict，USER 批准 2026-12-25）。
 - 冲突期间允许继续输入，但 autosave 暂停。
 - Phase 17：用户已选择、选择尚在执行（“保留本地”的写入尚未回执）时，冲突仍未解除（`05` external-change-conflict）。
   这一“已选择、执行中”的事实具名为 `conflict_choice_in_flight`，供 #notice-state 区分“待决定”与“进行中”。
