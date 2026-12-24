@@ -313,3 +313,60 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[cfg(test)]
+mod body_cr_tests {
+    use stickymd_core::{
+        CursorSnapshot, DocumentState, EditKind, EditMeta, EditRequest, Generation,
+    };
+
+    use super::*;
+
+    fn load(disk: &mut PortableDiskPorts) -> DocumentState {
+        let ExternalFileState::Present(fact) = disk.observe().unwrap() else {
+            panic!("the note is there");
+        };
+        DocumentState::loaded(&fact.text, fact.line_ending, Some(fact.fingerprint))
+    }
+
+    /// A CR that is part of the text, before a line break of a file written with LF, is still
+    /// there after the note is edited, saved and loaded again.
+    #[test]
+    fn a_body_cr_in_an_lf_file_survives_an_edit_and_a_reload() {
+        let root = std::env::temp_dir().join(format!(
+            "stickymd-body-cr-{}-{}",
+            std::process::id(),
+            Generation::initial().value()
+        ));
+        let mut disk = PortableDiskPorts::new(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(disk.note_file(), b"a\r\r\nb\nc\nd").unwrap();
+
+        let mut document = load(&mut disk);
+        let end = document.text().len();
+        document
+            .edit(EditRequest::new(
+                document.generation(),
+                end..end,
+                "!",
+                CursorSnapshot::caret(end),
+                CursorSnapshot::caret(end + 1),
+                EditMeta::new(EditKind::Typing, 1),
+            ))
+            .unwrap();
+        let snapshot = document.snapshot();
+        let saved = disk
+            .persist(&PersistRequest {
+                generation: snapshot.generation,
+                text: snapshot.text,
+                line_ending: snapshot.line_ending,
+                mode: PersistMode::ForceOverwrite,
+            })
+            .unwrap();
+        let reloaded = load(&mut disk);
+        fs::remove_dir_all(&root).unwrap();
+
+        assert!(matches!(saved, PersistResult::Saved { .. }));
+        assert_eq!(reloaded.text(), "a\r\nb\nc\nd!");
+    }
+}

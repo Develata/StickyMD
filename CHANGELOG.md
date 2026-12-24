@@ -58,6 +58,8 @@ All notable changes are recorded here.
 - Quitting no longer waits forever when the note was reloaded from an outside change just as the program was tidying
   images.
 - A lone carriage return just before a line break stays in the note when the file is loaded; it used to be dropped.
+- It also stays when a note whose file uses LF line breaks is saved; before, it was gone after the next load. The line
+  break after it is written as CRLF.
 - Text composed over a selection replaces only what was selected when the composition began, and nothing once the note
   changed outside. Before, a reload, the `$` button, Select All or a drag still held during the composition could make it
   replace other text, even the whole note.
