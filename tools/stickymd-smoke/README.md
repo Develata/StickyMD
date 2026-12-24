@@ -119,6 +119,11 @@ cargo run --quiet -p stickymd-smoke --locked -- phase-entry-plan 14 --WindowStre
 cargo run --quiet -p stickymd-smoke --locked -- phase-entry-plan all --Ci=true --CiShard=tests
 ```
 
+`contract-probe` runs one trivial Cargo command through the same execution and
+evidence path as a phase and emits an evidence document of suite `contract-probe`.
+It runs no check and is not a qualification run. The CLI process test uses it
+because on Windows running `phase 00` would repeat the governance task of the same run.
+
 `phase-entry-plan` validates through the same router and canonical CLI, then emits
 one JSON document with `status: NOT_RUN` and the mapped arguments. `phase-entry`
 executes the mapped existing command, preserving its output and exit code.
@@ -129,7 +134,9 @@ This development filter is never set by CI or by the durable full-matrix receipt
 
 `-Ci` runs every headless check, including the Release performance entry
 points. Stable hard thresholds may fail CI; machine-specific measurements are
-diagnostic only. `-Performance` reruns the same measurements explicitly on a
+diagnostic only. The full CI matrix runs the governance task in its tests shard
+only, by passing `--governance-in-tests-shard` to the performance shard; a shard
+run without that option keeps the check. `-Performance` reruns the same measurements explicitly on a
 local machine. `-Runtime` creates native windows and remains local-only. The
 CLI rejects combining either explicit local mode with `-Ci`.
 

@@ -22,9 +22,18 @@ fn array(values: impl IntoIterator<Item = impl AsRef<str>>) -> String {
 pub(super) fn json(head: &str, base: Option<&str>, dirty: bool, selection: &Selection) -> String {
     let checks = Checks::for_modules(selection.full, &selection.modules);
     let windows = if selection.full {
-        ["tests", "performance"]
-            .map(|mode| format!("{{\"module\":\"all\",\"mode\":\"{mode}\",\"full\":true}}"))
-            .join(",")
+        // The full matrix always holds both shards, so only the tests shard runs governance.
+        [
+            ("tests", &[][..]),
+            ("performance", &["--governance-in-tests-shard"]),
+        ]
+        .map(|(mode, extra)| {
+            format!(
+                "{{\"module\":\"all\",\"mode\":\"{mode}\",\"full\":true,\"shard_args\":{}}}",
+                array(extra)
+            )
+        })
+        .join(",")
     } else {
         selection
             .modules
@@ -126,7 +135,10 @@ mod tests {
             &Selection::full("missing baseline".to_owned()),
         );
         assert!(full.contains("\"module\":\"all\",\"mode\":\"tests\",\"full\":true"));
-        assert!(full.contains("\"module\":\"all\",\"mode\":\"performance\",\"full\":true"));
+        // Governance is left out of one shard only, in the matrix that holds the other.
+        assert!(full.contains(
+            "{\"module\":\"all\",\"mode\":\"tests\",\"full\":true,\"shard_args\":[]},{\"module\":\"all\",\"mode\":\"performance\",\"full\":true,\"shard_args\":[\"--governance-in-tests-shard\"]}"
+        ));
         assert!(full.contains("\"lint_args\":[\"clippy\",\"--workspace\","));
         assert!(full.contains(
             "\"portable_args\":[\"--locked\",\"-p\",\"stickymd-core\",\"-p\",\"stickymd-render\",\"-p\",\"stickymd-app\",\"-p\",\"stickymd-desktop\"]"

@@ -252,3 +252,23 @@ fn keys_and_digests_are_validated_before_becoming_paths() {
     assert!(store.evidence("g4-short.json").is_err());
     assert!(store.artifact("not-hex").is_err());
 }
+
+/// Under a redirection Git names another repository's common directory, and the run's records
+/// would enter that clone's ledger.
+#[test]
+fn a_git_redirection_is_refused_before_the_store_is_touched() {
+    let scratch = stickymd_package::temporary::TemporaryDirectory::new("ledger-redirect").unwrap();
+    let root = scratch.path();
+    crate::git_environment::output(root, &["init", "--quiet"]);
+    for name in crate::git_environment::REDIRECTIONS {
+        let opened = LedgerStore::for_repository_in(root, |set| set == name);
+        assert_eq!(
+            opened.map(|store| store.root().to_owned()),
+            Err(format!(
+                "the environment sets {name}, which points Git elsewhere than this checkout; unset it"
+            ))
+        );
+    }
+    assert!(!root.join(".git/stickymd").exists());
+    LedgerStore::for_repository_in(root, |_| false).unwrap();
+}

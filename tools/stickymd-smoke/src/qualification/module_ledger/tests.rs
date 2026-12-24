@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -538,18 +539,16 @@ fn fixture() -> PathBuf {
     fs::create_dir_all(input.parent().expect("parent")).expect("mkdir");
     fs::write(&input, "initial").expect("write input");
     assert!(
-        Command::new("git")
+        crate::git_environment::git(&root)
             .arg("init")
             .arg("--quiet")
-            .current_dir(&root)
             .status()
             .expect("git init")
             .success()
     );
     assert!(
-        Command::new("git")
+        crate::git_environment::git(&root)
             .args(["add", "."])
-            .current_dir(&root)
             .status()
             .expect("git add")
             .success()
@@ -557,7 +556,7 @@ fn fixture() -> PathBuf {
     // The candidate is a commit of this repository: the same id must name one (fix-round review
     // R3-4).
     assert!(
-        Command::new("git")
+        crate::git_environment::git(&root)
             .args([
                 "-c",
                 "user.name=StickyMD ledger test",
@@ -570,7 +569,6 @@ fn fixture() -> PathBuf {
                 "-m",
                 "fixture",
             ])
-            .current_dir(&root)
             .status()
             .expect("git commit")
             .success()
@@ -580,9 +578,8 @@ fn fixture() -> PathBuf {
 
 /// [`candidate`] built on the fixture repository's commit.
 fn committed(root: &Path) -> Candidate {
-    let output = Command::new("git")
+    let output = crate::git_environment::git(root)
         .args(["rev-parse", "HEAD"])
-        .current_dir(root)
         .output()
         .expect("git rev-parse");
     assert!(output.status.success());

@@ -33,7 +33,7 @@ impl Repository {
     }
 
     fn git(&self, args: &[&str]) -> String {
-        crate::repository::command_text(&self.0, "git", args).unwrap()
+        crate::git_environment::output(&self.0, args)
     }
 
     fn write(&self, path: &str, content: &str) {
@@ -150,9 +150,8 @@ fn local_git_unborn_missing_repository_and_real_merge_conflict_require_full() {
     repo.git(&["checkout", "--quiet", "-b", "current", "HEAD~1"]);
     repo.write("crates/stickymd-core/src/conflict.rs", "current\n");
     repo.commit();
-    let merge = Command::new("git")
+    let merge = crate::git_environment::git(&repo.0)
         .args(["merge", "--no-edit", "other"])
-        .current_dir(&repo.0)
         .output()
         .unwrap();
     assert!(!merge.status.success());
