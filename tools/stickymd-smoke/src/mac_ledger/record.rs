@@ -45,22 +45,6 @@ impl Identity {
             && self.image == other.image
             && self.system == other.system
     }
-
-    /// Whether a FAIL, NOT_TESTED or revoked PASS under `self` stops reuse under `other`: the
-    /// same product inputs, image and system, and the same driver by either of its names.
-    pub fn counts_against(&self, other: &Self) -> bool {
-        self.inputs.is_some()
-            && self.inputs == other.inputs
-            && self.image == other.image
-            && self.system == other.system
-            && self.same_driver(other)
-    }
-
-    /// The same binary, or binaries built from the same inputs.
-    pub fn same_driver(&self, other: &Self) -> bool {
-        self.driver == other.driver
-            || (self.driver_inputs.is_some() && self.driver_inputs == other.driver_inputs)
-    }
 }
 
 /// The built app's bytes, kept for audit only: the same inputs can build different bytes, and the

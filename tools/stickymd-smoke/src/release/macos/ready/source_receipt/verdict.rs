@@ -44,10 +44,14 @@ pub(in super::super) fn judge(receipt: &Receipt, release: &str, targets: &[Targe
     }
 }
 
-/// The SHA-256 of the `mac-gui` driver the receipt's run built on R, or why it names none: only a
-/// receipt of R (the same identity the rows need) built with the documented command can say which
-/// driver is R's (review round 4, BLOCKER 1).
-pub(in super::super) fn driver_of(receipt: &Receipt, release: &str) -> Result<String, String> {
+/// The `mac-gui` driver the receipt's run built on R, its SHA-256 and the input fingerprint that
+/// run recorded for it, or why it names none: only a receipt of R (the same identity the rows
+/// need) built with the documented command can say which driver is R's (review round 4,
+/// BLOCKER 1).
+pub(in super::super) fn driver_of(
+    receipt: &Receipt,
+    release: &str,
+) -> Result<(String, String), String> {
     identity(receipt, release)?;
     if receipt.driver.command != driver_command() {
         return Err(format!(
@@ -55,12 +59,17 @@ pub(in super::super) fn driver_of(receipt: &Receipt, release: &str) -> Result<St
             receipt.driver.command
         ));
     }
-    receipt
+    let sha256 = receipt
         .driver
         .sha256
         .as_ref()
-        .map(|sha256| sha256.to_ascii_lowercase())
-        .map_err(|error| format!("the run on R built no driver: {error}"))
+        .map_err(|error| format!("the run on R built no driver: {error}"))?;
+    let inputs = receipt
+        .driver
+        .inputs
+        .as_ref()
+        .map_err(|error| format!("the run on R recorded no driver inputs: {error}"))?;
+    Ok((sha256.to_ascii_lowercase(), inputs.to_ascii_lowercase()))
 }
 
 /// R, both ends clean at R, the commands exactly, a macOS arm64 host.

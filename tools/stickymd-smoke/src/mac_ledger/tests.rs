@@ -1119,3 +1119,46 @@ fn printed_commands_keep_the_batch() {
     assert!(!printed[0].contains("--batch"));
     assert!(commands(&[], &[], Some("b1")).is_empty());
 }
+
+/// Review B1: the binary that lent the PASS carries its failures, also those recorded without
+/// the driver's inputs.
+#[test]
+fn a_negative_run_of_the_lending_binary_stops_reuse() {
+    let current = Identity {
+        driver: hex('f'),
+        ..identity()
+    };
+    let unrecorded = Identity {
+        driver_inputs: None,
+        ..identity()
+    };
+    let lent = run("W02", "PASS", identity(), 'c');
+    let reused = |records: &[Record]| {
+        plan(records, &["W02"], &[], &current, &built(), None)
+            .reused
+            .len()
+    };
+    assert_eq!(reused(std::slice::from_ref(&lent)), 1);
+    for spoiler in [
+        // The current binary, in a record that names no inputs and in no other.
+        vec![run(
+            "W02",
+            "FAIL",
+            Identity {
+                driver_inputs: None,
+                ..current.clone()
+            },
+            '9',
+        )],
+        vec![run("W02", "FAIL", unrecorded.clone(), 'e')],
+        vec![run("W02", "NOT_TESTED", unrecorded.clone(), 'e')],
+        vec![
+            run("W02", "PASS", unrecorded.clone(), 'e'),
+            revoke("W02", Revoked::Evidence(hex('e'))),
+        ],
+    ] {
+        let mut records = vec![lent.clone()];
+        records.extend(spoiler);
+        assert_eq!(reused(&records), 0, "{records:?}");
+    }
+}

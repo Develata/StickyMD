@@ -118,8 +118,16 @@ fn a_record_is_found_by_its_binary_and_a_wrong_one_is_an_error() {
     let (binary, other, inputs) = ("a".repeat(64), "b".repeat(64), "c".repeat(64));
     assert_eq!(lookup(root, &binary).unwrap(), None);
     store(root, &binary, &inputs).unwrap();
-    assert_eq!(lookup(root, &binary).unwrap(), Some(inputs));
+    assert_eq!(lookup(root, &binary).unwrap(), Some(inputs.clone()));
     assert_eq!(lookup(root, &other).unwrap(), None);
+    // The same inputs again are fine; others never replace the record.
+    store(root, &binary, &inputs).unwrap();
+    assert!(
+        store(root, &binary, &other)
+            .unwrap_err()
+            .contains("already records")
+    );
+    assert_eq!(lookup(root, &binary).unwrap(), Some(inputs.clone()));
     let record = |sha: &str| super::record_path(root, sha);
     std::fs::copy(record(&binary), record(&other)).unwrap();
     assert!(lookup(root, &other).unwrap_err().contains("another driver"));

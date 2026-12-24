@@ -107,9 +107,20 @@ fn relative(root: &Path, path: &str) -> Result<String, String> {
         .ok_or_else(outside)
 }
 
-/// Keeps `inputs` as the record of the driver binary `sha256`.
+/// Keeps `inputs` as the record of the driver binary `sha256`. A record that names other inputs
+/// for the binary stands: ledger records and receipts were made with it.
 pub(crate) fn store(root: &Path, sha256: &str, inputs: &str) -> Result<(), String> {
     let path = record_path(root, sha256);
+    match lookup(root, sha256)? {
+        Some(found) if found == inputs => return Ok(()),
+        Some(found) => {
+            return Err(format!(
+                "{} already records the inputs {found} for this binary, not {inputs}; the same bytes came from other inputs, so build a driver that differs, or move the record away and run its rows again",
+                path.display()
+            ));
+        }
+        None => {}
+    }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }

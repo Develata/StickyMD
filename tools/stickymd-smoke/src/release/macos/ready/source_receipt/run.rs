@@ -232,11 +232,15 @@ fn driver(root: &Path) -> Driver {
             .map(|sha256| sha256.to_ascii_lowercase())
             .map_err(|error| format!("cannot hash {}: {error}", path.display()))
     })();
-    Driver { command, sha256 }
+    Driver {
+        command,
+        sha256,
+        inputs: Err("the driver's inputs were not taken".to_owned()),
+    }
 }
 
 /// Records what the driver just built from this checkout was made of, under its SHA-256.
-fn record_driver(root: &Path, sha256: &str) -> Result<(), String> {
+fn record_driver(root: &Path, sha256: &str) -> Result<String, String> {
     let binary = root.join(DRIVER_TARGET).join("release/stickymd-smoke");
     if !crate::integrity::sha256(&binary)?.eq_ignore_ascii_case(sha256) {
         return Err(format!(
@@ -249,7 +253,8 @@ fn record_driver(root: &Path, sha256: &str) -> Result<(), String> {
     let identity = stickymd_package::app_inputs::native_build_identity(root)?;
     let inputs =
         crate::mac_ledger::driver::fingerprint(root, &dep_info, &identity, &driver_command())?;
-    crate::mac_ledger::driver::store(root, sha256, &inputs)
+    crate::mac_ledger::driver::store(root, sha256, &inputs)?;
+    Ok(inputs)
 }
 
 /// `mac-ledger driver`: the release run's driver build and its input record, on the current
@@ -550,7 +555,7 @@ pub(in super::super) fn run(root: &Path, release: &str) -> Result<Receipt, Strin
     if let Some(Err(error)) = reports.map(|reports| reports.close()) {
         problems.push(error);
     }
-    let driver = driver(root);
+    let mut driver = driver(root);
     let end = identity::capture(root).unwrap_or_else(|error| {
         // Kept where the operator reads it (fix round, SHOULD_FIX 8).
         problems.push(format!("the end identity could not be read: {error}"));
@@ -560,13 +565,16 @@ pub(in super::super) fn run(root: &Path, release: &str) -> Result<Receipt, Strin
             reason: Some(error),
         }
     });
-    if start.clean
-        && end.clean
-        && start.head == end.head
-        && let Ok(sha256) = &driver.sha256
-        && let Err(error) = record_driver(root, sha256)
-    {
-        // The source tests stand; without the record no `mac-gui` PASS of this driver is reused.
+    // Bound to the receipt: a gate takes this run's record or none. The source tests stand
+    // either way.
+    driver.inputs = match &driver.sha256 {
+        Ok(sha256) if start.clean && end.clean && start.head == end.head => {
+            record_driver(root, sha256)
+        }
+        Ok(_) => Err("the checkout was not one clean commit for the whole run".to_owned()),
+        Err(error) => Err(error.clone()),
+    };
+    if let (Ok(_), Err(error)) = (&driver.sha256, &driver.inputs) {
         eprintln!("the driver's inputs were not recorded: {error}");
     }
     let receipt = Receipt {

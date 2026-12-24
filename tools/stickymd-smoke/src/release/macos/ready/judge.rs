@@ -6,7 +6,7 @@
 //! nothing forces a row through.
 //! plan_ref: docs/plan/11_testing_and_release.md#macos-readiness-check
 
-use super::groups::{Ledger, Scope, failure, joint};
+use super::groups::{Ledger, RDriver, Scope, failure, joint};
 use super::receipts::{self, Wanted};
 use super::rows::{Class, ROWS};
 use super::source_receipt::{self, Outcome};
@@ -37,7 +37,7 @@ pub(super) struct Inputs<'a> {
     pub macos_major: u32,
     /// The SHA-256 of R's `mac-gui` driver, lowercase (USER 2026-11-24, `--driver`), once it is
     /// shown to be the driver the run on R built; otherwise why not (review round 4, BLOCKER 1).
-    pub driver: Result<&'a str, &'a str>,
+    pub driver: Result<RDriver<'a>, &'a str>,
     pub candidate: Read<&'a Candidate>,
     /// The promotion-check record on R (#macos-release-artifact): it must name R and the receipt
     /// the resolver read, or the package is NOT TESTED until the candidate is promoted again on
@@ -403,26 +403,39 @@ fn members(row: &str) -> Vec<String> {
     }
 }
 
-/// R's driver for the `mac-gui` rows: `given` (the SHA-256 of `--driver`) when it is the driver
-/// the run on R built, as R's source-test receipt records it; otherwise why not (review round 4,
-/// BLOCKER 1). A `--driver` that could not be hashed (`given` is why) is no driver of R's either
-/// (pre-freeze item 5).
+/// R's driver for the `mac-gui` rows, as (binary, inputs): `given` (the SHA-256 of `--driver`)
+/// when it is the driver the run on R built, as R's source-test receipt records it, with the
+/// inputs that run recorded, which the record kept for the binary (`recorded`) must still name;
+/// otherwise why not (review round 4, BLOCKER 1). A `--driver` that could not be hashed (`given`
+/// is why) is no driver of R's either (pre-freeze item 5).
 pub(super) fn r_driver(
     given: Result<&str, &str>,
     receipt: Read<&source_receipt::Receipt>,
     release: &str,
-) -> Result<String, String> {
+    recorded: impl Fn(&str) -> Result<Option<String>, String>,
+) -> Result<(String, String), String> {
     let given = given.map_err(str::to_owned)?;
-    match receipt {
-        Read::Present(receipt) => match source_receipt::driver_of(receipt, release) {
-            Ok(built) if built == given => Ok(built),
-            Ok(built) => Err(format!(
-                "--driver hashes to {given}, not to the driver the run on R built ({built})"
-            )),
-            Err(reason) => Err(reason),
-        },
-        Read::Missing(reason) | Read::Invalid(reason) => Err(format!(
-            "R's driver is the one its source-test receipt records, and there is none: {reason}"
+    let receipt = match receipt {
+        Read::Present(receipt) => receipt,
+        Read::Missing(reason) | Read::Invalid(reason) => {
+            return Err(format!(
+                "R's driver is the one its source-test receipt records, and there is none: {reason}"
+            ));
+        }
+    };
+    let (built, inputs) = source_receipt::driver_of(receipt, release)?;
+    if built != given {
+        return Err(format!(
+            "--driver hashes to {given}, not to the driver the run on R built ({built})"
+        ));
+    }
+    match recorded(&built)? {
+        Some(found) if found == inputs => Ok((built, inputs)),
+        Some(found) => Err(format!(
+            "the input record of R's driver {built} names {found}, not {inputs} as the run on R recorded"
+        )),
+        None => Err(format!(
+            "R's driver {built} has no input record; run `release macos-source-tests` on R"
         )),
     }
 }

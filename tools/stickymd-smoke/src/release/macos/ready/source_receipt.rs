@@ -351,6 +351,9 @@ pub(super) enum Exit {
 pub(super) struct Driver {
     pub command: Vec<String>,
     pub sha256: Result<String, String>,
+    /// The input fingerprint this run recorded for that binary, or why it recorded none; a gate
+    /// never takes another run's record for it.
+    pub inputs: Result<String, String>,
 }
 
 /// The source identity at one end of the run.
@@ -502,6 +505,7 @@ pub(super) fn fixture(release: &str, expected: Vec<Target>) -> Receipt {
         binaries,
         explicit,
         driver: Driver {
+            inputs: Ok("1".repeat(64)),
             command: driver_command(),
             sha256: Ok("1".repeat(64)),
         },

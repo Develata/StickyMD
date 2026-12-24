@@ -128,20 +128,13 @@ pub(in super::super) fn ready_command(
     };
     // R's driver is the one the run on R built (review round 4, BLOCKER 1): `--driver` must be
     // that file, or no `mac-gui` run counts as R's; a FAIL still counts whatever the driver.
-    // The ledger's records are matched by what R's driver was built from, so R's own binary must
-    // have that record (the source-test run on R writes it).
+    // The ledger's records are matched by the inputs that run recorded for it.
     let driver_rule = judge::r_driver(
         driver.as_deref().map_err(String::as_str),
         borrow(&receipt),
         &release,
-    )
-    .and_then(|sha256| {
-        crate::mac_ledger::driver::lookup(root, &sha256)?.ok_or_else(|| {
-            format!(
-                "R's driver {sha256} has no input record; run `release macos-source-tests` on R"
-            )
-        })
-    });
+        |sha256| crate::mac_ledger::driver::lookup(root, sha256),
+    );
     let ledger_path = root
         .join(crate::qualification::reserved_paths::MAC_GUI_LEDGER)
         .join("records.jsonl");
@@ -177,7 +170,10 @@ pub(in super::super) fn ready_command(
         release: &release,
         batch,
         macos_major,
-        driver: driver_rule.as_deref().map_err(String::as_str),
+        driver: match &driver_rule {
+            Ok((binary, inputs)) => Ok(groups::RDriver { binary, inputs }),
+            Err(reason) => Err(reason.as_str()),
+        },
         candidate: borrow(&first.candidate),
         promotion: borrow(&first.promotion),
         ledger: match &ledger {

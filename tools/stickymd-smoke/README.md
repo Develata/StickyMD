@@ -678,14 +678,14 @@ default `target/` could pass for R's). Every test is therefore rebuilt from R on
 the runner refuses that directory if it, or `target` above it, is a link (a `target` linked to a
 shared cache is refused rather than emptied) or if it holds the running `stickymd-smoke` (run the
 runner with the default `cargo run` above, not from that directory). It writes
-`dist/evidence/release-source-tests-macos.json` (schema 3) with every test of every target, how
+`dist/evidence/release-source-tests-macos.json` (schema 4) with every test of every target, how
 each process ended, the source identity at both ends and the driver's SHA-256. `macos-ready` is
 read-only and also runs only on a clean checkout of R, so the gate is judged with R's own tools:
 it resolves the promoted candidate, reads the `mac-gui` ledger and that receipt, prints every
 gate row and Phase 16 row with its verdict, and exits non-zero unless all hold. `--driver` must
 be the driver that run built, `target/macos-driver/release/stickymd-smoke`; otherwise no
-`mac-gui` row can PASS. A row counts a PASS of any driver built from the same inputs as that
-one. The bytes depend on that build directory's path, so a rerun on the same
+`mac-gui` row can PASS. A row counts a PASS of any driver built from the inputs the run recorded
+in the receipt, unless a FAIL, NOT_TESTED or revoked PASS of one of those binaries stands. The bytes depend on that build directory's path, so a rerun on the same
 checkout builds the same driver: copy that file into the VM for the release's `mac-gui` runs. `--macos-major` is the macOS major version the five download paths must
 have run on. P16-S06 holds only by its explicit run.
 
@@ -1080,8 +1080,8 @@ evidence that later runs can reuse, commit, then build the driver with
 SHA-256 in `dist/evidence/mac-gui-ledger/drivers/`).
 
 For evidence a release gate counts, use instead the driver `release macos-source-tests` built on
-R, `target/macos-driver/release/stickymd-smoke` (macOS readiness below): only runs of that file
-can hold a `mac-gui` row there.
+R, `target/macos-driver/release/stickymd-smoke` (macOS readiness below): `--driver` must be that
+file, and a `mac-gui` row also counts earlier runs of drivers built from the same inputs.
 
 Copy that binary and `StickyMD.app` into the VM, then run there from the logged-in
 user's session (SSH is suitable only when that user's GUI session is available):
