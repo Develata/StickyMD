@@ -280,8 +280,11 @@ pub enum WindowIntent {
         monitors: Vec<MonitorGeometry>,
         now_ms: u64,
     },
-    /// A native drag or resize began: the window is under the user's hand from now.
-    MoveResizeStarted,
+    /// A native drag or resize began: the window is under the user's hand from now, starting at
+    /// `frame` where the host could read it.
+    MoveResizeStarted {
+        frame: Option<PhysicalRect>,
+    },
     /// That native drag or resize is over, whether or not a `DragEnded` follows.
     MoveResizeEnded,
     /// What the host saw of the window while placement `id` was waiting.
@@ -405,14 +408,13 @@ pub struct WindowShellState {
     /// The newest focus request not yet reported on. A focus has no state of its own to commit,
     /// so this is what tells its receipt from a stale one.
     pub(super) focus_pending: Option<PendingFocus>,
-    /// The placement and dock edge whose window frames were last confirmed. Only these reach the
-    /// configuration when no frame can be confirmed (a topology change while hidden).
-    pub(super) confirmed_placement: WindowPlacement,
-    pub(super) confirmed_dock_edge: Option<DockEdge>,
     /// The placement waiting for its verdict.
     pub(super) placement_pending: Option<PendingPlacement>,
     /// A native drag or resize is running: no frame can be judged until it ends.
     pub(super) native_move_active: bool,
+    /// Where the window stood when the newest native drag or resize began, or where a display
+    /// change put it since. Its end is measured against this.
+    pub(super) native_move_origin: Option<PhysicalRect>,
 }
 
 impl WindowShellState {

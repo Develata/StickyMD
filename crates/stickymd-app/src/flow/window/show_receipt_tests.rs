@@ -695,7 +695,7 @@ fn a_hide_save_failed_during_a_quit_gives_no_input_back() {
 #[test]
 fn a_drag_end_cannot_overwrite_a_hide_in_progress() {
     let mut coordinator = coordinator(StableVisibility::Floating);
-    coordinator.dispatch(WindowIntent::MoveResizeStarted);
+    coordinator.dispatch(WindowIntent::MoveResizeStarted { frame: None });
     let close = coordinator.dispatch(WindowIntent::CloseRequested {
         now_ms: 0,
         guards: WindowGuardSnapshot::default(),

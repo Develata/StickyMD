@@ -50,13 +50,14 @@ impl<H: Host> DesktopShell<H> {
 
     pub(super) fn dispatch_window_platform_intent(&mut self, intent: WindowPlatformIntent) -> bool {
         press_probe!(self, PressRoute::Window(intent), true);
+        let frame = self.outer_frame();
         let Some(result) = self.start_window_gesture(intent) else {
             return false;
         };
         match result {
             Ok(()) => {
                 self.move_resize_active = true;
-                self.dispatch_window_intent(WindowIntent::MoveResizeStarted);
+                self.dispatch_window_intent(WindowIntent::MoveResizeStarted { frame });
                 self.refresh_window_guards();
                 true
             }

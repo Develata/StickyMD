@@ -43,8 +43,10 @@ Windows 11（实测版本 10.0.26300，提交 `bf94e9a`）：主题设为 System
 
 ## 实现
 
+- `apps/stickymd-win/src/platform/windows/native_message.rs`：给主窗口装一个子类过程，收到 `WM_SETTINGCHANGE` 就投递
+  `HostSignal::SystemThemeChanged`，消息照常交给 winit。同一个子类也接收显示器变化与唤醒消息
+  （[phase-08](../acceptance-cases/phase-08.md#2026-12-24-display-change-and-resume-messages)）。
 - `apps/stickymd-win/src/platform/windows/system_theme.rs`：
-  - 给主窗口装一个子类过程，收到 `WM_SETTINGCHANGE` 就投递 `HostSignal::SystemThemeChanged`，消息照常交给 winit；
   - `read()` 读前景色。高对比度开启或读不到时返回 `None`，共享壳改用 winit 的答案，所以高对比度下的行为与修复前相同。
     修复前究竟显示哪种颜色并不清楚：winit 查询高对比度时 `cbSize` 传 0，不合微软文档，Windows 可能拒绝这次查询。
 - 共享壳：新增 `Host::system_theme`，默认 `None`，macOS 不变。启动、`ThemeChanged`、宿主信号、选择 System 四处都先问宿主。值没变就不重排也不重绘。
@@ -52,7 +54,7 @@ Windows 11（实测版本 10.0.26300，提交 `bf94e9a`）：主题设为 System
 
 ## 对规格的影响
 
-无。锁定的 winit 带上上游修复之后，可以删除这个模块与 `Host::system_theme`。
+无。锁定的 winit 带上上游修复之后，可以删除 `system_theme.rs` 与 `Host::system_theme`；子类要为显示器消息保留。
 
 ## 未验证
 

@@ -26,6 +26,7 @@ use crate::platform::windows::export_dialog::choose_markdown_export;
 use crate::platform::windows::file_watch::{FileWatchSignal, NoteDirectoryWatcher};
 use crate::platform::windows::input_method;
 use crate::platform::windows::message_box;
+use crate::platform::windows::native_message;
 use crate::platform::windows::program_dir::RuntimePaths;
 use crate::platform::windows::shell::open_target;
 use crate::platform::windows::single_instance::SingleInstanceGuard;
@@ -180,9 +181,10 @@ impl Host for WinHost {
     }
 
     fn window_created(&mut self, window: &Arc<Window>) {
-        // Without it the theme still follows winit's own `ThemeChanged`, which can come late.
-        if let Err(error) = system_theme::watch(window.as_ref(), self.sink.clone()) {
-            eprintln!("system theme changes are not watched: {error}");
+        // Without it the theme still follows winit's own `ThemeChanged`, which can come late, and a
+        // display change is followed only when it changes the window's DPI.
+        if let Err(error) = native_message::watch(window.as_ref(), self.sink.clone()) {
+            eprintln!("system theme and display changes are not watched: {error}");
         }
         self.window = Some(Arc::clone(window));
     }

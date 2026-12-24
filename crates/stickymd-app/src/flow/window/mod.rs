@@ -2,6 +2,8 @@
 //!
 //! plan_ref: docs/plan/09_windows_shell.md#windows-shell-purpose
 
+#[cfg(test)]
+mod display_return_tests;
 pub mod geometry;
 mod lifecycle;
 mod placement;

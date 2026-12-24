@@ -56,16 +56,26 @@ impl<H: Host> DesktopShell<H> {
         }
     }
 
+    /// Where the window stands now, frame included.
+    pub(super) fn outer_frame(&self) -> Option<PhysicalRect> {
+        let window = self.window.as_ref()?;
+        let position = window.outer_position().ok()?;
+        let size = window.outer_size();
+        Some(PhysicalRect::new(
+            position.x,
+            position.y,
+            size.width,
+            size.height,
+        ))
+    }
+
     pub(super) fn complete_window_drag(&mut self) {
         if !self.move_resize_active {
             return;
         }
         self.move_resize_active = false;
         self.dispatch_window_intent(WindowIntent::MoveResizeEnded);
-        let completed = self.window.as_ref().and_then(|window| {
-            let position = window.outer_position().ok()?;
-            let size = window.outer_size();
-            let frame = PhysicalRect::new(position.x, position.y, size.width, size.height);
+        let completed = self.outer_frame().and_then(|frame| {
             let snapshot = self.host.snapshot().ok()?;
             let monitors = snapshot.displays;
             let monitor = snapshot

@@ -299,9 +299,11 @@ This supplements the frozen rows above; their statuses are unchanged, and P08-M0
   a changed theme is painted once and only while System is chosen; under high contrast winit's answer holds, as before.
 - Automated entry: `cargo test -p stickymd-desktop --locked -- system_theme` (the shared boundary, painted pixels
   included). Status: `AUTOMATED PASS` (macOS, 2026-12-24).
-- Automated entry, Windows only: `cargo test -p stickymd-win --locked -- system_theme` (the mapping, a real read, and a
-  sent `WM_SETTINGCHANGE` that reaches the sink). Status: `AUTOMATED PASS` (5 tests; the Windows headless job of
-  GitHub Actions run `51430923997` for `7a728a5`, and a Windows 11 desktop as reported below).
+- Automated entry, Windows only: `cargo test -p stickymd-win --locked -- system_theme phase8_sent_messages` (the mapping,
+  a real read, and a sent `WM_SETTINGCHANGE` that reaches the sink). Status for `7a728a5`: `AUTOMATED PASS` (5 tests; the
+  Windows headless job of GitHub Actions run `51430923997`, and a Windows 11 desktop as reported below). The
+  sent-message test has since moved and grown with the subclass; its later result and a repeat of step 1 are in the
+  next section.
 - Windows check, status `NOT TESTED` as formal evidence; results of one run are below. Use Settings >
   Personalization > Colors > Custom and change only the app mode, leaving the Windows mode alone:
   1. System chosen, window shown: Light to Dark, then Dark to Light. Paper, text, Preview, toolbar and the window's edge
@@ -315,8 +317,8 @@ This supplements the frozen rows above; their statuses are unchanged, and P08-M0
      the same colours; write down which.
   7. Compare the startup time and the private bytes of an empty note with a build without this change.
 - Failure Signals: a step that shows the previous colour means that the signal did not arrive or that Windows still gave
-  the old colour when it was read. A debug build started from a terminal prints `system theme changes are not watched` or
-  `the system theme could not be read` when one of the two calls failed.
+  the old colour when it was read. A debug build started from a terminal prints `system theme and display changes are not
+  watched` or `the system theme could not be read` when one of the two calls failed.
 - Results as reported by the Windows session, recorded 2026-12-24; the raw data was not examined here. Windows 11
   10.0.26300.10251, one 2560x1440 display at 96 DPI, local Release build of `7a728a5` next to one of `82718d5`, which
   lacks this change. This is not exact-candidate evidence.
@@ -341,6 +343,86 @@ This supplements the frozen rows above; their statuses are unchanged, and P08-M0
   declared Windows environment. A local build and a script outside the repository cannot replace it (plan 11). The live switch of
   all three could move up to a program check, as the build without the change is a bad sample that a check must reject;
   that needs the script in the repository and the USER's approval of the Mode.
+
+## 2026-12-24 display-change and resume messages
+
+This supplements the frozen rows above; their statuses are unchanged, and P08-M10 and P08-D138 stay `NOT TESTED`.
+
+- Contract: [`09`](../plan/09_windows_shell.md), the multi-display section: a display removed while the program runs, a
+  switch of the primary display, and sleep and wake are followed.
+- Defect, found by reading: the host looked for `WM_DISPLAYCHANGE` and `WM_POWERBROADCAST` in winit's message hook, which
+  sees only messages taken from the queue. Windows documents the
+  [first](https://learn.microsoft.com/windows/win32/gdi/wm-displaychange) as sent to top-level windows, so the hook never
+  got it. For the [second](https://learn.microsoft.com/windows/win32/power/wm-powerbroadcast) this is inferred: it goes to
+  the window procedure and asks for a return value. Only a change of the window's DPI led to a recovery.
+  - Display changes: confirmed on Windows. In a build without this change the note does not follow a change of the
+    resolution (step 4 below).
+  - Sleep and wake: still inferred. No wake was tried, with or without this change.
+- P08-D091 rested on a test that built the message by hand, so it never showed that the message arrives. The test below
+  replaces it.
+- Expected: the window's one subclass posts `DisplayTopologyChanged` for a display change and for
+  `PBT_APMRESUMEAUTOMATIC`, and for no other power event.
+- Automated entry, Windows only: `cargo test -p stickymd-win --locked -- phase8_sent_messages` (each message sent to a
+  real hidden window). Status for `c127e6a`: `AUTOMATED PASS` (the Windows headless job of GitHub Actions run
+  `51575130209`, and a Windows 11 desktop as reported below; 143 passed, 0 failed, 3 ignored in the whole crate each
+  time). It shows that a sent message reaches the program, not that Windows sends one on a real wake.
+- A recovery opens a note collapsed at its edge, by design. It now also starts the 700 ms collapse timer of
+  [dock and auto-hide](../plan/09_windows_shell.md#dock-auto-hide), so a note without focus folds back; before, it stayed
+  open after every wake. macOS shares this code and changes with it.
+- Automated entry: `cargo test -p stickymd-app --locked -- a_note_opened_by_a_topology_recovery` (folds back without
+  focus, stays open with it). Status: `AUTOMATED PASS` (macOS, 2026-12-24).
+- The note goes back to its own display when that returns, as
+  [the plan](../plan/09_windows_shell.md#display-return) says; before, a recovery saved the primary display as the note's
+  own, and the note stayed there. macOS shares this code and changes with it.
+- Automated entries, status `AUTOMATED PASS` (macOS, 2026-12-24): `cargo test -p stickymd-app --locked -- display_return`
+  (each edge, three rounds, a changed display, moves, presses, the tray, an animation, a running drag),
+  `cargo test -p stickymd-app --locked -- a_start_without_the_configured_display` and
+  `cargo test -p stickymd-desktop --locked -- a_display_change_leaves_a_composition_alone`. They run the shared code, not
+  either system's own signals; no macOS check with a real second display was made (`NOT TESTED`).
+- Windows check. Step 4 passed on 2026-12-24, results below; steps 1, 2, 3 and 5 are `NOT TESTED`. Steps 1 to 3 need a
+  second display, with the same scale as the first; steps 4 and 5 need only one:
+  1. Note floating on the second display: unplug it. The note is fully visible on the remaining display. Click its title
+     bar once without moving it, then plug the display in again: the note is back at its old place and size. Unplug and
+     plug once more, then only switch the display off and on: the same each time. Then unplug it, drag the note
+     somewhere else on the remaining display and plug in: the note stays where it was dragged.
+  2. Note docked and collapsed on the second display: unplug it. The note is on the same edge of the remaining display.
+     Plug in: it is back on that edge of the second display, and folds without focus. Unplug, quit, start the note, plug
+     in: it goes back too.
+  3. Note in the tray, last shown on the second display: unplug it, then show the note. It is fully visible. Hide it, plug
+     in, show it: it is on the second display.
+  4. Note docked at the right edge: lower the resolution, then restore it. The note stays on the edge both times,
+     neither under the taskbar nor away from it.
+  5. Sleep and wake with the note floating, then docked and collapsed. It is reachable and accepts text. The
+     collapsed one may open, and without focus it folds back within about a second. Write down what `powercfg /a` lists
+     as the sleep states.
+- Failure Signals: a note left outside every display, or one that moves only after a drag or a restart, means that the
+  signal did not arrive. A note that stays on the remaining display after steps 1 to 3 plug the other one in, without
+  having been dragged or resized, means that the return failed.
+- Results as reported by the Windows session, recorded 2026-12-25; the raw data was not examined here. Windows 11 build
+  26300, one active 2560x1440 display at 96 DPI, taskbar at the bottom, local Release build of `c127e6a` in its own
+  portable folder with a test note. This is not exact-candidate evidence.
+  - Steps 1 to 3: `NOT TESTED`, there was no second display.
+  - Step 4: passed. `ChangeDisplaySettingsEx` switched between 2560x1440 and 1920x1080, so the work area went from
+    (0,0,2560,1392) to (0,0,1920,1032) and back; the DPI stayed 96. The window was sampled about every 15 ms, and nothing
+    was dragged or restarted. Rectangles are left, top, right, bottom:
+    - Right edge, open, with focus: (2040,356,2560,1036) to (1400,176,1920,856) and back to the first, each about 0.2 to
+      0.3 s after the work area changed.
+    - Right edge, collapsed, without focus: (2558,356,3078,1036), opened at (1400,176,1920,856), folded to
+      (1918,176,2438,856). On the way back it opened at (2040,356,2560,1036) and folded to the first. Both times about
+      0.8 s passed from opening to fully folded.
+    - Floating in the lower right corner, an addition to the step: (2040,712,2560,1392) to (1400,352,1920,1032), fully
+      visible, and back to the first.
+    - Without this change (Release build of the merge base `a255d28`, same script): the note did not move in any of the
+      three cases and stayed outside the smaller screen.
+    - The first run reported the collapsed case as failed, because the script took collapsing for a narrower window. Its
+      samples agree with those of the second run. All cases were run again with the corrected rule and passed; the data
+      of both runs is kept.
+  - Step 5: `NOT TESTED`; Develata chose not to put the computer to sleep this time. `powercfg /a` lists S3 as available,
+    S0, S1 and S2 as not supported, and hibernation as not enabled.
+  - Step 1 of the app-mode section above, again because the subclass moved: passed. With System chosen and the window
+    shown, two switches to dark and two to light of the app mode alone each showed the new colour at the first sample,
+    less than 1 s later. The window in the tray was not checked.
+- Raw data, on the Windows machine only: `dist\diagnostics\2026-12-24-windows-pr53-c127e6a3`.
 
 ## Current Phase Gate
 

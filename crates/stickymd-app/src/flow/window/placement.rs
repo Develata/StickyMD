@@ -23,8 +23,8 @@ pub(super) enum PlacementCommit {
         monitor: MonitorGeometry,
         dock_edge: Option<DockEdge>,
     },
-    /// A topology recovery: only the monitor changed. The size and ratios stay the user's, so a
-    /// frame clamped to a smaller display is not saved as the size the user chose.
+    /// A topology recovery: the placement stays the user's, its display included, so neither a
+    /// stand-in display nor a frame clamped to a smaller one is saved as the user's choice.
     AsRequested { dock_edge: Option<DockEdge> },
 }
 
@@ -72,6 +72,7 @@ impl WindowShellCoordinator {
         effects: &mut Vec<WindowEffect>,
     ) {
         if self.state.native_move_active {
+            self.state.native_move_origin = Some(target);
             effects.push(WindowEffect::ApplyFrame {
                 id: NO_RECEIPT,
                 target,
@@ -106,8 +107,9 @@ impl WindowShellCoordinator {
     }
 
     /// The window is under the user's hand from now, which is no confirmation of what was asked.
-    pub(super) fn start_native_move(&mut self) {
+    pub(super) fn start_native_move(&mut self, frame: Option<PhysicalRect>) {
         self.state.native_move_active = true;
+        self.state.native_move_origin = frame;
         self.abandon_placement();
     }
 
@@ -154,8 +156,6 @@ impl WindowShellCoordinator {
             PlacementCommit::AsRequested { dock_edge } => (self.state.placement.clone(), dock_edge),
         };
         self.state.placement = placement.clone();
-        self.state.confirmed_placement = placement.clone();
-        self.state.confirmed_dock_edge = dock_edge;
         effects.push(WindowEffect::CommitPlacement {
             placement,
             dock_edge,
@@ -611,7 +611,7 @@ pub(super) mod tests {
     fn a_physical_drag_abandons_a_waiting_placement() {
         let mut coordinator = coordinator(StableVisibility::Floating);
         let (id, target) = placed(&floating_drag(&mut coordinator)).unwrap();
-        let effects = coordinator.dispatch(WindowIntent::MoveResizeStarted);
+        let effects = coordinator.dispatch(WindowIntent::MoveResizeStarted { frame: None });
         assert!(effects.is_empty());
         assert_eq!(coordinator.state().pending_placement_id(), None);
         assert!(observe(&mut coordinator, id, Ok(fact(target)), 11).is_empty());
@@ -636,7 +636,7 @@ pub(super) mod tests {
     #[test]
     fn a_topology_change_during_a_drag_starts_no_wait() {
         let mut coordinator = coordinator(StableVisibility::Floating);
-        coordinator.dispatch(WindowIntent::MoveResizeStarted);
+        coordinator.dispatch(WindowIntent::MoveResizeStarted { frame: None });
         let effects = coordinator.dispatch(WindowIntent::DisplayTopologyChanged {
             monitors: vec![monitor("replacement", 4000)],
             now_ms: 10,
@@ -673,7 +673,7 @@ pub(super) mod tests {
     #[test]
     fn a_placement_after_a_drag_is_judged_as_usual() {
         let mut coordinator = coordinator(StableVisibility::Floating);
-        coordinator.dispatch(WindowIntent::MoveResizeStarted);
+        coordinator.dispatch(WindowIntent::MoveResizeStarted { frame: None });
         coordinator.dispatch(WindowIntent::MoveResizeEnded);
         let effects = coordinator.dispatch(WindowIntent::DisplayTopologyChanged {
             monitors: vec![monitor("replacement", 4000)],
@@ -692,8 +692,8 @@ pub(super) mod tests {
         );
     }
 
-    /// A topology recovery writes only the monitor it found: a frame clamped to a smaller display
-    /// is not saved as the size the user chose.
+    /// A topology recovery writes the user's own placement: neither the stand-in display nor a
+    /// frame clamped to it is saved as what the user chose.
     #[test]
     fn a_topology_recovery_commits_its_placement_only_when_confirmed() {
         let mut coordinator = coordinator(StableVisibility::Floating);
@@ -742,8 +742,7 @@ pub(super) mod tests {
     }
 
     /// A topology change while hidden moves nothing, so what was waiting can never be confirmed:
-    /// it dies, and its late observation commits nothing. The commit carries only the monitor,
-    /// on the placement a frame last proved: not the size, ratios or dock of the unconfirmed drag.
+    /// it dies, its late observation commits nothing, and the change itself has nothing to write.
     #[test]
     fn a_topology_change_while_hidden_keeps_an_unconfirmed_drag_out_of_the_commit() {
         let mut coordinator = coordinator(StableVisibility::Floating);
@@ -772,28 +771,11 @@ pub(super) mod tests {
 
         let replacement = monitor("replacement", 4000);
         let effects = coordinator.dispatch(WindowIntent::DisplayTopologyChanged {
-            monitors: vec![replacement.clone()],
+            monitors: vec![replacement],
             now_ms: 30,
         });
         assert_eq!(coordinator.state().pending_placement_id(), None);
-        let WindowEffect::CommitPlacement {
-            placement,
-            dock_edge,
-        } = effects
-            .iter()
-            .find(|effect| matches!(effect, WindowEffect::CommitPlacement { .. }))
-            .expect("the monitor is recorded")
-        else {
-            unreachable!();
-        };
-        assert_eq!(*dock_edge, None, "the unconfirmed dock stays out");
-        assert_eq!(
-            *placement,
-            WindowPlacement {
-                monitor_identity: Some(replacement.identity.clone()),
-                ..confirmed
-            }
-        );
+        assert!(!committed(&effects), "{effects:?}");
         assert!(observe(&mut coordinator, drag, Ok(fact(drag_target)), 31).is_empty());
     }
 
@@ -817,9 +799,9 @@ pub(super) mod tests {
         assert!(observe(&mut coordinator, id, Ok(fact(target)), 11).is_empty());
     }
 
-    /// Only a window on screen is moved; a hidden one only records where it now belongs.
+    /// Only a window on screen is moved, and where a hidden one belongs did not change.
     #[test]
-    fn a_hidden_topology_recovery_commits_at_once() {
+    fn a_hidden_topology_recovery_moves_and_writes_nothing() {
         let mut coordinator = coordinator(StableVisibility::Floating);
         let close = coordinator.dispatch(WindowIntent::CloseRequested {
             now_ms: 0,
@@ -841,7 +823,7 @@ pub(super) mod tests {
             monitors: vec![monitor("replacement", 4000)],
             now_ms: 10,
         });
-        assert!(committed(&effects));
+        assert!(!committed(&effects), "{effects:?}");
         assert_eq!(placed(&effects), None);
     }
 
