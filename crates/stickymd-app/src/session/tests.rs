@@ -534,3 +534,59 @@ fn a_quit_goes_on_when_its_asset_cleanup_is_replaced_before_it_runs() {
     assert_eq!(stage(&session), QuitStage::ReadyToExit);
     assert!(seen.iter().any(|effect| effect == "Exit"), "{seen:?}");
 }
+
+/// The quit waits for its image cleanup, the note having been clean, when the watcher reports the
+/// note gone: it has to be written again. The worker is busy, and the deadline passes.
+#[test]
+fn a_quit_deadline_does_not_drop_the_write_of_a_note_that_went_missing() {
+    let mut session = session("start");
+    let (started, has_started) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel();
+    let ports = IoPorts {
+        note: NoPort,
+        assets: NoPort,
+        export: HeldExport {
+            started,
+            release: released,
+        },
+        config: NoPort,
+    };
+    session.worker = crate::execution::PersistenceWorker::start(ports, |_| {}).unwrap();
+    assert!(session.worker.submit_export(ExportRequest {
+        snapshot: session.snapshot(),
+        target: "export.md".into(),
+    }));
+    has_started
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .unwrap();
+
+    let guards = session.guards(ViewFacts::default());
+    run(&mut session, |session, out| {
+        session.dispatch_window_intent(WindowIntent::TrayQuitRequested { guards }, out);
+    });
+    assert_eq!(stage(&session), QuitStage::AwaitingAssetGc);
+
+    let missing = IoCompletion::Note(NoteReceipt::External {
+        requested_base: None,
+        result: Ok(ExternalFileState::Missing),
+    });
+    run(&mut session, |session, out| {
+        session.handle_io(missing, ViewFacts::default(), out);
+    });
+    assert!(session.guards(ViewFacts::default()).requires_note_barrier());
+
+    let effects = run(&mut session, |session, out| {
+        let guards = session.guards(ViewFacts::default());
+        session.dispatch_window_intent(WindowIntent::AbandonQuit { guards }, out);
+    });
+    release.send(()).unwrap();
+
+    assert!(
+        !effects.iter().any(|effect| effect == "Exit"),
+        "{effects:?}"
+    );
+    assert_eq!(
+        session.window_flow.as_ref().unwrap().state().lifecycle(),
+        LifecycleState::Running
+    );
+}

@@ -413,14 +413,24 @@ impl WindowShellCoordinator {
         let LifecycleState::Quitting(stage) = self.state.lifecycle else {
             return;
         };
+        // The stage says how far the quit came, not whether the note is still safe: a note found
+        // missing after its save has to be written again.
+        let note_unsafe = self.state.guards.requires_note_barrier();
         match stage {
-            QuitStage::AwaitingPaste | QuitStage::AwaitingNoteSave => {
+            QuitStage::AwaitingAssetGc if !note_unsafe => {
+                self.exit_without(QuitBarrier::AssetGc, effects)
+            }
+            QuitStage::AwaitingConfig if !note_unsafe => {
+                self.exit_without(QuitBarrier::Config, effects)
+            }
+            QuitStage::AwaitingPaste
+            | QuitStage::AwaitingNoteSave
+            | QuitStage::AwaitingAssetGc
+            | QuitStage::AwaitingConfig => {
                 self.state.lifecycle = LifecycleState::Running;
                 self.reproject_input(effects);
                 effects.push(WindowEffect::QuitTimedOut);
             }
-            QuitStage::AwaitingAssetGc => self.exit_without(QuitBarrier::AssetGc, effects),
-            QuitStage::AwaitingConfig => self.exit_without(QuitBarrier::Config, effects),
             QuitStage::ReadyToExit => {}
         }
     }

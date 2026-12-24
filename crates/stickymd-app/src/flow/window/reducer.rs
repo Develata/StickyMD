@@ -133,7 +133,10 @@ impl WindowShellCoordinator {
                     effects.push(WindowEffect::WakeAt(deadline));
                 }
             }
-            WindowIntent::AbandonQuit => self.abandon_quit(&mut effects),
+            WindowIntent::AbandonQuit { guards } => {
+                self.state.guards = guards;
+                self.abandon_quit(&mut effects);
+            }
             WindowIntent::GuardsChanged { guards, now_ms } => {
                 self.update_guards(guards, now_ms, &mut effects);
             }
@@ -1137,7 +1140,9 @@ mod phase8_window_tests {
             coordinator.state.guards.asset_transaction_pending = true;
             coordinator.state.lifecycle = LifecycleState::Quitting(stage);
             assert_eq!(
-                coordinator.dispatch(WindowIntent::AbandonQuit),
+                coordinator.dispatch(WindowIntent::AbandonQuit {
+                    guards: coordinator.state.guards
+                }),
                 vec![
                     WindowEffect::QuitWarning(barrier),
                     WindowEffect::ExitProcess
@@ -1151,6 +1156,23 @@ mod phase8_window_tests {
     }
 
     #[test]
+    fn a_quit_abandoned_while_the_note_needs_a_write_is_cancelled() {
+        for stage in [QuitStage::AwaitingAssetGc, QuitStage::AwaitingConfig] {
+            let mut coordinator = coordinator(StableVisibility::Floating);
+            coordinator.state.lifecycle = LifecycleState::Quitting(stage);
+            let effects = coordinator.dispatch(WindowIntent::AbandonQuit {
+                guards: WindowGuardSnapshot {
+                    note_save_in_flight: true,
+                    ..Default::default()
+                },
+            });
+            assert!(effects.contains(&WindowEffect::QuitTimedOut));
+            assert!(!effects.contains(&WindowEffect::ExitProcess));
+            assert_eq!(coordinator.state().lifecycle(), LifecycleState::Running);
+        }
+    }
+
+    #[test]
     fn a_quit_the_host_stopped_waiting_for_gives_the_editor_back() {
         let mut coordinator = coordinator(StableVisibility::Floating);
         coordinator.dispatch(WindowIntent::TrayQuitRequested {
@@ -1159,7 +1181,9 @@ mod phase8_window_tests {
                 ..Default::default()
             },
         });
-        let effects = coordinator.dispatch(WindowIntent::AbandonQuit);
+        let effects = coordinator.dispatch(WindowIntent::AbandonQuit {
+            guards: WindowGuardSnapshot::default(),
+        });
         assert!(effects.contains(&WindowEffect::SetEditorInputEnabled(true)));
         assert!(effects.contains(&WindowEffect::QuitTimedOut));
         assert_eq!(coordinator.state().lifecycle(), LifecycleState::Running);
@@ -1171,7 +1195,13 @@ mod phase8_window_tests {
             guards: WindowGuardSnapshot::default(),
         });
         assert!(late.is_empty());
-        assert!(coordinator.dispatch(WindowIntent::AbandonQuit).is_empty());
+        assert!(
+            coordinator
+                .dispatch(WindowIntent::AbandonQuit {
+                    guards: WindowGuardSnapshot::default(),
+                })
+                .is_empty()
+        );
     }
 
     #[test]
