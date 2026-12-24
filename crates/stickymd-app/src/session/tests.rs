@@ -590,3 +590,81 @@ fn a_quit_deadline_does_not_drop_the_write_of_a_note_that_went_missing() {
         LifecycleState::Running
     );
 }
+
+/// A quit cancelled from a late barrier leaves nothing behind: its own late receipts do not end
+/// the program, and the next quit goes through.
+#[test]
+fn a_cancelled_late_barrier_leaves_the_next_quit_able_to_finish() {
+    for abandoned in [QuitStage::AwaitingAssetGc, QuitStage::AwaitingConfig] {
+        let mut session = session("start");
+        session.config_persistence_allowed = true;
+        session.config.update(|config| config.opacity = 50).unwrap();
+        let quit = |session: &mut AppSession| {
+            let guards = session.guards(ViewFacts::default());
+            run(session, |session, out| {
+                session.dispatch_window_intent(WindowIntent::TrayQuitRequested { guards }, out);
+            })
+        };
+        let deliver = |session: &mut AppSession, completion: IoCompletion| {
+            run(session, |session, out| {
+                session.handle_io(completion, ViewFacts::default(), out);
+            })
+        };
+        let synced = |request_id| IoCompletion::AssetSync {
+            request_id,
+            generation: Generation::initial(),
+            result: Ok(AssetReconcileReport::default()),
+        };
+        let written = |session: &AppSession| IoCompletion::Config {
+            revision: session.config.revision(),
+            result: Ok(()),
+        };
+
+        quit(&mut session);
+        let first_sync = session.assets.quit_sync_request_id.unwrap();
+        if abandoned == QuitStage::AwaitingConfig {
+            deliver(&mut session, synced(first_sync));
+        }
+        assert_eq!(stage(&session), abandoned);
+        let missing = IoCompletion::Note(NoteReceipt::External {
+            requested_base: None,
+            result: Ok(ExternalFileState::Missing),
+        });
+        deliver(&mut session, missing);
+        let guards = session.guards(ViewFacts::default());
+        run(&mut session, |session, out| {
+            session.dispatch_window_intent(WindowIntent::AbandonQuit { guards }, out);
+        });
+
+        let late = if abandoned == QuitStage::AwaitingAssetGc {
+            synced(first_sync)
+        } else {
+            written(&session)
+        };
+        let mut seen = deliver(&mut session, late);
+        let rewritten = saved(&session);
+        seen.extend(deliver(&mut session, rewritten));
+        assert!(!seen.iter().any(|effect| effect == "Exit"), "{seen:?}");
+        assert!(matches!(
+            session.window_flow.as_ref().unwrap().state().lifecycle(),
+            LifecycleState::Running
+        ));
+
+        let mut seen = quit(&mut session);
+        for _ in 0..4 {
+            match stage(&session) {
+                QuitStage::AwaitingAssetGc => {
+                    let request_id = session.assets.quit_sync_request_id.unwrap();
+                    seen.extend(deliver(&mut session, synced(request_id)));
+                }
+                QuitStage::AwaitingConfig => {
+                    let receipt = written(&session);
+                    seen.extend(deliver(&mut session, receipt));
+                }
+                _ => break,
+            }
+        }
+        assert_eq!(stage(&session), QuitStage::ReadyToExit, "{abandoned:?}");
+        assert!(seen.iter().any(|effect| effect == "Exit"), "{seen:?}");
+    }
+}
