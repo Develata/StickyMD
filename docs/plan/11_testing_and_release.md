@@ -396,7 +396,7 @@ C 与 D 在同一候选 SHA 收口：`ApplicationHandler` 依赖 `AppSession`，
     证据不另记前一个时刻，仍为 schema 8。
   - V03 不由 `mac-resources` 判定：它要求同一批次中基线与新包交替运行 `mac-latency`，呈现器计数只在 `mac-latency` 的证据中，而
     `mac-latency` 是诊断，不进账本，也没有发布用的判定规则。
-- **自动化行**：验收表中 Mode 为 `Automated`、由 `mac-gui` 执行的行，只认账本里与当前产品输入指纹、驱动、镜像、系统四项一致的 PASS，不需要人工收据。P16-W12 的真实注销会结束图形会话，由 `mac-logout` 经 SSH 执行，未保存文本、导出对话框打开、保存失败三种情况各在一次新开机的虚拟机中运行，分别记为账本行 `W12-logout-text`、`W12-logout-dialog`、`W12-logout-fault`（USER 2026-11-19）；这三行与 `mac-gui` 的 W12 在同一身份下都有可复用的 PASS 时，W12 才算通过。指纹变了，这些行要在新身份下重新运行（`plan` 会列出）；还没有这样的 PASS 时状态为 `NOT TESTED`。
+- **自动化行**：验收表中 Mode 为 `Automated`、由 `mac-gui` 执行的行，只认账本里与当前产品输入指纹、驱动输入指纹、镜像、系统四项一致的 PASS，不需要人工收据。P16-W12 的真实注销会结束图形会话，由 `mac-logout` 经 SSH 执行，未保存文本、导出对话框打开、保存失败三种情况各在一次新开机的虚拟机中运行，分别记为账本行 `W12-logout-text`、`W12-logout-dialog`、`W12-logout-fault`（USER 2026-11-19）；这三行与 `mac-gui` 的 W12 在同一身份下都有可复用的 PASS 时，W12 才算通过。指纹变了，这些行要在新身份下重新运行（`plan` 会列出）；还没有这样的 PASS 时状态为 `NOT TESTED`。
 - **验收阶梯**（USER 批准 2026-11-19，[提案](../report/2026-11-19-macos-acceptance-ladder.md)）：每一行（必要时拆为子项）用下列第一个可行的方式判定。可行指它的检查能拒绝事先准备的坏样本；做不到的行留在 `Manual` / `NOT TESTED`，不硬转。
   1. 程序断言（`Automated`）；
   2. agent 在虚拟机里自行操作，依据辅助功能树、日志、文件与进程状态判定（`Agent`）；

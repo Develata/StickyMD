@@ -480,6 +480,10 @@ pub(in super::super) fn run(root: &Path, release: &str) -> Result<Receipt, Strin
     let _lock = super::lock_for_run(root)?.ok_or(
         "another source-test run or a readiness check holds the lock; wait for it to finish",
     )?;
+    // Said before the long run: without the record no `mac-gui` PASS of R's driver is counted.
+    if let Err(error) = stickymd_package::app_inputs::native_build_identity(root) {
+        eprintln!("warning: the driver's inputs cannot be recorded: {error}");
+    }
     let path = root.join(RECEIPT);
     super::refuse_link(&path)?;
     recognize(&path)?;

@@ -161,8 +161,16 @@ pub fn compute(root: &Path, home: Option<&Path>) -> Result<String, String> {
 /// `include` is refused.
 pub fn native_build_identity(root: &Path) -> Result<Vec<u8>, String> {
     refuse_variables()?;
-    let mut identity = tool_identity(root)?;
-    for path in outside_configs(root, None)? {
+    with_outside_configs(tool_identity(root)?, root, None)
+}
+
+/// `identity` followed by the Cargo configuration outside the repository at `root`.
+fn with_outside_configs(
+    mut identity: Vec<u8>,
+    root: &Path,
+    home: Option<&Path>,
+) -> Result<Vec<u8>, String> {
+    for path in outside_configs(root, home)? {
         let content = fs::read_to_string(&path)
             .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
         append_config(&mut identity, &content)

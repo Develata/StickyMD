@@ -195,23 +195,34 @@ fn a_test_only_file_is_not_an_app_input() {
     }
 }
 
-/// A configuration outside the repository is part of a native build's identity, and one that
-/// reaches further is refused.
+/// A configuration outside the repository, above it or in the Cargo home, is part of a native
+/// build's identity by its bytes, and one that reaches further is refused.
 #[test]
 fn an_outside_configuration_is_recorded_by_its_bytes() {
-    let recorded = |content: &str| {
-        let mut identity = Vec::new();
-        super::append_config(&mut identity, content).map(|()| identity)
-    };
-    assert_ne!(
-        recorded("[profile.dev]\n").unwrap(),
-        recorded("[profile.release]\n").unwrap()
-    );
-    for reaching in [
-        "include = \"other.toml\"\n",
-        "  [[include]]\n",
-        "\"include\" = []\n",
-    ] {
-        assert!(recorded(reaching).is_err(), "{reaching}");
+    let directory = crate::temporary::TemporaryDirectory::new("outside-config").unwrap();
+    let base = directory.path();
+    let (root, home) = (base.join("above/project"), base.join("home"));
+    std::fs::create_dir_all(&root).unwrap();
+    let taken = || super::with_outside_configs(b"tools".to_vec(), &root, Some(&home));
+    let none = taken().unwrap();
+    for config in ["above/.cargo/config.toml", "home/.cargo/config"] {
+        let config = base.join(config);
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(&config, "[profile.one]\n").unwrap();
+        let first = taken().unwrap();
+        assert_ne!(first, none, "{}", config.display());
+        std::fs::write(&config, "[profile.two]\n").unwrap();
+        assert_ne!(taken().unwrap(), first, "{}", config.display());
+        for reaching in [
+            "include = \"other.toml\"\n",
+            "  [[include]]\n",
+            "\"include\" = []\n",
+        ] {
+            std::fs::write(&config, reaching).unwrap();
+            assert!(taken().is_err(), "{reaching}");
+        }
+        std::fs::remove_file(&config).unwrap();
     }
+    assert_eq!(taken().unwrap(), none);
+    directory.close().unwrap();
 }
