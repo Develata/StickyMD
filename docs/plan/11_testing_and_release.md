@@ -193,8 +193,9 @@ docs/acceptance-cases/phase-XX.md
 - PR 比较 base commit 与实际被 checkout 的 merge commit；push 比较 before commit 与
   当前 checkout。完整 SHA、Git 对象存在性及比较结果必须验证；无基线、零 SHA、对象缺失、
   比较失败、非 UTF-8 路径或无法识别的路径一律回退完整入口。删除和重命名覆盖旧、新归属。
-- Cargo manifest/lock、toolchain、共享构建配置、CI/workflow/规划器、authority/验收合同变化
-  选择全部。纯说明/报告文档仍运行 fmt 与治理检查；未知文件不能因扩展名或目录相似被忽略。
+- Cargo manifest/lock、toolchain、共享构建配置、CI/workflow/规划器、authority 变化选择全部。只改 `docs/plan/`、
+  `docs/acceptance-cases/`（`AGENTS.md` 除外）时运行 fmt、治理检查和验证工具的测试与 lint，因为工具测试比对这些文档
+  （USER 批准 2026-12-25）。纯说明/报告文档仍运行 fmt 与治理检查；未知文件不能因扩展名或目录相似被忽略。
   模块/依赖注册与 Cargo 事实不一致时回退原完整 `all --ci`，不能以旧注册表遗漏新 crate。
 - 所选模块运行既有 tests 与 headless Release performance；适用的 Windows Clippy、Release
   build/native-runtime gate、Linux portable-core 与依赖政策检查由同一计划给出。

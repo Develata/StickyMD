@@ -74,10 +74,17 @@ fn prepare(
     {
         selection = Selection::full(format!("Cargo module registry drift: {error}"));
     }
-    let checks = Checks::for_modules(selection.full, &selection.modules);
+    // The tool's tests compare the contract documents, so a change to one runs them here as
+    // CI's smoke job does.
+    let mut modules = selection.modules.clone();
+    if selection.contract && !selection.full && !modules.contains(&crate::headless::Module::Smoke) {
+        modules.push(crate::headless::Module::Smoke);
+        modules.sort();
+    }
+    let checks = Checks::for_modules(selection.full, &modules, selection.contract);
     let tasks = LocalPlan::new(
         &Request {
-            modules: selection.modules.clone(),
+            modules,
             mode: command.mode,
             plan_only: command.plan_only,
         },

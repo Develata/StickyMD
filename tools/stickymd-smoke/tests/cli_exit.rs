@@ -463,6 +463,7 @@ fn ci_aggregate_process_distinguishes_success_cancelled_and_missing_jobs() {
         "verify",
         "--cancelled=false",
         "--full=false",
+        "--contract=false",
         "--modules=smoke",
         "--plan=success",
         "--dependency=success",
@@ -473,7 +474,7 @@ fn ci_aggregate_process_distinguishes_success_cancelled_and_missing_jobs() {
         "--smoke=success",
         "--mac=skipped",
     ];
-    for (index, job) in [(8, "headless"), (11, "smoke")] {
+    for (index, job) in [(9, "headless"), (12, "smoke")] {
         for status in ["success", "failure", "cancelled", "skipped"] {
             let argument = format!("--{job}={status}");
             let mut args = base;
@@ -491,7 +492,7 @@ fn ci_aggregate_process_distinguishes_success_cancelled_and_missing_jobs() {
         }
     }
     let missing = Command::new(env!("CARGO_BIN_EXE_stickymd-smoke"))
-        .args(&base[..11])
+        .args(&base[..12])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
         .unwrap();

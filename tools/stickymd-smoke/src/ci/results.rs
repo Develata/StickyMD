@@ -28,6 +28,7 @@ enum Status {
 pub(crate) struct Results {
     cancelled: bool,
     full: bool,
+    contract: bool,
     modules: Vec<Module>,
     statuses: [Status; JOBS.len()],
 }
@@ -40,7 +41,8 @@ impl Results {
                 .strip_prefix("--")
                 .and_then(|arg| arg.split_once('='))
                 .ok_or("invalid CI result argument")?;
-            if !["full", "modules", "cancelled"].contains(&key) && !JOBS.contains(&key) {
+            if !["full", "contract", "modules", "cancelled"].contains(&key) && !JOBS.contains(&key)
+            {
                 return Err(format!("unknown CI result field {key}"));
             }
             if values.insert(key, value).is_some() {
@@ -63,6 +65,11 @@ impl Results {
             "false" => false,
             _ => return Err("invalid full CI scope".to_owned()),
         };
+        let contract = match field("contract")? {
+            "true" => true,
+            "false" => false,
+            _ => return Err("invalid contract CI scope".to_owned()),
+        };
         let modules = match field("modules")? {
             "" => Vec::new(),
             list => parse_modules(list)?,
@@ -83,6 +90,7 @@ impl Results {
         Ok(Self {
             cancelled,
             full,
+            contract,
             modules,
             statuses,
         })
@@ -92,7 +100,7 @@ impl Results {
         if self.cancelled {
             return Err("CI workflow was cancelled".to_owned());
         }
-        let checks = Checks::for_modules(self.full, &self.modules);
+        let checks = Checks::for_modules(self.full, &self.modules, self.contract);
         let required = [
             true,
             checks.smoke,
@@ -128,6 +136,7 @@ mod tests {
         let success = Results {
             cancelled: false,
             full: true,
+            contract: false,
             modules: Module::ALL.to_vec(),
             statuses: [Status::Success; JOBS.len()],
         };
@@ -145,6 +154,7 @@ mod tests {
         let docs = Results {
             cancelled: false,
             full: false,
+            contract: false,
             modules: vec![],
             statuses: [
                 Status::Success,
@@ -168,6 +178,7 @@ mod tests {
         let mut core = Results {
             cancelled: false,
             full: false,
+            contract: false,
             modules: vec![Module::Core],
             statuses: [
                 Status::Success,
@@ -187,6 +198,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn ci_contract_scope_requires_the_linux_smoke_job_alone() {
+        let mut statuses = [Status::Skipped; JOBS.len()];
+        statuses[0] = Status::Success;
+        statuses[1] = Status::Success;
+        let mut contract = Results {
+            cancelled: false,
+            full: false,
+            contract: true,
+            modules: vec![],
+            statuses,
+        };
+        assert!(contract.verify().is_ok());
+        for status in [Status::Skipped, Status::Failure, Status::Cancelled] {
+            contract.statuses[1] = status;
+            assert!(contract.verify().is_err(), "{status:?}");
+        }
+    }
+
     /// A change confined to the macOS host plans the macOS job and no Windows lane: a Windows
     /// run of its stub that happened to be green must not satisfy, or replace, the macOS job.
     #[test]
@@ -194,6 +224,7 @@ mod tests {
         let mut mac = Results {
             cancelled: false,
             full: false,
+            contract: false,
             modules: vec![Module::Mac],
             statuses: [
                 Status::Success,
@@ -224,6 +255,7 @@ mod tests {
         let args = [
             "--cancelled=false",
             "--full=false",
+            "--contract=false",
             "--modules=smoke",
             "--plan=success",
             "--smoke=success",
@@ -245,7 +277,7 @@ mod tests {
         duplicate.push(args[0].clone());
         assert!(Results::parse(&duplicate).is_err());
         let mut invalid = args;
-        invalid[3] = "--plan=unknown".to_owned();
+        invalid[4] = "--plan=unknown".to_owned();
         assert!(Results::parse(&invalid).is_err());
     }
 }

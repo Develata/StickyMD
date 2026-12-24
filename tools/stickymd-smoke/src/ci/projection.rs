@@ -20,7 +20,7 @@ fn array(values: impl IntoIterator<Item = impl AsRef<str>>) -> String {
 }
 
 pub(super) fn json(head: &str, base: Option<&str>, dirty: bool, selection: &Selection) -> String {
-    let checks = Checks::for_modules(selection.full, &selection.modules);
+    let checks = Checks::for_modules(selection.full, &selection.modules, selection.contract);
     let windows = if selection.full {
         // The full matrix always holds both shards, so only the tests shard runs governance.
         [
@@ -102,10 +102,11 @@ pub(super) fn json(head: &str, base: Option<&str>, dirty: bool, selection: &Sele
         "warnings",
     ];
     format!(
-        "{{\"schema_version\":1,\"kind\":\"headless-ci-plan\",\"status\":\"NOT_RUN\",\"head\":{},\"base\":{},\"worktree_dirty\":{dirty},\"full\":{},\"modules\":{},\"reasons\":{},\"windows_matrix\":{{\"include\":[{windows}]}},\"smoke_needed\":{},\"dependency_needed\":{},\"quality_needed\":{},\"headless_needed\":{},\"release_needed\":{},\"portable_needed\":{},\"mac_needed\":{},\"lint_args\":{},\"portable_args\":{},\"mac_lint_args\":{},\"mac_test_args\":{}}}",
+        "{{\"schema_version\":1,\"kind\":\"headless-ci-plan\",\"status\":\"NOT_RUN\",\"head\":{},\"base\":{},\"worktree_dirty\":{dirty},\"full\":{},\"contract\":{},\"modules\":{},\"reasons\":{},\"windows_matrix\":{{\"include\":[{windows}]}},\"smoke_needed\":{},\"dependency_needed\":{},\"quality_needed\":{},\"headless_needed\":{},\"release_needed\":{},\"portable_needed\":{},\"mac_needed\":{},\"lint_args\":{},\"portable_args\":{},\"mac_lint_args\":{},\"mac_test_args\":{}}}",
         quote(head),
         base.map(quote).unwrap_or_else(|| "null".to_owned()),
         selection.full,
+        selection.contract,
         array(selection.modules.iter().map(|module| module.name())),
         array(&selection.reasons),
         checks.smoke,
@@ -270,6 +271,30 @@ mod tests {
             plan.contains("\"mac_test_args\":[\"test\",\"--locked\",\"-p\",\"stickymd-package\"]"),
             "{plan}"
         );
+    }
+
+    #[test]
+    fn a_contract_only_change_plans_the_linux_smoke_lane_and_no_other() {
+        let plan = json(
+            &"a".repeat(40),
+            Some(&"b".repeat(40)),
+            false,
+            &super::super::selection::select(&["docs/plan/11_testing_and_release.md".to_owned()]),
+        );
+        for fragment in [
+            "\"full\":false",
+            "\"contract\":true",
+            "\"modules\":[]",
+            "\"smoke_needed\":true",
+            "\"dependency_needed\":false",
+            "\"quality_needed\":false",
+            "\"headless_needed\":false",
+            "\"release_needed\":false",
+            "\"portable_needed\":false",
+            "\"mac_needed\":false",
+        ] {
+            assert!(plan.contains(fragment), "{fragment}: {plan}");
+        }
     }
 
     #[test]

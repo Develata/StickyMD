@@ -236,7 +236,7 @@ mod tests {
                 plan_only: true,
             },
             full,
-            &Checks::for_modules(full, modules),
+            &Checks::for_modules(full, modules, false),
         )
         .unwrap()
     }

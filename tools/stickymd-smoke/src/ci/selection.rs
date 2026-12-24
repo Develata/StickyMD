@@ -8,6 +8,9 @@ pub(crate) struct Selection {
     pub(crate) full: bool,
     pub(crate) modules: Vec<Module>,
     pub(crate) reasons: Vec<String>,
+    /// A contract document changed: the tool's tests compare documents, so its lint and tests
+    /// run beside governance even when no module is selected.
+    pub(crate) contract: bool,
     module_reasons: BTreeMap<Module, BTreeSet<String>>,
 }
 
@@ -17,6 +20,7 @@ impl Selection {
             full: true,
             modules: Module::ALL.to_vec(),
             reasons: vec![reason],
+            contract: false,
             module_reasons: BTreeMap::new(),
         }
     }
@@ -37,10 +41,15 @@ impl Selection {
 
 pub(crate) fn select(paths: &[String]) -> Selection {
     let mut direct = BTreeSet::new();
+    let mut contract = false;
     let mut module_reasons: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
     for path in paths {
         if is_shared(path) {
             return Selection::full(format!("shared input: {path}"));
+        }
+        if is_contract(path) {
+            contract = true;
+            continue;
         }
         // G5 embeds these bytes without a Cargo dependency on the render crate.
         // Validate the decoder and the embedding harness when a fixture changes.
@@ -86,7 +95,12 @@ pub(crate) fn select(paths: &[String]) -> Selection {
             break;
         }
     }
-    let reasons = if direct.is_empty() {
+    let reasons = if direct.is_empty() && contract {
+        vec![
+            "contract documents only; governance and the verification tool's lint and tests"
+                .to_owned(),
+        ]
+    } else if direct.is_empty() {
         vec![
             "documentation-only or empty diff; shared governance checks remain required".to_owned(),
         ]
@@ -104,6 +118,7 @@ pub(crate) fn select(paths: &[String]) -> Selection {
         full: false,
         modules: modules.into_iter().collect(),
         reasons,
+        contract,
         module_reasons,
     }
 }
@@ -138,9 +153,7 @@ fn is_shared(path: &str) -> bool {
             ".cargo/",
             ".github/workflows/",
             ".github/actions/",
-            "docs/plan/",
             "docs/features/",
-            "docs/acceptance-cases/",
             "docs/overview/",
             "tools/release/",
             "tools/smoke/",
@@ -175,6 +188,16 @@ fn is_shared(path: &str) -> bool {
                     }
                 })
         })
+}
+
+/// The engineering contract and the acceptance matrix. No build, module run or release step
+/// reads them; governance and the verification tool's tests do. Their `AGENTS.md` never reaches
+/// here: `is_shared` takes it first.
+fn is_contract(path: &str) -> bool {
+    path.ends_with(".md")
+        && ["docs/plan/", "docs/acceptance-cases/"]
+            .iter()
+            .any(|prefix| path.starts_with(prefix))
 }
 
 /// Explanatory files that no build, test or release step reads. Governance, which every plan

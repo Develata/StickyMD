@@ -49,6 +49,10 @@ fn ci_workflow_wires_all_selected_lanes_and_fails_closed_at_the_aggregate_gate()
     let plan = job(&workflow, "plan");
     assert!(plan.contains("smoke_needed: ${{ steps.plan.outputs.smoke_needed }}"));
     assert!(plan.contains("'smoke_needed'"));
+    assert!(plan.contains("contract: ${{ steps.plan.outputs.contract }}"));
+    assert!(plan.contains("'contract'"));
+    assert!(result.contains("CI_CONTRACT: ${{ needs.plan.outputs.contract }}"));
+    assert!(result.contains("--contract=$env:CI_CONTRACT"));
     assert!(!plan.contains("cargo clippy"));
     assert!(!plan.contains("cargo test"));
     let smoke = job(&workflow, "linux-smoke");

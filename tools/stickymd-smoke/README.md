@@ -567,11 +567,13 @@ their reverse dependencies: core selects core/render/app/desktop/windows, render
 render/app/desktop/windows, app selects app/desktop/windows, desktop selects
 desktop/windows, and smoke-only changes select smoke.
 
-Shared contracts/build inputs, CI/planner changes, unknown paths, missing or zero
+Shared build inputs, CI/planner changes, unknown paths, missing or zero
 SHAs, a dirty worktree, failed Git comparisons and Cargo registry drift select
 the original full CI shards. Renames retain both old and new owners. The shared
 rendering-stress fixture also selects full CI because the smoke harness embeds it.
-Known documentation-only changes retain fmt and governance. Planner regressions
+A change of only contract documents (`docs/plan/`, `docs/acceptance-cases/`,
+except their `AGENTS.md`) runs fmt, governance and the Linux smoke job, whose tests
+compare those documents. Known documentation-only changes retain fmt and governance. Planner regressions
 run with the smoke module; changes to the planner itself select complete CI.
 
 The Rust plan selects a separate Linux smoke job for strict CLI Clippy and tests
