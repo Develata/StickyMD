@@ -800,3 +800,53 @@ fn a_click_on_a_formula_in_a_wrapped_paragraph_stays_on_it() {
         }
     }
 }
+
+/// A tall formula in one cell makes its hit row reach past the later lines of the cell beside it.
+/// A point on any box still hits that box.
+#[test]
+fn a_tall_formula_in_a_table_cell_leaves_the_text_beside_it_clickable() {
+    let tall =
+        "$\\dfrac{\\dfrac{\\dfrac{a}{b}}{\\dfrac{c}{d}}}{\\dfrac{\\dfrac{e}{f}}{\\dfrac{g}{h}}}$";
+    let text = "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥";
+    for (left, right) in [(tall, text), (text, tall)] {
+        let source = format!("| a | b |\n|---|---|\n| {left} | {right} |\n");
+        for width in [250, 300, 400] {
+            let (_, frame) = frame(&source, width);
+            let missed: Vec<_> = frame
+                .index()
+                .boxes()
+                .iter()
+                .filter(|item| {
+                    let x = item.rect.x + item.rect.width * 0.25;
+                    let got = frame.hit_test(x, item.rect.y + item.rect.height * 0.5);
+                    got != item.selection_range.start && got != item.selection_range.end
+                })
+                .map(|item| item.selection_range.start)
+                .collect();
+            assert!(
+                missed.is_empty(),
+                "width {width}, formula first {}: {} of {} boxes missed: {missed:?}",
+                left == tall,
+                missed.len(),
+                frame.index().boxes().len()
+            );
+        }
+    }
+}
+
+/// A list marker is laid out on its own, a little lower than a first line made taller by a
+/// formula, so their rows overlap. The line stays clickable down to its bottom edge.
+#[test]
+fn a_list_item_with_a_tall_formula_is_clickable_over_its_whole_first_line() {
+    let (_, frame) = frame("- 嵌套 $\\dfrac{a}{b}$ 项\n\n下一段", 320);
+    for item in frame.index().boxes() {
+        let x = item.rect.x + item.rect.width * 0.25;
+        let got = frame.hit_test(x, item.rect.bottom() - 1.0);
+        assert!(
+            got == item.selection_range.start || got == item.selection_range.end,
+            "{got} for {:?} at {:?}",
+            item.selection_range,
+            item.rect
+        );
+    }
+}

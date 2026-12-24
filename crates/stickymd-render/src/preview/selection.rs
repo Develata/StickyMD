@@ -195,6 +195,9 @@ pub struct PreviewTextIndex {
 struct HitRow {
     top: f32,
     bottom: f32,
+    /// The lowest bottom of this row and every row before it. Rows are in top order, but a tall
+    /// row reaches past later ones, so only this can be binary searched by a y from above.
+    reach: f32,
     start: usize,
     end: usize,
 }
@@ -313,8 +316,8 @@ impl PreviewTextIndex {
     /// breaks), so a drag can keep its end instead of jumping to the document start.
     pub fn try_hit_test(&self, x: f32, y: f32) -> Option<usize> {
         let item = self
-            .nearest_row(y)
-            .and_then(|row| self.nearest_box_in_row(row, x, y))?;
+            .nearest_band(y)
+            .and_then(|band| self.nearest_box_at(band, x, y))?;
         Some(if (x - item.start_x).abs() <= (x - item.end_x).abs() {
             item.selection_range.start
         } else {
@@ -323,17 +326,12 @@ impl PreviewTextIndex {
     }
 
     pub fn action_at(&self, x: f32, y: f32) -> Option<&SpanAction> {
-        self.row_at_y(y)
-            .and_then(|row| self.nearest_box_in_row(row, x, y))
-            .filter(|item| item.rect.contains(x, y))
-            .and_then(|item| item.action.as_deref())
+        self.box_under(x, y).and_then(|item| item.action.as_deref())
     }
 
     /// The diagnostic of the object at this point and the object's rectangle.
     pub fn tooltip_at(&self, x: f32, y: f32) -> Option<(&str, PreviewRect)> {
-        self.row_at_y(y)
-            .and_then(|row| self.nearest_box_in_row(row, x, y))
-            .filter(|item| item.rect.contains(x, y))
+        self.box_under(x, y)
             .and_then(|item| Some((item.tooltip.as_deref()?, item.rect)))
     }
 
@@ -355,24 +353,53 @@ impl PreviewTextIndex {
         if selected.is_empty() || bottom < top {
             return Vec::new();
         }
-        let first_row = self.rows.partition_point(|row| row.bottom < top);
+        let first_row = self.rows.partition_point(|row| row.reach < top);
         let last_row = self.rows.partition_point(|row| row.top <= bottom);
-        if last_row <= first_row {
-            return Vec::new();
-        }
-        let Some(first) = self.rows.get(first_row) else {
-            return Vec::new();
-        };
-        let boxes_end = self
+        let rectangles = self
             .rows
-            .get(last_row.saturating_sub(1))
-            .map_or(first.start, |row| row.end);
-        let rectangles = self.boxes[first.start..boxes_end]
+            .get(first_row..last_row)
+            .unwrap_or_default()
             .iter()
+            // A short row after a tall one can lie wholly above the band.
+            .filter(|row| row.bottom >= top)
+            .flat_map(|row| &self.boxes[row.start..row.end])
             .filter(|item| ranges_intersect(&item.selection_range, &selected))
             .map(|item| item.rect)
             .collect::<Vec<_>>();
         merge_adjacent_rects(rectangles)
+    }
+
+    /// The box the point lies on.
+    fn box_under(&self, x: f32, y: f32) -> Option<&PreviewTextBox> {
+        self.nearest_box_at(y, x, y)
+            .filter(|item| item.rect.contains(x, y))
+    }
+
+    /// The box nearest the point among the rows whose band holds `band`. Lines have one such row.
+    /// Beside a taller neighbor, as in a table cell, rows overlap: the nearest box of each is
+    /// compared, and at equal distance the row with the higher top wins. A row that only touches
+    /// the first one (to the grouping tolerance) is not compared, so where one line meets the
+    /// next, the upper line keeps the shared edge.
+    fn nearest_box_at(&self, band: f32, x: f32, y: f32) -> Option<&PreviewTextBox> {
+        let from = self.rows.partition_point(|row| row.reach < band);
+        let (first, later) = self.rows.get(from..)?.split_first()?;
+        if first.top > band {
+            return None;
+        }
+        let overlapping = later
+            .iter()
+            .take_while(|row| row.top <= band && row.top < first.bottom - 0.5)
+            .filter(|row| row.bottom >= band);
+        std::iter::once(first)
+            .chain(overlapping)
+            .filter_map(|row| self.nearest_box_in_row(row, x, y))
+            .reduce(|best, next| {
+                if squared_distance(next.rect, x, y) < squared_distance(best.rect, x, y) {
+                    next
+                } else {
+                    best
+                }
+            })
     }
 
     fn nearest_box_in_row(&self, row: &HitRow, x: f32, y: f32) -> Option<&PreviewTextBox> {
@@ -395,30 +422,22 @@ impl PreviewTextIndex {
 
     #[cfg(test)]
     fn boxes_at_y(&self, y: f32) -> &[PreviewTextBox] {
-        self.row_at_y(y)
+        let from = self.rows.partition_point(|row| row.reach < y);
+        self.rows
+            .get(from)
+            .filter(|row| row.top <= y)
             .map_or(&[][..], |row| &self.boxes[row.start..row.end])
     }
 
-    fn row_at_y(&self, y: f32) -> Option<&HitRow> {
-        let index = self.rows.partition_point(|row| row.bottom < y);
-        self.rows.get(index).filter(|row| row.top <= y)
-    }
-
-    fn nearest_row(&self, y: f32) -> Option<&HitRow> {
-        let index = self.rows.partition_point(|row| row.bottom < y);
-        match (index.checked_sub(1), self.rows.get(index)) {
-            (_, Some(row)) if row.top <= y => Some(row),
-            (Some(previous), Some(next)) => {
-                let previous = &self.rows[previous];
-                if y - previous.bottom <= next.top - y {
-                    Some(previous)
-                } else {
-                    Some(next)
-                }
-            }
-            (Some(previous), None) => self.rows.get(previous),
-            (None, Some(next)) => Some(next),
-            (None, None) => None,
+    /// `y` when some row's band holds it, else the nearest band edge, the one above on a tie.
+    fn nearest_band(&self, y: f32) -> Option<f32> {
+        let started = self.rows.partition_point(|row| row.top <= y);
+        let above = started.checked_sub(1).map(|last| self.rows[last].reach);
+        let below = self.rows.get(started).map(|row| row.top);
+        match (above, below) {
+            (Some(above), _) if above >= y => Some(y),
+            (Some(above), Some(below)) => Some(if y - above <= below - y { above } else { below }),
+            (above, below) => above.or(below),
         }
     }
 }
@@ -437,9 +456,15 @@ fn build_hit_rows(boxes: &[PreviewTextBox]) -> Vec<HitRow> {
         rows.push(HitRow {
             top,
             bottom,
+            reach: bottom,
             start: index,
             end: index + 1,
         });
+    }
+    let mut reach = f32::NEG_INFINITY;
+    for row in &mut rows {
+        reach = reach.max(row.bottom);
+        row.reach = reach;
     }
     rows
 }
@@ -734,6 +759,118 @@ mod tests {
         let all = index.selection_rects(index.select_all());
         assert_eq!(all.len(), 1);
         assert_eq!((all[0].x, all[0].width), (10.0, 60.0));
+    }
+
+    /// Columns of lines whose heights differ, so rows overlap and their bottoms are out of
+    /// order, as beside a tall formula in a table. Every lookup agrees with a scan of all boxes.
+    #[test]
+    fn overlapping_rows_answer_as_a_scan_of_every_box_does() {
+        // A fixed-seed linear congruential generator.
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut below = move |bound: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 33) % bound
+        };
+        for case in 0..40 {
+            let mut boxes = Vec::new();
+            for column in 0..3_u64 {
+                // Tops are `column` modulo 4, so a hit row holds one column's line only and
+                // its boxes are equally tall: the nearest box of a row is then unambiguous.
+                let mut top = 8 + column;
+                for _ in 0..1 + below(6) {
+                    let height = if below(5) == 0 { 80 } else { 12 } + 4 * below(3);
+                    let mut x = 100 * column + below(8);
+                    for _ in 0..1 + below(4) {
+                        let width = 6 + below(14);
+                        let start = boxes.len();
+                        let (left, width_px) = (x as f32, width as f32);
+                        boxes.push(PreviewTextBox {
+                            selection_range: start..start + 1,
+                            source_range: None,
+                            rect: PreviewRect {
+                                x: left,
+                                y: top as f32,
+                                width: width_px,
+                                height: height as f32,
+                            },
+                            action: None,
+                            tooltip: Some(Arc::from("tip")),
+                            atomic: false,
+                            start_x: left,
+                            end_x: left + width_px,
+                            hit_row: None,
+                        });
+                        x += width + below(3);
+                    }
+                    top += height + 4 * below(3);
+                }
+            }
+            let mut ordered = boxes.clone();
+            ordered.sort_by(|a, b| {
+                (a.rect.y.total_cmp(&b.rect.y)).then_with(|| a.rect.x.total_cmp(&b.rect.x))
+            });
+            let text = "x".repeat(boxes.len());
+            let index = PreviewTextIndex::new(Generation::initial(), text, boxes, Vec::new());
+            let nearest = |x: f32, y: f32, probe: f32| {
+                ordered
+                    .iter()
+                    .filter(|item| item.rect.y <= probe && probe <= item.rect.bottom())
+                    .min_by(|a, b| {
+                        squared_distance(a.rect, x, y).total_cmp(&squared_distance(b.rect, x, y))
+                    })
+            };
+            // Every edge is a whole number, so a half is never on one.
+            for y in (0..400).map(|step| step as f32 + 0.5) {
+                let edge_above = ordered
+                    .iter()
+                    .filter(|item| item.rect.y <= y)
+                    .map(|item| item.rect.bottom())
+                    .reduce(f32::max);
+                let edge_below = ordered.iter().map(|item| item.rect.y).find(|top| *top > y);
+                let probe = match (edge_above, edge_below) {
+                    (Some(above), _) if above >= y => y,
+                    (Some(above), Some(below)) if y - above <= below - y => above,
+                    (_, Some(below)) => below,
+                    (above, None) => above.expect("every case has a box"),
+                };
+                for x in (0..330).step_by(7).map(|x| x as f32 + 0.25) {
+                    let expected = nearest(x, y, probe).map(|item| {
+                        if (x - item.start_x).abs() <= (x - item.end_x).abs() {
+                            item.selection_range.start
+                        } else {
+                            item.selection_range.end
+                        }
+                    });
+                    assert_eq!(index.try_hit_test(x, y), expected, "case {case} at {x},{y}");
+                    let under = nearest(x, y, y)
+                        .filter(|item| item.rect.contains(x, y))
+                        .map(|item| ("tip", item.rect));
+                    assert_eq!(index.tooltip_at(x, y), under, "case {case} at {x},{y}");
+                }
+            }
+            for top in (0..400).step_by(3).map(|top| top as f32 + 0.5) {
+                for height in [1.0, 30.0, 120.0] {
+                    let bottom = top + height;
+                    let selection = PreviewSelection {
+                        anchor: below(4) as usize,
+                        active: index.text().len(),
+                    };
+                    let visible = ordered
+                        .iter()
+                        .filter(|item| item.rect.y <= bottom && item.rect.bottom() >= top)
+                        .filter(|item| {
+                            ranges_intersect(&item.selection_range, &selection.normalized())
+                        })
+                        .map(|item| item.rect)
+                        .collect();
+                    assert_eq!(
+                        index.selection_rects_in_y_range(selection, top, bottom),
+                        merge_adjacent_rects(visible),
+                        "case {case} band {top}..{bottom}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

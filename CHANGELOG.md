@@ -19,6 +19,9 @@ All notable changes are recorded here.
   a file was renamed to `config.invalid-<timestamp>.toml` and replaced by the defaults.
 - A click on a formula in a wrapped Preview paragraph lands on that formula; at some widths and scales it landed on the
   text beside it.
+- In a Preview table, text beside a taller cell, such as one with a tall formula, is clickable again; a click or a drag on it
+  could land elsewhere, and its selection highlight could go missing after scrolling. The same held for the lower edge of a
+  list item whose first line has a tall formula.
 - Undoing Replace All restores the selection from before it. It used to select the whole note, so the next key replaced
   everything.
 - Tab with text selected indents the selected lines instead of replacing them with spaces; Shift+Tab outdents.
