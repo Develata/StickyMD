@@ -3,7 +3,6 @@
 use super::{GLOBAL, calculate, is_manual_only, path_domains};
 use crate::qualification::module_registry::ModuleId;
 use std::fs;
-use std::process::Command;
 
 #[test]
 fn identical_clock_values_do_not_alias_temporary_inputs() {
@@ -173,9 +172,8 @@ fn manual_acceptance_edits_keep_every_module_fingerprint() {
         fs::write(path, "initial").expect("write input");
     }
     assert!(
-        Command::new("git")
+        crate::git_environment::git(&root)
             .args(["add", "."])
-            .current_dir(&root)
             .status()
             .expect("git add")
             .success()
@@ -390,18 +388,16 @@ fn fixture() -> std::path::PathBuf {
         fs::write(path, "initial").expect("write fixture");
     }
     assert!(
-        Command::new("git")
+        crate::git_environment::git(&root)
             .arg("init")
             .arg("--quiet")
-            .current_dir(&root)
             .status()
             .expect("git init")
             .success()
     );
     assert!(
-        Command::new("git")
+        crate::git_environment::git(&root)
             .args(["add", "."])
-            .current_dir(&root)
             .status()
             .expect("git add")
             .success()

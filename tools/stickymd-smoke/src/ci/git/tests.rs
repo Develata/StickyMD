@@ -2,6 +2,7 @@ use super::*;
 use std::{
     fs,
     path::PathBuf,
+    process::Command,
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -32,7 +33,7 @@ impl Repository {
         repo
     }
     fn git(&self, args: &[&str]) -> String {
-        crate::repository::command_text(&self.0, "git", args).unwrap()
+        crate::git_environment::output(&self.0, args)
     }
     fn write(&self, path: &str, content: &str) {
         let path = self.0.join(path);
@@ -120,4 +121,56 @@ fn ci_git_path_transport_is_nul_delimited_and_fails_closed_on_unknown_encoding()
     assert!(decode_paths(b"README.md").is_err());
     assert!(decode_paths(b"../README.md\0").is_err());
     assert!(decode_paths(b"a\\b\0").is_err());
+}
+
+/// A caller's environment can name another repository (`git rebase --exec` exports `GIT_DIR`).
+/// A fixture built under it must not write there. The child is this test again, and every
+/// redirection it is given points into a repository this test made.
+#[test]
+fn a_fixture_does_not_write_into_the_repository_the_environment_names() {
+    const CHILD: &str = "STICKYMD_SCRATCH_FIXTURE_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let repo = Repository::new();
+        repo.write("note.md", "fixture");
+        repo.commit();
+        return;
+    }
+    let outer = stickymd_package::temporary::TemporaryDirectory::new("outer-repository").unwrap();
+    let root = outer.path();
+    crate::git_environment::output(root, &["init", "--quiet"]);
+    let directory = root.join(".git");
+    let config = fs::read(directory.join("config")).unwrap();
+    let test = concat!(
+        module_path!(),
+        "::a_fixture_does_not_write_into_the_repository_the_environment_names"
+    );
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test.split_once("::").unwrap().1])
+        .env(CHILD, "1")
+        .env("GIT_DIR", &directory)
+        .env("GIT_WORK_TREE", root)
+        .env("GIT_INDEX_FILE", directory.join("index"))
+        .env("GIT_OBJECT_DIRECTORY", directory.join("objects"))
+        .env(
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            directory.join("objects"),
+        )
+        .env("GIT_COMMON_DIR", &directory)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{output:?}"
+    );
+    assert_eq!(fs::read(directory.join("config")).unwrap(), config);
+    assert!(!directory.join("index").exists());
+    let head = crate::git_environment::git(root)
+        .args(["rev-parse", "--verify", "--quiet", "HEAD"])
+        .output()
+        .unwrap();
+    assert!(
+        !head.status.success(),
+        "a fixture commit reached the outer repository"
+    );
 }

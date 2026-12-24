@@ -4,6 +4,7 @@
 //! status takes no optional index lock.
 //! plan_ref: docs/plan/11_testing_and_release.md#macos-readiness-check
 
+use crate::git_environment::REDIRECTIONS;
 use std::path::Path;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -35,17 +36,6 @@ pub(super) fn hides_changes(listing: &str) -> bool {
             .is_some_and(|tag| tag.is_ascii_lowercase() || tag == 'S')
     })
 }
-
-/// Environment entries that point Git at another repository, work tree, index or object store
-/// than the checkout the tools read (review round 3, B1).
-const REDIRECTIONS: [&str; 6] = [
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_COMMON_DIR",
-];
 
 /// The first redirection `set` reports as present in the environment.
 fn redirection(set: impl Fn(&str) -> bool) -> Option<&'static str> {

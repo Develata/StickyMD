@@ -419,8 +419,7 @@ pub(super) mod tests {
 
     /// Runs `git` in a throwaway repository, with a fixed identity for its commits.
     pub(in crate::release::macos) fn scratch_git(root: &Path, arguments: &[&str]) -> String {
-        let output = Command::new("git")
-            .current_dir(root)
+        let output = crate::git_environment::git(root)
             .args(arguments)
             .env("GIT_AUTHOR_NAME", "t")
             .env("GIT_AUTHOR_EMAIL", "t@example.invalid")

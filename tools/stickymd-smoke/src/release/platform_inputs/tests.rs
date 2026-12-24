@@ -87,8 +87,7 @@ struct Repository {
 }
 
 fn git(root: &Path, arguments: &[&str]) -> String {
-    let output = Command::new("git")
-        .current_dir(root)
+    let output = crate::git_environment::git(root)
         .args(arguments)
         .env("GIT_AUTHOR_NAME", "t")
         .env("GIT_AUTHOR_EMAIL", "t@example.invalid")
@@ -207,8 +206,7 @@ fn a_platform_reuses_an_ancestor_only_while_its_own_inputs_are_unchanged() {
         format!("{doc_change} {side}\n"),
     )
     .unwrap();
-    let plain = Command::new("git")
-        .current_dir(root)
+    let plain = crate::git_environment::git(root)
         .args(["merge-base", "--is-ancestor", &side, doc_change])
         .status()
         .unwrap();

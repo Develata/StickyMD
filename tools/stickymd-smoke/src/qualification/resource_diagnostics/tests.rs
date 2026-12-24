@@ -396,9 +396,8 @@ fn diagnostic_inputs_include_tracked_and_untracked_fixture_bytes_and_execution_i
     let root = Root::new();
     let git = |args: &[&str]| {
         assert!(
-            std::process::Command::new("git")
+            crate::git_environment::git(&root.0)
                 .args(args)
-                .current_dir(&root.0)
                 .output()
                 .unwrap()
                 .status

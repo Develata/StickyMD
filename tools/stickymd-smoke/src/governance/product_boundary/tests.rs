@@ -53,16 +53,7 @@ fn workspace() -> BTreeMap<String, String> {
 /// caller's environment) would point it at another repository.
 fn scratch_git(root: &Path) -> std::process::Command {
     let mut command = crate::release::platform_inputs::git(root);
-    for variable in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_INDEX_FILE",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        "GIT_COMMON_DIR",
-    ] {
-        command.env_remove(variable);
-    }
+    crate::git_environment::isolate(&mut command);
     command
 }
 

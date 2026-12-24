@@ -10,6 +10,7 @@ mod development;
 #[cfg(any(windows, test))]
 mod dock_strip;
 mod evidence;
+mod git_environment;
 mod governance;
 mod headless;
 #[cfg(any(windows, test))]

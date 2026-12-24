@@ -1,5 +1,8 @@
 use std::process::Command;
 
+#[path = "../src/git_environment.rs"]
+mod git_environment;
+
 // Phase wrapper routing/failure behavior is exercised by phase_entry.rs with the compiled CLI.
 
 #[test]
@@ -16,14 +19,13 @@ fn resource_plan_is_read_only_even_when_program_and_source_identity_are_missing(
     std::fs::write(root.join(".gitignore"), "target/\n").unwrap();
     std::fs::write(root.join("target/keep.json"), "preserved").unwrap();
     assert!(
-        Command::new("git")
+        git_environment::git(&root)
             .args(["init", "--quiet"])
-            .current_dir(&root)
             .status()
             .unwrap()
             .success()
     );
-    let output = Command::new(env!("CARGO_BIN_EXE_stickymd-smoke"))
+    let output = git_environment::isolate(&mut Command::new(env!("CARGO_BIN_EXE_stickymd-smoke")))
         .args([
             "phase",
             "14",
