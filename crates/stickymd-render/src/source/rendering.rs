@@ -6,7 +6,7 @@ use cosmic_text::{Buffer, Color, Cursor, Metrics, Wrap};
 use stickymd_core::Selection;
 use tiny_skia::Pixmap;
 
-use super::geometry::set_shown_text;
+use super::geometry::{set_shown_block, set_shown_text};
 use super::lines;
 use super::paint::{GlyphClip, blend_glyph_rect, blend_glyph_rect_clipped, fill, rect};
 use super::projection::{PreeditVisual, SourceProjection, SourceProjectionError, selection_valid};
@@ -144,7 +144,7 @@ impl SourceProjection {
         );
         let attrs =
             cosmic_text::Attrs::new().family(cosmic_text::Family::Name(self.fonts.cjk_family));
-        set_shown_text(&mut buffer, text, &attrs);
+        set_shown_block(&mut buffer, text, &attrs);
         buffer.shape_until_scroll(&mut self.font_system, false);
         let (lines, width) = buffer
             .layout_runs()

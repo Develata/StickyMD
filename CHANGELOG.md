@@ -62,6 +62,8 @@ All notable changes are recorded here.
   break after it is written as CRLF.
 - macOS: when the note file was deleted while the program was quitting, the quit deadline no longer ends the program before
   the note is written again; the quit is cancelled instead.
+- A line break in a Find or Replace field, or in text an input method is still composing, shows as a space; before, everything
+  after it was not shown.
 - Text composed over a selection replaces only what was selected when the composition began, and nothing once the note
   changed outside. Before, a reload, the `$` button, Select All or a drag still held during the composition could make it
   replace other text, even the whole note.

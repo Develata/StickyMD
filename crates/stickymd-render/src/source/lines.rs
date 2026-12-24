@@ -26,17 +26,19 @@ pub(super) fn source_lines(text: &str) -> std::str::Split<'_, char> {
     text.split('\n')
 }
 
-/// Bidi class B without LF.
+/// Bidi class B: every character at which the layout ends a paragraph. A line of the note holds
+/// no LF, but a composition or a shell field can, and shows it as a blank like the others.
 fn is_separator(character: char) -> bool {
     matches!(
         character,
-        '\r' | '\u{1c}'..='\u{1e}' | '\u{85}' | '\u{2029}'
+        '\n' | '\r' | '\u{1c}'..='\u{1e}' | '\u{85}' | '\u{2029}'
     )
 }
 
+/// The separators of a text of the note that its lines keep: all but the LFs between them.
 pub(super) fn separators(text: &str) -> usize {
     text.chars()
-        .filter(|&character| is_separator(character))
+        .filter(|&character| character != '\n' && is_separator(character))
         .count()
 }
 
@@ -111,16 +113,11 @@ mod tests {
     }
 
     #[test]
-    fn the_separators_are_the_paragraph_ends_of_the_layout_without_lf() {
+    fn the_separators_are_the_paragraph_ends_of_the_layout() {
         for character in (0..=char::MAX as u32).filter_map(char::from_u32) {
             let text = format!("é{character}é");
             let split = cosmic_text::BidiParagraphs::new(&text).count() > 1;
-            assert_eq!(
-                split,
-                character == '\n' || is_separator(character),
-                "U+{:04X}",
-                character as u32
-            );
+            assert_eq!(split, is_separator(character), "U+{:04X}", character as u32);
         }
     }
 }

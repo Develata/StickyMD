@@ -10,7 +10,7 @@ use stickymd_core::{
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::*;
-use crate::source::SourceTheme;
+use crate::source::{SourceTheme, UiTextSpec};
 
 /// Every character cosmic-text ends a paragraph at, LF aside.
 const SEPARATORS: [char; 6] = ['\r', '\u{1c}', '\u{1d}', '\u{1e}', '\u{85}', '\u{2029}'];
@@ -207,6 +207,35 @@ fn a_composition_or_field_with_a_separator_and_right_to_left_text_survives() {
         }
         projection.ui_text_block(&text, 200.0, 1.0, 3);
     }
+}
+
+/// A composition or a shell field is one line of the screen: an LF in it is a blank there, with
+/// the caret stops after it where the text goes on.
+#[test]
+fn a_line_feed_in_a_single_line_text_is_a_blank() {
+    let mut projection = SourceProjection::new(&snapshot(""), 480, 240, 1.0);
+    let spec = UiTextSpec {
+        x: 0.0,
+        y: 0.0,
+        width: 400.0,
+        scale: 1.0,
+    };
+    let text = "ab\ncd";
+    let carets = (0..=text.len())
+        .map(|cursor| {
+            let caret = projection.ui_text_field_caret(text, cursor, spec);
+            caret.unwrap_or_else(|| panic!("no caret at {cursor}")).x
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        carets.windows(2).all(|pair| pair[0] < pair[1]),
+        "{carets:?}"
+    );
+    for (cursor, x) in carets.iter().enumerate() {
+        assert_eq!(projection.ui_text_hit(text, spec, *x), Some(cursor));
+    }
+    // A wrapped box is not a single line: the LF still ends one there.
+    assert_eq!(projection.ui_text_block(text, 400.0, 1.0, 3).height, 40.0);
 }
 
 /// A fixed-seed linear congruential generator; the test needs spread, not quality.

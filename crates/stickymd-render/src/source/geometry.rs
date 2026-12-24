@@ -2,8 +2,10 @@
 //!
 //! plan_ref: docs/plan/07_editor_and_ime.md#source-editor
 
+use std::borrow::Cow;
+
 use cosmic_text::{
-    Affinity, Align, Attrs, Buffer, Cursor, Family, LayoutRun, Scroll, Shaping, Wrap,
+    Affinity, Align, Attrs, Buffer, BufferLine, Cursor, Family, LayoutRun, Scroll, Shaping, Wrap,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -32,22 +34,35 @@ fn cluster_character(cluster: &str, fraction: f32, rtl: bool) -> usize {
     character.map_or(0, |(index, _)| index)
 }
 
-/// `set_text` for a composition or a shell field, whose paragraph separators are shown as the
-/// note's are (plan 07 #source-separators); offsets go through `lines`.
+/// `set_text` for a composition or a shell field, a single-line display: its paragraph
+/// separators, LF among them, are shown as the note's are (plan 07 #source-separators); offsets
+/// go through `lines`.
 pub(super) fn set_shown_text(buffer: &mut Buffer, text: &str, attrs: &Attrs) {
-    buffer.set_text(
-        &lines::shown(text),
-        attrs,
-        Shaping::Advanced,
-        Some(Align::Left),
-    );
-    if lines::separators(text) > 0
+    let shown = lines::shown(text);
+    buffer.set_text(&shown, attrs, Shaping::Advanced, Some(Align::Left));
+    if matches!(shown, Cow::Owned(_))
         && let [line] = &mut buffer.lines[..]
     {
-        let mut spaced = line.attrs_list().clone();
-        lines::space_stand_ins(text, &mut spaced, attrs);
-        line.set_attrs_list(spaced);
+        space_stand_ins(line, text, attrs);
     }
+}
+
+/// `set_text` for a wrapped shell box, whose LFs break lines as the note's do.
+pub(super) fn set_shown_block(buffer: &mut Buffer, text: &str, attrs: &Attrs) {
+    let shown = lines::source_lines(text)
+        .map(lines::shown)
+        .collect::<Vec<_>>()
+        .join("\n");
+    buffer.set_text(&shown, attrs, Shaping::Advanced, Some(Align::Left));
+    for (line, text) in buffer.lines.iter_mut().zip(lines::source_lines(text)) {
+        space_stand_ins(line, text, attrs);
+    }
+}
+
+fn space_stand_ins(line: &mut BufferLine, text: &str, attrs: &Attrs) {
+    let mut spaced = line.attrs_list().clone();
+    lines::space_stand_ins(text, &mut spaced, attrs);
+    line.set_attrs_list(spaced);
 }
 
 pub(super) struct PreeditViewport {
