@@ -64,7 +64,7 @@ USER waiver 与仍未执行的极端环境项见
 | P14-A43 | 局部/筛选请求不能写正式 Runtime/Performance/Resources 路径；资源子收据只能由完整入口持有；缺项、重复项、错误次数或单个 sentinel 不能代表完整覆盖 | Automated | smoke scope、resource coverage 与 formal task-plan 回归 | AUTOMATED PASS |
 | P14-A44 | 每个完整资源组独立原子保存 last-success，后续失败保留兄弟成功；指纹或 candidate 在测量期间变化拒绝登记；readiness 缺任一组均阻塞，旧 aggregate 不自动导入 | Automated | module ledger、input/candidate drift 与逐组移除 readiness 回归 | AUTOMATED PASS |
 | P14-A45 | 共享窗口/进程适配器使所有消费者失效；独立 window/zoom 资源 harness 变化只使对应资源组失效；样本结构在启动等待前预检 | Automated | 实际文件变更 fingerprint 回归 + fixture preflight 回归 | AUTOMATED PASS |
-| P14-A46 | 新资源执行器在独占 Windows 桌面完成五组完整资格化，验证真实 CPU/内存、共享 cohort 来源、中断重跑与实际耗时 | Automated exact candidate | 完整 `phase 14 --resources` canonical 入口；必须使用新 Source Freeze / Promoted Candidate | NOT TESTED |
+| P14-A46 | 新资源执行器在独占 Windows 桌面完成五组完整资格化，验证真实 CPU/内存、共享 cohort 来源、中断重跑与实际耗时 | Automated exact candidate | 完整 `phase 14 --resources` canonical 入口；必须使用新 Source Freeze / Promoted Candidate；开始前须先完成 plan 11 `#resource-input-method` 的 Windows 实机确认 | NOT TESTED |
 | P14-A47 | Promoted Candidate 测量计划执行独立候选校验并省略未使用的本地 Release build；候选缺失/损坏阻断后续任务，正式覆盖不能用本地 build 冒充候选校验；preflight/package/release/CI 保留原构建 | Automated | candidate input planning、失败中止与 formal task coverage 回归 | AUTOMATED PASS |
 | P14-A48 | Resources 的 any/max 硬门在完整样本已超限时立即失败；原始样本、实际次数及门槛进入失败 JSON，不覆盖五类成功账本；阈值相等允许通过，成功仍须所定次数（`11` #resource-early-stop），startup p95 与 60 秒 CPU 窗口不变 | Automated | resource cohort 边界/首轮与后续轮失败、失败 JSON/账本隔离及指纹传播回归；原生实测仍由 P14-A46 持有 | AUTOMATED PASS |
 | P14-A49 | 正式 Runtime/Performance 仅共享同机同输入的完整 workspace tests；绑定 clean Source Freeze、全部仓库 bytes、实际 harness、工具链和执行设置，前后身份变化或失败不登记，未知配置绕过缓存；partial/CI/损坏收据不能冒充完整成功 | Automated | `qualification/workspace_tests` 可控执行器与真实 Git/freeze 身份回归；不替代原生桌面验收 | AUTOMATED PASS |
@@ -104,6 +104,7 @@ USER waiver 与仍未执行的极端环境项见
 | P14-A83 | 物理输入注入的桌面取证（plan 11 `#physical-input-injection`）：独占 Windows 桌面上，实际 abort 构建的 smoke CLI 到达拒绝桩且零注入（绕过收据复用）；托盘菜单在正常与溢出区两种图标位置下从观察到关闭变为观察到打开；迁移后的 G3/G4 case 经该模块注入并通过 | Automated exact candidate | `phase 14 --g3` 与 `--g4` canonical 入口（迁移后的源码）；abort 构建以 `cargo build -p stickymd-smoke --release` 产出后运行 G4 并绕过复用 | NOT TESTED |
 | P14-A84 | 隐藏与原生最小化后的第二次启动恢复同一窗口、无辅助激活即取得焦点、可以立即输入且第二实例不改写持久文件；双便携副本各自托盘显示/隐藏互不影响 | Automated exact candidate | G4-05；本地补充测试复用同一 case，不写正式候选成功账本 | NOT TESTED |
 | P14-A85 | 三视图缩放上下限、Ctrl+滚轮步进与重置、内容缩放不改变窗口几何；四档原生透明度；偏好重启恢复与 Markdown 不变；最小窗口按真实 DPI 校验并能恢复尺寸 | Automated exact candidate | G5-02/G5-03；本地补充测试复用同一 case；视觉仍属人工 | NOT TESTED |
+| P14-A86 | 资源测量的输入法（plan 11 `#resource-input-method`）：正式资格化只接受英式与美式英文键盘布局及微软拼音，且“为每个应用窗口使用不同的输入法”须关闭，否则在采样前以 `ENVIRONMENT_BLOCKED` 停下，诊断只记录，并标明该设置打开时输入法不可靠；组结果在成功、失败与检查点中都写输入法；输入法或该设置中途改变、共享或缓存自别的输入法或设置的观测不得并入；每份样本与两种压力前后各有模块数；缺项、改动过的记录与协议 2 均拒绝 | Automated | `input_method`（身份与收据形式）、`resource_plan/{input_method,loaded_modules}`（判定与校验）、`runner/resource_session`（拒绝的结果使命令失败）与诊断缓存记录的回归；输入法的读取（`3a980d72`）、该设置的读取与 CPU 窗口之后的复核（`32379e32`）已在 Windows 上核对（2026-12-24）；真实测量中的拒绝并入与正式入口的拒绝还没有在 Windows 上运行过，随 P14-A46 的前置条件核对 | AUTOMATED PASS |
 | P14-M01 | Microsoft Pinyin / WeType 候选窗位置、遮挡、字体、动画及 DPI 视觉质量 | Guided Manual | exact candidate G1；自动化矩形/截图只能作 companion evidence | NOT TESTED |
 
 P14-A61 Preconditions：使用当前 Rust CLI 与锁定依赖。
@@ -198,6 +199,11 @@ P14-A55 Preconditions：Window/Zoom 完整组诊断缓存，身份与有效期�
 Action：完成整组后续跑，分别删除原始样本、fixture、压力记录或硬门，使压力增长与前后值不符或超限，注入清理失败。
 Expected：只有完整组复用；清理失败不发布，部分组重跑；本轮桌面探针仍执行，历史耗时独立。
 Failure Signals：部分压力循环续跑、缺样本仍命中、历史观测成为正式资格化收据。
+
+P14-A86 Preconditions：资源组的完整观测；当前输入法为名单内、名单外或未知的一种，“为每个应用窗口使用不同的输入法”打开或关闭。
+Action：在各种输入法下请求正式资格化与诊断；测量中途改变输入法或该设置；并入别的输入法或设置下的共享或缓存观测；删除或改动收据中的输入法与模块数。
+Expected：正式请求只在名单内且该设置关闭时开始，其他不产生样本并以非零退出；诊断照常运行并写明输入法与该设置；改变或不一致使该次测量失败，已有样本与开始时的输入法保留；缺项与改动均拒绝。
+Failure Signals：不写输入法仍登记成功、失败收据看不出输入法、换输入法后命中旧缓存、工具改了用户的输入法或该设置、收据写入路径或模块名。
 
 P14-A54 Preconditions：显式 Phase 14 Resources 诊断，`target/` 下 ignored JSON 输出；
 程序、harness、全部源码/fixture 输入和可识别的单显示器交互环境身份保持一致。

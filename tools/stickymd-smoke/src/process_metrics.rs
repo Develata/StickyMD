@@ -52,6 +52,13 @@ unsafe extern "system" {
         counters: *mut ProcessMemoryCountersEx2,
         size: u32,
     ) -> i32;
+    fn K32EnumProcessModulesEx(
+        process: *mut c_void,
+        modules: *mut *mut c_void,
+        size: u32,
+        needed: *mut u32,
+        filter: u32,
+    ) -> i32;
     fn GetProcessTimes(
         process: *mut c_void,
         creation: *mut FileTime,
@@ -116,6 +123,45 @@ pub(crate) fn memory(child: &Child) -> Result<MemorySample, String> {
         peak_working_set_bytes: counters.peak_working_set_size as u64,
         peak_private_bytes: counters.peak_pagefile_usage as u64,
     })
+}
+
+/// How many modules the process has loaded. Take it after the memory reading of the same moment:
+/// it reads the process's module list, which may bring pages of it back into the working set.
+/// The API may fail while a module is being loaded or unloaded, so it gets a few attempts.
+pub(crate) fn loaded_modules(child: &Child) -> Result<u32, String> {
+    const ATTEMPTS: usize = 5;
+    for _ in 1..ATTEMPTS {
+        if let Ok(count) = count_modules(child) {
+            return Ok(count);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    count_modules(child)
+}
+
+fn count_modules(child: &Child) -> Result<u32, String> {
+    const LIST_MODULES_ALL: u32 = 3;
+    const HANDLE_SIZE: u32 = mem::size_of::<*mut c_void>() as u32;
+    let mut first = std::ptr::null_mut();
+    let mut needed = 0_u32;
+    // SAFETY: `Child` owns the live process handle; `first` is writable storage for the one module
+    // handle the size allows, and `needed` for the size of them all. The handles are not used.
+    let succeeded = unsafe {
+        K32EnumProcessModulesEx(
+            child.as_raw_handle().cast(),
+            &raw mut first,
+            HANDLE_SIZE,
+            &raw mut needed,
+            LIST_MODULES_ALL,
+        )
+    };
+    if succeeded == 0 {
+        return Err(format!(
+            "K32EnumProcessModulesEx failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    Ok(needed / HANDLE_SIZE)
 }
 
 pub(crate) fn cpu_time(child: &Child) -> Result<Duration, String> {

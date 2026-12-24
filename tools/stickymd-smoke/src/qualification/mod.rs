@@ -201,6 +201,7 @@ pub(super) fn record_environment(root: &Path, evidence_file: Option<&Path>) -> R
         gates: Vec::new(),
         samples: Vec::new(),
         owners: Vec::new(),
+        input_method: None,
     }];
     evidence::emit(
         root,

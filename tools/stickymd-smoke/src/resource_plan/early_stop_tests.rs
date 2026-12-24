@@ -210,6 +210,8 @@ fn a_receipt_of_another_protocol_is_refused() {
     let group = ResourceModule::Math;
     let current = document(group, &valid_resource_result(group));
     validate_receipt(&current, group).unwrap();
+    // Plan 11 #resource-early-stop names it.
+    assert_eq!(RESOURCE_PROTOCOL, 3);
     for protocol in [RESOURCE_PROTOCOL - 1, RESOURCE_PROTOCOL + 1] {
         let other = current.replace(
             &format!("\"resource_protocol\":{RESOURCE_PROTOCOL}"),

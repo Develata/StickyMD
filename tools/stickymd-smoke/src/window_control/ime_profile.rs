@@ -8,6 +8,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::WindowHandle;
+use crate::input_method::{Guid, MICROSOFT_PINYIN, TextService, WETYPE};
+
+mod active;
+pub(crate) use active::active_input_method;
+#[cfg(test)]
+pub(crate) use active::window_keyboard_layout;
 
 const S_OK: i32 = 0;
 const COINIT_APARTMENTTHREADED: u32 = 0x2;
@@ -24,56 +30,11 @@ const IMC_SETOPENSTATUS: usize = 0x0006;
 const IME_CMODE_NATIVE: isize = 0x0001;
 const PROFILE_TIMEOUT: Duration = Duration::from_secs(3);
 
-const CLSID_TF_INPUT_PROCESSOR_PROFILES: Guid = Guid::new(
-    0x33C5_3A50,
-    0xF456,
-    0x4884,
-    [0xB0, 0x49, 0x85, 0xFD, 0x64, 0x3E, 0xCF, 0xED],
-);
-const IID_INPUT_PROCESSOR_PROFILE_MGR: Guid = Guid::new(
-    0x71C6_E74C,
-    0x0F28,
-    0x11D8,
-    [0xA8, 0x2A, 0x00, 0x06, 0x5B, 0x84, 0x43, 0x5C],
-);
-const GUID_TFCAT_TIP_KEYBOARD: Guid = Guid::new(
-    0x3474_5C63,
-    0xB2F0,
-    0x4784,
-    [0x8B, 0x67, 0x5E, 0x12, 0xC8, 0x70, 0x1A, 0x31],
-);
-
-const MICROSOFT_PINYIN: ProfileSpec = ProfileSpec {
-    name: "Microsoft Pinyin",
-    class: Guid::new(
-        0x81D4_E9C9,
-        0x1D3B,
-        0x41BC,
-        [0x9E, 0x6C, 0x4B, 0x40, 0xBF, 0x79, 0xE3, 0x5E],
-    ),
-    profile: Guid::new(
-        0xFA55_0B04,
-        0x5AD7,
-        0x411F,
-        [0xA5, 0xAC, 0xCA, 0x03, 0x8E, 0xC5, 0x15, 0xD7],
-    ),
-};
-
-const WETYPE: ProfileSpec = ProfileSpec {
-    name: "WeType",
-    class: Guid::new(
-        0x8659_8FB9,
-        0x66A2,
-        0x463E,
-        [0xB9, 0xC2, 0xAE, 0xB9, 0x06, 0xD4, 0x77, 0xAD],
-    ),
-    profile: Guid::new(
-        0x607F_DF85,
-        0xFCC8,
-        0x4DBD,
-        [0xA3, 0x65, 0x41, 0x29, 0x6F, 0x98, 0x0C, 0x9C],
-    ),
-};
+const CLSID_TF_INPUT_PROCESSOR_PROFILES: Guid =
+    Guid::from_u128(0x33C5_3A50_F456_4884_B049_85FD_643E_CFED);
+const IID_INPUT_PROCESSOR_PROFILE_MGR: Guid =
+    Guid::from_u128(0x71C6_E74C_0F28_11D8_A82A_0006_5B84_435C);
+const GUID_TFCAT_TIP_KEYBOARD: Guid = Guid::from_u128(0x3474_5C63_B2F0_4784_8B67_5E12_C870_1A31);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ImeProfile {
@@ -83,42 +44,18 @@ pub(crate) enum ImeProfile {
 
 impl ImeProfile {
     pub(crate) const fn name(self) -> &'static str {
-        self.spec().name
+        match self {
+            Self::MicrosoftPinyin => "Microsoft Pinyin",
+            Self::WeType => "WeType",
+        }
     }
 
-    const fn spec(self) -> ProfileSpec {
+    const fn service(self) -> TextService {
         match self {
             Self::MicrosoftPinyin => MICROSOFT_PINYIN,
             Self::WeType => WETYPE,
         }
     }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-struct Guid {
-    data1: u32,
-    data2: u16,
-    data3: u16,
-    data4: [u8; 8],
-}
-
-impl Guid {
-    const fn new(data1: u32, data2: u16, data3: u16, data4: [u8; 8]) -> Self {
-        Self {
-            data1,
-            data2,
-            data3,
-            data4,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct ProfileSpec {
-    name: &'static str,
-    class: Guid,
-    profile: Guid,
 }
 
 #[repr(C)]
@@ -349,17 +286,13 @@ fn input_language(layout: isize) -> u16 {
     (layout as usize & 0xffff) as u16
 }
 
-pub(crate) struct ImeProfileGuard {
+/// One COM apartment on this thread and the profile manager made in it.
+struct ProfileSession {
     manager: *mut ProfileManager,
-    original: NativeProfile,
-    target: NativeProfile,
-    target_label: &'static str,
-    active: bool,
-    com_initialized: bool,
 }
 
-impl ImeProfileGuard {
-    pub(crate) fn activate(profile: ImeProfile, window: WindowHandle) -> Result<Self, String> {
+impl ProfileSession {
+    fn open() -> Result<Self, String> {
         let initialized = {
             // SAFETY: null reserved storage and a documented apartment flag are
             // passed on the current smoke thread. Successful initialization is
@@ -395,22 +328,46 @@ impl ImeProfileGuard {
             ));
         }
 
-        let manager = raw.cast::<ProfileManager>();
+        Ok(Self {
+            manager: raw.cast(),
+        })
+    }
+}
+
+impl Drop for ProfileSession {
+    fn drop(&mut self) {
+        release_manager(self.manager);
+        // SAFETY: this balances the successful initialization in `open` on this same thread (the
+        // raw pointer keeps the session on it), after the only COM reference has been released.
+        unsafe { CoUninitialize() };
+    }
+}
+
+pub(crate) struct ImeProfileGuard {
+    session: ProfileSession,
+    original: NativeProfile,
+    target: NativeProfile,
+    target_label: &'static str,
+    active: bool,
+}
+
+impl ImeProfileGuard {
+    pub(crate) fn activate(profile: ImeProfile, window: WindowHandle) -> Result<Self, String> {
+        let session = ProfileSession::open()?;
+        let manager = session.manager;
         let mut guard = Self {
-            manager,
+            session,
             original: NativeProfile::default(),
             target: NativeProfile::default(),
             target_label: profile.name(),
             active: false,
-            com_initialized: true,
         };
         guard.original = active_profile(manager)?;
-        let spec = profile.spec();
-        let target = registered_profile(manager, spec)?;
+        let target = registered_profile(manager, profile)?;
         if target.flags & TF_IPP_FLAG_ENABLED == 0 {
             return Err(format!(
                 "{} TSF profile is installed but disabled",
-                spec.name
+                profile.name()
             ));
         }
 
@@ -418,8 +375,8 @@ impl ImeProfileGuard {
         // activation succeeds but acknowledgement times out.
         guard.active = true;
         guard.target = target;
-        guard.activate_native(&target, spec.name)?;
-        route_input_language(window, &target, spec.name)?;
+        guard.activate_native(&target, profile.name())?;
+        route_input_language(window, &target, profile.name())?;
         Ok(guard)
     }
 
@@ -439,21 +396,19 @@ impl ImeProfileGuard {
     }
 
     pub(crate) fn restore(mut self) -> Result<(), String> {
-        let result = self.restore_inner();
-        self.release();
-        result
+        self.restore_inner()
     }
 
     fn activate_native(&self, profile: &NativeProfile, label: &str) -> Result<(), String> {
         // SAFETY: the guard owns the interface reference for this whole call.
-        let manager = unsafe { self.manager.as_ref() }
+        let manager = unsafe { self.session.manager.as_ref() }
             .ok_or_else(|| "TSF profile manager is null".to_owned())?;
         let vtable = profile_vtable(manager)?;
-        // SAFETY: `self.manager` owns a live COM interface; all profile fields
+        // SAFETY: `self.session` owns a live COM interface; all profile fields
         // are copied values supplied by TSF and the call retains no pointers.
         let result = unsafe {
             (vtable.activate_profile)(
-                self.manager.cast(),
+                self.session.manager.cast(),
                 profile.profile_type,
                 profile.language,
                 &profile.class,
@@ -468,7 +423,7 @@ impl ImeProfileGuard {
                 result as u32
             ));
         }
-        wait_for_profile(self.manager, profile, label)
+        wait_for_profile(self.session.manager, profile, label)
     }
 
     fn restore_inner(&mut self) -> Result<(), String> {
@@ -480,25 +435,11 @@ impl ImeProfileGuard {
         self.active = false;
         Ok(())
     }
-
-    fn release(&mut self) {
-        if !self.manager.is_null() {
-            release_manager(self.manager);
-            self.manager = ptr::null_mut();
-        }
-        if self.com_initialized {
-            // SAFETY: this balances successful initialization on this same
-            // thread after all COM interface references have been released.
-            unsafe { CoUninitialize() };
-            self.com_initialized = false;
-        }
-    }
 }
 
 impl Drop for ImeProfileGuard {
     fn drop(&mut self) {
         let _ = self.restore_inner();
-        self.release();
     }
 }
 
@@ -524,12 +465,13 @@ fn active_profile(manager: *mut ProfileManager) -> Result<NativeProfile, String>
 
 fn registered_profile(
     manager: *mut ProfileManager,
-    spec: ProfileSpec,
+    wanted: ImeProfile,
 ) -> Result<NativeProfile, String> {
     // SAFETY: callers retain the live interface reference for this call.
     let manager_ref =
         unsafe { manager.as_ref() }.ok_or_else(|| "TSF profile manager is null".to_owned())?;
     let vtable = profile_vtable(manager_ref)?;
+    let service = wanted.service();
     let mut profile = NativeProfile::default();
     // SAFETY: `manager` is live, GUID pointers refer to copied constants, and
     // `profile` is valid writable storage retained only for this call.
@@ -537,9 +479,9 @@ fn registered_profile(
         (vtable.get_profile)(
             manager.cast(),
             TF_PROFILETYPE_INPUTPROCESSOR,
-            0x0804,
-            &spec.class,
-            &spec.profile,
+            service.language,
+            &service.class,
+            &service.profile,
             0,
             &mut profile,
         )
@@ -547,7 +489,8 @@ fn registered_profile(
     if result != S_OK {
         return Err(format!(
             "{} TSF profile is unavailable: HRESULT=0x{:08X}",
-            spec.name, result as u32
+            wanted.name(),
+            result as u32
         ));
     }
     Ok(profile)
@@ -589,14 +532,14 @@ fn profile_vtable(manager: &ProfileManager) -> Result<&ProfileManagerVTable, Str
 }
 
 fn release_manager(manager: *mut ProfileManager) {
-    // SAFETY: this is called before consuming the guard's sole live reference.
+    // SAFETY: this is called before consuming the session's sole live reference.
     let Some(manager_ref) = (unsafe { manager.as_ref() }) else {
         return;
     };
     let Ok(vtable) = profile_vtable(manager_ref) else {
         return;
     };
-    // SAFETY: the guard owns exactly one interface reference returned by
+    // SAFETY: the session owns exactly one interface reference returned by
     // `CoCreateInstance`; this consumes that reference once.
     unsafe { (vtable.base.release)(manager.cast()) };
 }
@@ -604,15 +547,6 @@ fn release_manager(manager: *mut ProfileManager) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn frozen_profile_guids_match_windows_tip_contract() {
-        assert_eq!(MICROSOFT_PINYIN.class.data1, 0x81D4_E9C9);
-        assert_eq!(MICROSOFT_PINYIN.profile.data1, 0xFA55_0B04);
-        assert_eq!(WETYPE.class.data1, 0x8659_8FB9);
-        assert_eq!(WETYPE.profile.data1, 0x607F_DF85);
-        assert_ne!(MICROSOFT_PINYIN.class, WETYPE.class);
-    }
 
     #[test]
     fn profile_identity_ignores_capabilities_but_not_tip_identity() {

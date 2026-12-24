@@ -179,6 +179,7 @@ struct TaskEvidence {
     gates: Vec<EvidenceGate>,
     samples: Vec<EvidenceSample>,
     owners: Vec<String>,
+    input_method: Option<crate::input_method::ActiveInputMethod>,
 }
 
 impl Task {
@@ -336,6 +337,7 @@ fn execute_tasks(
                     gates: Vec::new(),
                     samples: Vec::new(),
                     owners: Vec::new(),
+                    input_method: None,
                 });
                 if observed.status != QualificationEnvironmentStatus::Valid {
                     return Err(environment_failure(&observed));
@@ -372,6 +374,7 @@ fn execute_tasks(
                     gates: Vec::new(),
                     samples: Vec::new(),
                     owners: Vec::new(),
+                    input_method: None,
                 });
                 if observed.status != QualificationEnvironmentStatus::Valid {
                     return Err(environment_failure(&observed));
@@ -421,6 +424,7 @@ fn execute_tasks(
                     gates: evidence.gates,
                     samples: evidence.samples,
                     owners: evidence.owners,
+                    input_method: evidence.input_method,
                 }),
                 #[cfg(windows)]
                 Ok(TaskExecution::Failed { detail, evidence }) => {
@@ -432,6 +436,7 @@ fn execute_tasks(
                         gates: evidence.gates,
                         samples: evidence.samples,
                         owners: Vec::new(),
+                        input_method: evidence.input_method,
                     });
                     return Err(detail);
                 }
@@ -445,6 +450,7 @@ fn execute_tasks(
                         gates: Vec::new(),
                         samples: Vec::new(),
                         owners: Vec::new(),
+                        input_method: None,
                     });
                     return Err(format!("`{task_name}` is NOT_TESTED: {detail}"));
                 }
@@ -457,6 +463,7 @@ fn execute_tasks(
                         gates: Vec::new(),
                         samples: Vec::new(),
                         owners: Vec::new(),
+                        input_method: None,
                     });
                     return Err(error);
                 }
@@ -485,6 +492,7 @@ fn execute_tasks(
             gates: Vec::new(),
             samples: Vec::new(),
             owners: Vec::new(),
+            input_method: None,
         });
         return Err(error);
     }
@@ -500,6 +508,7 @@ fn execute_tasks(
         gates: Vec::new(),
         samples: Vec::new(),
         owners: Vec::new(),
+        input_method: None,
     });
     Ok(())
 }
@@ -513,6 +522,7 @@ fn failed_task(task: &str, error: &str) -> EvidenceResult {
         gates: Vec::new(),
         samples: Vec::new(),
         owners: Vec::new(),
+        input_method: None,
     }
 }
 
@@ -849,6 +859,7 @@ fn run_runtime(
                     gates: outcome.gates,
                     samples: outcome.samples,
                     owners: Vec::new(),
+                    input_method: outcome.input_method,
                 },
             }
         } else {
@@ -857,6 +868,7 @@ fn run_runtime(
                 gates: outcome.gates,
                 samples: outcome.samples,
                 owners: Vec::new(),
+                input_method: outcome.input_method,
             })
         }
     })

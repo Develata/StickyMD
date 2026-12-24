@@ -1,7 +1,7 @@
 //! Structural coverage checks shared by recording and readiness.
 //! plan_ref: docs/plan/11_testing_and_release.md#resource-module-qualification
 
-use super::CPU_SECONDS;
+use super::{CPU_SECONDS, input_method, loaded_modules};
 use crate::{
     cli::ResourceModule,
     evidence::EvidenceMeasurement,
@@ -54,8 +54,9 @@ pub(super) fn coverage_measurements(
         .collect()
 }
 
-/// The runs per case were always five in protocol 1; protocol 2 ends quiet cases after two.
-pub(crate) const RESOURCE_PROTOCOL: u64 = 2;
+/// The runs per case were always five in protocol 1; protocol 2 ends quiet cases after two;
+/// protocol 3 records the input method and the loaded modules.
+pub(crate) const RESOURCE_PROTOCOL: u64 = 3;
 
 /// How many observations each case has; `observations` checks that the count is the due one.
 fn sample_counts(result: &Value) -> Result<BTreeMap<&str, usize>, String> {
@@ -92,7 +93,12 @@ pub(crate) fn validate_receipt_value(root: &Value, group: ResourceModule) -> Res
     if results.len() != 1 {
         return Err("resource receipt must contain one result".into());
     }
-    validate_group_result(&results[0], group)
+    validate_group_result(&results[0], group)?;
+    // A diagnostic may run under any input method, a formal receipt may not.
+    match input_method::refusal(input_method::of_result(&results[0])?) {
+        Some(refused) => Err(refused),
+        None => Ok(()),
+    }
 }
 
 pub(crate) fn validate_group_result(result: &Value, group: ResourceModule) -> Result<(), String> {
@@ -105,6 +111,7 @@ pub(crate) fn validate_group_result(result: &Value, group: ResourceModule) -> Re
         ));
     }
     crate::evidence::require_no_owners(result)?;
+    input_method::of_result(result)?;
     let values = super::observations::measurements(result.field("measurements")?)?;
     let counts = sample_counts(result)?;
     let runs = |name: &str| counts.get(name).copied().unwrap_or(0);
@@ -130,9 +137,11 @@ pub(crate) fn validate_group_result(result: &Value, group: ResourceModule) -> Re
             return Err("window stress is incomplete".into());
         }
         super::window_stress::validate(&values)?;
+        loaded_modules::validate(&values, loaded_modules::WINDOW_STRESS)?;
     }
     if group == ResourceModule::Zoom {
         require(&values, "zoom_cycles.private_growth", "bytes")?;
+        loaded_modules::validate(&values, loaded_modules::ZOOM_STRESS)?;
     }
     for case in group.cases() {
         super::saturation::validate(&values, *case, runs(case.label))?;

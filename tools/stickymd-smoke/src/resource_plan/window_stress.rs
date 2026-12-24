@@ -93,9 +93,11 @@ mod tests {
 
     fn receipt(before: Readings, after: Readings) -> crate::evidence::EvidenceResult {
         let mut result = tests::valid_resource_result(ResourceModule::Window);
-        result
-            .measurements
-            .retain(|m| !m.name.starts_with("window.stress."));
+        result.measurements.retain(|m| {
+            !LIMITS
+                .iter()
+                .any(|(name, ..)| m.name.starts_with(&format!("window.stress.{name}.")))
+        });
         result.measurements.extend(measurements(before, after));
         result
     }

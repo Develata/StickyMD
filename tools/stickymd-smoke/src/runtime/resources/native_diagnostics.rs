@@ -8,7 +8,7 @@ use super::*;
 fn native_window_comparison_diagnostic() {
     super::super::native_diagnostics::diagnose("window-comparison", |repository, root| {
         probe::run(repository, root)?;
-        let mut output = Output::default();
+        let mut output = Output::under(crate::window_control::active_input_method()?);
         let mut observer = crate::resource_plan::progress::Console {
             remaining: crate::resource_plan::window_comparison::CASES
                 .iter()
@@ -21,6 +21,7 @@ fn native_window_comparison_diagnostic() {
             gates: output.gates,
             samples: output.samples,
             gate_failure: result.err(),
+            input_method: output.input_method,
         })
     });
 }
@@ -30,7 +31,7 @@ fn native_window_comparison_diagnostic() {
 fn native_zoom_cpu_diagnostic() {
     super::super::native_diagnostics::diagnose("zoom-cpu", |repository, root| {
         probe::run(repository, root)?;
-        let mut output = Output::default();
+        let mut output = Output::under(crate::window_control::active_input_method()?);
         let mut observer = crate::resource_plan::progress::Console {
             remaining: crate::resource_plan::minimum_wait_seconds(
                 &[ResourceModule::Zoom],
@@ -45,6 +46,7 @@ fn native_zoom_cpu_diagnostic() {
             gates: output.gates,
             samples: output.samples,
             gate_failure: result.err(),
+            input_method: output.input_method,
         })
     });
 }

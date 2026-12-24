@@ -592,6 +592,9 @@ P14-A64..A66 继续投影同一 Plan 10/11 合同：`runtime/native_diagnostics`
 补齐九组 60 秒 CPU；`resource_plan/window_comparison`、`runtime/resources/comparison` 与
 `window_control/resource_comparison` 共同覆盖三视图最小尺寸的稳态资源（默认尺寸与普通样式的对照自 2026-12-21 起不再每版测量）。
 资源场景的次数（两次或五次，plan 11 `resource-early-stop`）由 `resource_plan/early_stop` 单点判定，执行器、收据校验、诊断缓存与 `mac_resources` 共用。
+Plan 11 `resource-input-method` → [P14-A86](acceptance-cases/phase-14.md)：输入法的身份、收据形式与已知名称由中立的 `input_method` 单点持有（G4 的原生 profile 也取自它），正式测量的允许名单与拒绝理由在 `resource_plan/input_method`，
+模块数由 `resource_plan/loaded_modules` 持有；读取在 `window_control/ime_profile/active`（只读），每份样本的复核在 `runtime/resources/reading`，
+正式组的拒绝在 `runner/resource_session`。输入法与“每个应用窗口”设置的读取、测量途中的复核已在 Windows 上确认（2026-12-24）；真实测量中的拒绝并入与正式入口的拒绝仍待确认，步骤见[提案](report/2026-12-24-resource-input-method-proposal.md)的 Resolution，是 P14-A46 的前置条件。
 平台层只采集与操作自有测试窗口，Rust 单点校验实际尺寸、DPI、样式和完整观测。专属规则变化仅使
 Window 组失效；共享规则保守失效消费者。单元/归档校验和 ignored 原生诊断均不冒充当前
 exact-candidate P14-A46 或人工通过；上段未关闭的是原生资格化，不再是工具尚无入口。

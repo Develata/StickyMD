@@ -89,6 +89,7 @@ pub(crate) fn run(
         return resources::run(
             repository,
             group,
+            crate::window_control::active_input_method()?,
             json_output,
             &mut resources::Cache::default(),
             &mut crate::resource_plan::progress::Console {
@@ -106,6 +107,7 @@ pub(crate) fn run(
             gates: output.gates,
             samples: output.samples,
             gate_failure: output.failure,
+            input_method: output.input_method,
         });
     }
     JSON_OUTPUT.store(json_output, Ordering::Relaxed);
@@ -343,6 +345,7 @@ fn run_startup_measurement(repository: &Path, root: &Path) -> Result<RuntimeEvid
         gates: startup_gates(),
         samples: startup_samples(&cold, &warm),
         gate_failure,
+        input_method: None,
     })
 }
 
@@ -365,6 +368,7 @@ fn incomplete_startup(
         gates: startup_gates(),
         samples: startup_samples(cold, warm),
         gate_failure: Some(error),
+        input_method: None,
     }
 }
 
@@ -1518,13 +1522,13 @@ fn reveal_primary_edge_and_wait(
     Err(last_error.unwrap_or_else(|| "StickyMD sensor reveal produced no observation".into()))
 }
 
-/// Runs the window stress procedure and returns its readings before and after.
+/// Runs the window stress procedure and returns its readings and the loaded modules before and after.
 fn run_window_leak_cycles(
     program_directory: &Path,
     executable: &Path,
     child: &mut Child,
     window: crate::window_control::WindowHandle,
-) -> Result<[crate::resource_plan::window_stress::Readings; 2], String> {
+) -> Result<[(crate::resource_plan::window_stress::Readings, u32); 2], String> {
     const ANIMATION_CYCLES: usize = 1_000;
     const TRAY_CYCLES: usize = 100;
     const CONTROL_CYCLES: usize = 100;
@@ -1533,6 +1537,7 @@ fn run_window_leak_cycles(
     thread::sleep(Duration::from_secs(2));
     let before_memory = process_metrics::memory(child)?;
     let before_objects = process_metrics::objects(child)?;
+    let before_modules = process_metrics::loaded_modules(child)?;
     let before_cpu = process_metrics::cpu_time(child)?;
     let cycle_started = Instant::now();
     for cycle in 0..ANIMATION_CYCLES {
@@ -1595,8 +1600,9 @@ fn run_window_leak_cycles(
     ensure_alive(child, "post-cycle Phase 8 resource instance")?;
     let after_memory = process_metrics::memory(child)?;
     let after_objects = process_metrics::objects(child)?;
+    let after_modules = process_metrics::loaded_modules(child)?;
     runtime_report!(
-        "window cycle resources before_private_bytes={} after_private_bytes={} before_objects={before_objects:?} after_objects={after_objects:?}",
+        "window cycle resources before_private_bytes={} after_private_bytes={} before_objects={before_objects:?} after_objects={after_objects:?} before_modules={before_modules} after_modules={after_modules}",
         before_memory.private_bytes,
         after_memory.private_bytes
     );
@@ -1609,8 +1615,8 @@ fn run_window_leak_cycles(
         ]
     };
     Ok([
-        readings(before_memory, before_objects),
-        readings(after_memory, after_objects),
+        (readings(before_memory, before_objects), before_modules),
+        (readings(after_memory, after_objects), after_modules),
     ])
 }
 

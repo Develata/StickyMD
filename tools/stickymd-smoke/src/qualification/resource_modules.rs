@@ -128,6 +128,7 @@ impl Campaign {
             gates: Vec::new(),
             samples: Vec::new(),
             owners: Vec::new(),
+            input_method: None,
         }))
     }
 

@@ -33,6 +33,7 @@ pub(super) fn emit(
         gates: Vec::new(),
         samples: Vec::new(),
         owners: Vec::new(),
+        input_method: None,
     });
     match evidence::emit(root, suite, results, environment, Some(path), None) {
         Ok(()) => {
@@ -101,6 +102,7 @@ mod tests {
             gates: Vec::new(),
             samples: Vec::new(),
             owners: Vec::new(),
+            input_method: None,
         }
     }
 

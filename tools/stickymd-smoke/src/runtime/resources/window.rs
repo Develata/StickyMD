@@ -4,9 +4,10 @@ use super::super::*;
 use super::{
     Output,
     cohort::{Cohort, check_max, due, extend_after_second_run, runs_required},
+    reading,
     state::confirm_shell,
 };
-use crate::resource_plan::{progress::Observer, window_stress};
+use crate::resource_plan::{loaded_modules, progress::Observer, window_stress};
 
 const COLLAPSED: ShellStateExpectation =
     ShellStateExpectation::PrimaryEdgeCollapsed(crate::window_control::PrimaryDockEdge::Left);
@@ -81,14 +82,14 @@ pub(super) fn run_window_resource_measurement(
                 observer.waited(RESOURCE_WARMUP.as_secs());
                 ensure_alive(&mut child, "visible window resource instance")?;
                 confirm_shell(window, ShellStateExpectation::Visible, "visible-source")?;
-                let visible = process_metrics::memory(&child)?;
+                let visible = reading::take(&child, output)?;
                 runtime_report!(
                     "resource sample mode=visible-source run={} private_working_set_bytes={} private_bytes={} peak_working_set_bytes={} peak_private_bytes={}",
                     repetition + 1,
-                    visible.private_working_set_bytes,
-                    visible.private_bytes,
-                    visible.peak_working_set_bytes,
-                    visible.peak_private_bytes,
+                    visible.memory.private_working_set_bytes,
+                    visible.memory.private_bytes,
+                    visible.memory.peak_working_set_bytes,
+                    visible.memory.peak_private_bytes,
                 );
                 visible_cohort.memory(output, visible)?;
                 observer.stage(
@@ -105,7 +106,8 @@ pub(super) fn run_window_resource_measurement(
                     |_| confirm_shell(window, ShellStateExpectation::Visible, "visible-source"),
                 )?;
                 observer.waited(CPU_INTERVAL.as_secs());
-                visible_cohort.cpu(output, &cpu)?;
+                let judged = visible_cohort.cpu(output, &cpu);
+                reading::unchanged(output).and(judged)?;
                 crate::window_control::move_to_primary_left_edge(window)?;
                 wait_for_config_field(&directory, "dock_edge = \"left\"")?;
                 crate::window_control::park_cursor_at_primary_right(window)?;
@@ -124,14 +126,14 @@ pub(super) fn run_window_resource_measurement(
                 observer.waited(RESOURCE_WARMUP.as_secs());
                 ensure_alive(&mut child, "collapsed window resource instance")?;
                 confirm_shell(window, COLLAPSED, "docked-collapsed")?;
-                let collapsed = process_metrics::memory(&child)?;
+                let collapsed = reading::take(&child, output)?;
                 runtime_report!(
                     "resource sample mode=docked-collapsed run={} private_working_set_bytes={} private_bytes={} peak_working_set_bytes={} peak_private_bytes={}",
                     repetition + 1,
-                    collapsed.private_working_set_bytes,
-                    collapsed.private_bytes,
-                    collapsed.peak_working_set_bytes,
-                    collapsed.peak_private_bytes,
+                    collapsed.memory.private_working_set_bytes,
+                    collapsed.memory.private_bytes,
+                    collapsed.memory.peak_working_set_bytes,
+                    collapsed.memory.peak_private_bytes,
                 );
                 collapsed_cohort.memory(output, collapsed)?;
                 observer.stage(
@@ -148,12 +150,14 @@ pub(super) fn run_window_resource_measurement(
                     |_| confirm_shell(window, COLLAPSED, "docked-collapsed"),
                 )?;
                 observer.waited(CPU_INTERVAL.as_secs());
-                collapsed_cohort.cpu(output, &cpu)?;
+                let judged = collapsed_cohort.cpu(output, &cpu);
+                reading::unchanged(output).and(judged)?;
                 if repetition == 0 {
                     observer.stage("window-stress", repetition + 1, "stress", 0)?;
                     let [before, after] =
                         run_window_leak_cycles(&directory, &executable, &mut child, window)?;
-                    record_stress(output, before, after)?;
+                    let judged = record_stress(output, before, after);
+                    reading::unchanged(output).and(judged)?;
                     // Persistence/image stress replaces the document. Restore the same
                     // baseline before hidden warmup so every sample measures it.
                     crate::atomic_evidence::write(&note, &baseline_note)?;
@@ -181,14 +185,14 @@ pub(super) fn run_window_resource_measurement(
                 observer.waited(RESOURCE_WARMUP.as_secs());
                 ensure_alive(&mut child, "hidden-to-tray resource instance")?;
                 confirm_shell(window, ShellStateExpectation::Hidden, "hidden-to-tray")?;
-                let hidden = process_metrics::memory(&child)?;
+                let hidden = reading::take(&child, output)?;
                 runtime_report!(
                     "resource sample mode=hidden-to-tray run={} private_working_set_bytes={} private_bytes={} peak_working_set_bytes={} peak_private_bytes={}",
                     repetition + 1,
-                    hidden.private_working_set_bytes,
-                    hidden.private_bytes,
-                    hidden.peak_working_set_bytes,
-                    hidden.peak_private_bytes,
+                    hidden.memory.private_working_set_bytes,
+                    hidden.memory.private_bytes,
+                    hidden.memory.peak_working_set_bytes,
+                    hidden.memory.peak_private_bytes,
                 );
                 hidden_cohort.memory(output, hidden)?;
                 observer.stage(
@@ -205,7 +209,8 @@ pub(super) fn run_window_resource_measurement(
                     |_| confirm_shell(window, ShellStateExpectation::Hidden, "hidden-to-tray"),
                 )?;
                 observer.waited(CPU_INTERVAL.as_secs());
-                hidden_cohort.cpu(output, &cpu)?;
+                let judged = hidden_cohort.cpu(output, &cpu);
+                reading::unchanged(output).and(judged)?;
                 let observed_note = fs::read(&note)
                     .map_err(|error| format!("cannot verify hidden resource baseline: {error}"))?;
                 if observed_note != baseline_note {
@@ -258,15 +263,20 @@ pub(super) fn run_window_resource_measurement(
 }
 
 /// Every reading and gate is in the output before any of them is judged, so that a failed
-/// receipt shows all four.
+/// receipt shows all four, and the module counts that help explain them.
 fn record_stress(
     output: &mut Output,
-    before: window_stress::Readings,
-    after: window_stress::Readings,
+    (before, modules_before): (window_stress::Readings, u32),
+    (after, modules_after): (window_stress::Readings, u32),
 ) -> Result<(), String> {
     output
         .measurements
         .extend(window_stress::measurements(before, after));
+    output.measurements.extend(loaded_modules::around(
+        loaded_modules::WINDOW_STRESS,
+        modules_before,
+        modules_after,
+    ));
     let mut outcome = Ok(());
     for growth in window_stress::growths(before, after) {
         let checked = check_max(
@@ -289,11 +299,20 @@ mod tests {
     #[test]
     fn a_failed_stress_keeps_all_four_readings_and_gates() {
         let mut output = Output::default();
-        let error = record_stress(&mut output, [1024, 400, 19, 29], [1024, 417, 19, 29]);
+        let error = record_stress(
+            &mut output,
+            ([1024, 400, 19, 29], 78),
+            ([1024, 417, 19, 29], 92),
+        );
         assert!(error.unwrap_err().contains("window.stress.handles.growth"));
-        assert_eq!((output.measurements.len(), output.gates.len()), (12, 4));
+        assert_eq!((output.measurements.len(), output.gates.len()), (14, 4));
         let mut output = Output::default();
-        record_stress(&mut output, [1024, 400, 19, 29], [512, 416, 27, 20]).unwrap();
-        assert_eq!((output.measurements.len(), output.gates.len()), (12, 4));
+        record_stress(
+            &mut output,
+            ([1024, 400, 19, 29], 78),
+            ([512, 416, 27, 20], 78),
+        )
+        .unwrap();
+        assert_eq!((output.measurements.len(), output.gates.len()), (14, 4));
     }
 }

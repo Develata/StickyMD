@@ -1,8 +1,11 @@
 //! Capture each complete sample before checking an irreversible any/max gate.
 //! plan_ref: docs/plan/11_testing_and_release.md#resource-module-qualification
 
-use super::{super::*, Observer, Output};
-use crate::resource_plan::early_stop::{self, EARLY_RUNS};
+use super::{super::*, Observer, Output, reading::Reading};
+use crate::resource_plan::{
+    early_stop::{self, EARLY_RUNS},
+    loaded_modules,
+};
 
 pub(super) struct Cohort {
     label: String,
@@ -31,11 +34,8 @@ impl Cohort {
         }
     }
 
-    pub(super) fn memory(
-        &mut self,
-        output: &mut Output,
-        sample: process_metrics::MemorySample,
-    ) -> Result<(), String> {
+    pub(super) fn memory(&mut self, output: &mut Output, reading: Reading) -> Result<(), String> {
+        let sample = reading.memory;
         self.memory.push(sample);
         output.samples.push(EvidenceSample {
             cohort: self.label.clone(),
@@ -53,6 +53,10 @@ impl Cohort {
                 unit: "bytes".into(),
                 value: value as f64,
             })
+            .chain([loaded_modules::measurement(
+                loaded_modules::METRIC.into(),
+                reading.loaded_modules,
+            )])
             .collect(),
         });
         if let Some(limit) = self.limit {
@@ -215,12 +219,15 @@ mod tests {
         IdleCpu::new(Duration::from_secs_f64(percent * 0.6), 1)
     }
 
-    fn memory(bytes: u64) -> process_metrics::MemorySample {
-        process_metrics::MemorySample {
-            private_working_set_bytes: bytes,
-            private_bytes: bytes + 1,
-            peak_working_set_bytes: bytes + 2,
-            peak_private_bytes: bytes + 3,
+    fn memory(bytes: u64) -> Reading {
+        Reading {
+            memory: process_metrics::MemorySample {
+                private_working_set_bytes: bytes,
+                private_bytes: bytes + 1,
+                peak_working_set_bytes: bytes + 2,
+                peak_private_bytes: bytes + 3,
+            },
+            loaded_modules: 78,
         }
     }
 

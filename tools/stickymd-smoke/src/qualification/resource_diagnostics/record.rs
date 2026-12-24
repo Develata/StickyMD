@@ -158,6 +158,7 @@ pub(super) fn decode(
             })
             .collect::<Result<_, String>>()?,
         owners: Vec::new(),
+        input_method: Some(crate::resource_plan::input_method::of_result(value)?),
     })
 }
 

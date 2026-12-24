@@ -19,8 +19,11 @@ mod tray_state;
 pub(crate) use tray_owners::{has_stickymd_window, tray_icon_owner_pids};
 pub(crate) use tray_state::tray_item_checked;
 
+#[cfg(test)]
+pub(crate) use ime_profile::window_keyboard_layout;
 pub(crate) use ime_profile::{
-    ImeProfile, ImeProfileGuard, ime_open_status, set_ime_native_mode, set_ime_open_status,
+    ImeProfile, ImeProfileGuard, active_input_method, ime_open_status, set_ime_native_mode,
+    set_ime_open_status,
 };
 
 pub(crate) use crate::dock_strip::PrimaryDockEdge;
@@ -208,12 +211,7 @@ unsafe extern "system" {
         height: i32,
         flags: u32,
     ) -> i32;
-    fn SystemParametersInfoW(
-        action: u32,
-        parameter: u32,
-        value: *mut NativeRect,
-        flags: u32,
-    ) -> i32;
+    fn SystemParametersInfoW(action: u32, parameter: u32, value: *mut c_void, flags: u32) -> i32;
     fn SetForegroundWindow(window: isize) -> i32;
     fn GetCursorPos(point: *mut NativePoint) -> i32;
     fn ScreenToClient(window: isize, point: *mut NativePoint) -> i32;
@@ -1923,7 +1921,7 @@ pub(crate) fn primary_work_area() -> Result<WindowRect, String> {
     let mut rect = NativeRect::default();
     // SAFETY: `rect` is valid writable storage for SPI_GETWORKAREA, which
     // copies the primary monitor work area and retains no pointer.
-    if unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, &raw mut rect, 0) } == 0 {
+    if unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut rect).cast(), 0) } == 0 {
         return Err(format!(
             "cannot read primary monitor work area: {}",
             std::io::Error::last_os_error()

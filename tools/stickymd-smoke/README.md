@@ -168,8 +168,24 @@ Every case runs twice first. When both runs keep every reading that has a hard l
 of it, the case ends; otherwise it runs five times (plan 11 #resource-early-stop,
 `resource_plan/early_stop.rs`). The visible, docked and hidden window states share a process and
 end together. A two-run case reports its raw samples and maximum, no median or p95. Receipts
-(`resource_protocol` 2) must hold exactly the count their own first two samples make due:
-shortened and padded cases are both refused, and so are protocol 1 receipts.
+(`resource_protocol` 3) must hold exactly the count their own first two samples make due:
+shortened and padded cases are both refused, and so are receipts of an earlier protocol.
+
+**Input method** (plan 11 #resource-input-method): Windows loads the current input method into the
+process that takes text, so its memory is measured too. Before the formal entry below, select the UK
+or US keyboard or Microsoft Pinyin, and turn off the Windows setting "Let me use a different input
+method for each app window" (Settings, Time & language, Typing, Advanced keyboard settings): with
+it on, the tool cannot tell what the product uses. Otherwise the command stops with
+`ENVIRONMENT_BLOCKED` before it samples. The tool changes neither. Do not change them during the run
+either: a change seen at the next check fails the measurement. Diagnostics run whatever they are. Every group result records
+both as `input_method`, where `per_window: true` marks the rest as unreliable, and every sample the
+number of modules the product has loaded. An ignored, console-only probe shows what the tool reads
+next to what the product loads:
+
+```powershell
+$env:STICKYMD_SMOKE_PROBE_REPOSITORY = "<absolute path of a clean checkout with a Release build>"
+cargo test -p stickymd-smoke --locked native_input_method_probe -- --ignored --nocapture --test-threads=1
+```
 
 The complete Phase 14 resource entry is:
 
@@ -946,14 +962,14 @@ For **local diagnostics only**, opt into complete-case resume:
 The Rust flag is `--resource-resume`; it requires Phase 14 Resources and an ignored
 JSON output under `target/`. Canonical qualification paths and aliases reject it.
 Only complete, successful Source/Preview, Math and Images cases, or whole
-Window/Zoom groups, enter `target/resource-diagnostics/v3/`. Whole groups retain every
+Window/Zoom groups, enter `target/resource-diagnostics/v4/`. Whole groups retain every
 fixture, stress and hard-gate check and require successful cleanup. Partial or failed units
-run again from the beginning; old diagnostic JSON and v1/v2 caches
+run again from the beginning; old diagnostic JSON and v1–v3 caches
 are not imported. No qualification ledger or readiness result consumes this cache.
 
 Reuse binds all tracked and nonignored untracked input bytes, source commit, actual
 Release EXE and harness hashes, host/boot/logon, single-monitor geometry/DPI/work area,
-power state and execution settings. Unknown identities disable resume; changes detected
+power state, the current input method with its per-window setting, and execution settings. Unknown identities disable resume; changes detected
 during execution abort the diagnostic. Every record expires after 24 hours and must
 pass checksum, raw-observation, sampling-protocol, statistic and hard-gate validation.
 Missing, corrupt, expired or incompatible records cause a fresh complete case.

@@ -60,6 +60,7 @@ fn execute_with(
         gates: Vec::new(),
         samples: Vec::new(),
         owners: Vec::new(),
+        input_method: None,
     };
     let outcome = (|| {
         let started = Instant::now();

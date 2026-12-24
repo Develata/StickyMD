@@ -4,9 +4,10 @@ use super::super::*;
 use super::{
     Output,
     cohort::{Cohort, check_max, due, extend_after_second_run, runs_required},
-    state,
+    reading, state,
 };
 use crate::resource_plan::{
+    loaded_modules,
     progress::Observer,
     zoom::{CycleStep, zoom_cycles},
 };
@@ -74,24 +75,26 @@ pub(super) fn run_zoom_resource_measurement(
                     ensure_alive(&mut child, "Phase 10 zoom resource instance")?;
                     if fixture.view_mode == "split" && zoom == 100 && repetition == 0 {
                         observer.stage(label, repetition + 1, "stress", 0)?;
-                        let growth =
+                        let (growth, modules) =
                             verify_zoom_relayout_does_not_leak(&directory, &mut child, window)?;
+                        output.measurements.extend(modules);
                         output.measurements.push(EvidenceMeasurement {
                             name: "zoom_cycles.private_growth".to_owned(),
                             unit: "bytes".to_owned(),
                             value: growth as f64,
                         });
-                        check_max(
+                        let judged = check_max(
                             output,
                             "zoom_cycles.private_growth",
                             growth as f64,
                             ZOOM_RESOURCE_PRIVATE_GROWTH_LIMIT as f64,
                             "bytes",
                             "tools/stickymd-smoke/src/runtime.rs::ZOOM_RESOURCE_PRIVATE_GROWTH_LIMIT",
-                        )?;
+                        );
+                        reading::unchanged(output).and(judged)?;
                     }
                     state::confirm_shell(window, ShellStateExpectation::Visible, label)?;
-                    let memory = process_metrics::memory(&child)?;
+                    let memory = reading::take(&child, output)?;
                     cohort.memory(output, memory)?;
                     observer.stage(label, repetition + 1, "cpu", CPU_INTERVAL.as_secs())?;
                     let processors =
@@ -100,7 +103,8 @@ pub(super) fn run_zoom_resource_measurement(
                         state::confirm_shell(window, ShellStateExpectation::Visible, label)
                     })?;
                     observer.waited(CPU_INTERVAL.as_secs());
-                    cohort.cpu(output, &cpu)?;
+                    let judged = cohort.cpu(output, &cpu);
+                    reading::unchanged(output).and(judged)?;
                     state::confirm_loaded(&directory, window, fixture.sampled_view(), zoom)?;
                     Ok::<_, String>(memory)
                 })();
@@ -114,10 +118,10 @@ pub(super) fn run_zoom_resource_measurement(
                 runtime_report!(
                     "Phase 10 zoom resource sample cohort={label} zoom={zoom} run={} private_working_set_bytes={} private_bytes={} peak_working_set_bytes={} peak_private_bytes={}",
                     repetition + 1,
-                    sample.private_working_set_bytes,
-                    sample.private_bytes,
-                    sample.peak_working_set_bytes,
-                    sample.peak_private_bytes,
+                    sample.memory.private_working_set_bytes,
+                    sample.memory.private_bytes,
+                    sample.memory.peak_working_set_bytes,
+                    sample.memory.peak_private_bytes,
                 );
             }
             Ok::<_, String>(())
@@ -135,9 +139,10 @@ fn verify_zoom_relayout_does_not_leak(
     program_directory: &Path,
     child: &mut Child,
     window: crate::window_control::WindowHandle,
-) -> Result<i64, String> {
+) -> Result<(i64, [EvidenceMeasurement; 2]), String> {
     state::wait_for_loaded(program_directory, "split", 100)?;
     let before = process_metrics::memory(child)?;
+    let modules_before = process_metrics::loaded_modules(child)?;
     zoom_cycles(|step| match step {
         CycleStep::Press(key) => state::press(window, key),
         CycleStep::Confirm(zoom) => state::wait_for_loaded(program_directory, "split", zoom),
@@ -146,10 +151,14 @@ fn verify_zoom_relayout_does_not_leak(
     thread::sleep(Duration::from_secs(2));
     ensure_alive(child, "Phase 10 zoom-cycle instance")?;
     let after = process_metrics::memory(child)?;
+    let modules_after = process_metrics::loaded_modules(child)?;
     runtime_report!(
-        "Phase 10 zoom cycles before_private_bytes={} after_private_bytes={}",
+        "Phase 10 zoom cycles before_private_bytes={} after_private_bytes={} before_modules={modules_before} after_modules={modules_after}",
         before.private_bytes,
         after.private_bytes,
     );
-    Ok(after.private_bytes as i64 - before.private_bytes as i64)
+    Ok((
+        after.private_bytes as i64 - before.private_bytes as i64,
+        loaded_modules::around(loaded_modules::ZOOM_STRESS, modules_before, modules_after),
+    ))
 }

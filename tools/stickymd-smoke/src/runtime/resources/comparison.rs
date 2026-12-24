@@ -61,7 +61,7 @@ pub(super) fn run(
                     observer.waited(RESOURCE_WARMUP.as_secs());
                     state::confirm_shell(window, ShellStateExpectation::Visible, label)?;
                     facts(output, &child, window, case, repetition + 1, "before", dpi)?;
-                    let memory = process_metrics::memory(&child)?;
+                    let memory = reading::take(&child, output)?;
                     cohorts[index].memory(output, memory)?;
                     observer.stage(label, repetition + 1, "cpu", CPU_INTERVAL.as_secs())?;
                     let cpu = measure_idle_cpu(&mut child, label, processors, window, |child| {
@@ -69,7 +69,8 @@ pub(super) fn run(
                         check(child, window, case, Some(dpi)).map(|_| ())
                     })?;
                     observer.waited(CPU_INTERVAL.as_secs());
-                    cohorts[index].cpu(output, &cpu)?;
+                    let judged = cohorts[index].cpu(output, &cpu);
+                    reading::unchanged(output).and(judged)?;
                     facts(output, &child, window, case, repetition + 1, "after", dpi)?;
                     if fs::read(directory.join("note/note.md")).map_err(|e| e.to_string())? != note
                     {
@@ -79,8 +80,8 @@ pub(super) fn run(
                     runtime_report!(
                         "window comparison cohort={label} run={} pws_bytes={} private_bytes={} cpu_percent={:.6}",
                         repetition + 1,
-                        memory.private_working_set_bytes,
-                        memory.private_bytes,
+                        memory.memory.private_working_set_bytes,
+                        memory.memory.private_bytes,
                         cpu.percent()
                     );
                     Ok::<_, String>(())
