@@ -12,9 +12,11 @@ use winit::dpi::PhysicalPosition;
 use winit::event::Ime;
 use winit::keyboard::{KeyCode, ModifiersState};
 
-use super::common_editing_tests::{clocked, drawn, press_at, release, split_with_preview};
+use super::common_editing_tests::{clocked, drawn, over, press_at, release, split_with_preview};
 use super::headless_tests::HeadlessApp;
-use super::keyboard_owner_tests::{compose_in_note, in_view, note, plain, press_key};
+use super::keyboard_owner_tests::{
+    commit_in_note, compose_in_note, in_view, note, plain, press_key,
+};
 use crate::controls::ControlId;
 use crate::scroll::ScrollPane;
 use crate::search::SearchHit;
@@ -283,28 +285,78 @@ fn deleted_characters_come_back_together_and_unselected() {
     assert_eq!(app.app.editor.selection, Selection::new(4, 7));
 }
 
-/// The math button changes the note under a composition: the commit lands at the caret, and
-/// nothing the user did not select is replaced.
+/// The math button changes the note under a composition: the commit lands at the caret and replaces
+/// nothing, though the composition had begun over selected text.
 #[test]
 fn a_composition_commits_at_the_caret_the_change_left() {
-    let mut app = drawn(in_view(r"\(x\) abc", ViewMode::Source));
-    app.app.editor.selection = Selection::caret(6);
+    for (selected, committed) in [
+        (Selection::caret(6), "$x$ 你abc"),
+        (Selection::new(0, 9), "$x$ abc你"),
+    ] {
+        let mut app = drawn(in_view(r"\(x\) abc", ViewMode::Source));
+        app.app.editor.selection = selected;
+        compose_in_note(&mut app);
+        let button = app
+            .control_layout
+            .as_ref()
+            .unwrap()
+            .rect(ControlId::ConvertMath);
+        press_at(
+            &mut app,
+            (
+                button.x + button.width / 2.0,
+                button.y + button.height / 2.0,
+            ),
+        );
+        release(&mut app);
+        assert_eq!(note(&app), "$x$ abc");
+        assert!(app.app.editor.is_composing());
+        commit_in_note(&mut app, "你");
+        assert_eq!(note(&app), committed);
+        app.dispatch(AppIntent::Undo);
+        assert_eq!(note(&app), "$x$ abc");
+    }
+}
+
+/// Select all is a caret key like the others: a composition keeps it, and the commit replaces what
+/// was selected when it began.
+#[test]
+fn select_all_during_a_composition_does_not_widen_what_it_replaces() {
+    for (selected, committed) in [
+        (Selection::new(4, 7), "one 你 three"),
+        (Selection::caret(4), "one 你two three"),
+    ] {
+        let mut app = drawn(in_view("one two three", ViewMode::Source));
+        app.app.editor.selection = selected;
+        compose_in_note(&mut app);
+        press_key(&mut app, CTRL, KeyCode::KeyA, None);
+        assert!(app.app.editor.is_composing());
+        commit_in_note(&mut app, "你");
+        assert_eq!(note(&app), committed);
+        app.dispatch(AppIntent::Undo);
+        assert_eq!(note(&app), "one two three");
+        // Without a composition the key selects the note again.
+        press_key(&mut app, CTRL, KeyCode::KeyA, None);
+        assert_eq!(app.app.editor.selection, Selection::new(0, 13));
+    }
+}
+
+/// A drag still held when a composition begins selects nothing more until it ends, so the commit
+/// replaces what was selected when it began.
+#[test]
+fn a_drag_held_into_a_composition_does_not_widen_what_it_replaces() {
+    let (mut app, _clock) = clocked("one two three");
+    let start = over(&mut app, 4);
+    press_at(&mut app, (start.0 - 2.5, start.1));
+    let end = over(&mut app, 7);
+    app.handle_cursor_moved((end.0 - 2.5, end.1).into());
+    assert_eq!(app.app.editor.selection, Selection::new(4, 7));
     compose_in_note(&mut app);
-    let button = app
-        .control_layout
-        .as_ref()
-        .unwrap()
-        .rect(ControlId::ConvertMath);
-    press_at(
-        &mut app,
-        (
-            button.x + button.width / 2.0,
-            button.y + button.height / 2.0,
-        ),
-    );
+    let further = over(&mut app, 11);
+    app.handle_cursor_moved(further.into());
+    commit_in_note(&mut app, "你");
+    assert_eq!(note(&app), "one 你 three");
     release(&mut app);
-    assert_eq!(note(&app), "$x$ abc");
-    assert!(app.app.editor.is_composing());
-    app.handle_ime(Ime::Commit("你".into()));
-    assert_eq!(note(&app), "$x$ 你abc");
+    app.dispatch(AppIntent::Undo);
+    assert_eq!(note(&app), "one two three");
 }

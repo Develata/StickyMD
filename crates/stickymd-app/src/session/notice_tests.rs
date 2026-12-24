@@ -472,14 +472,28 @@ fn a_composition_over_a_reload_replaces_nothing() {
         assert!(session.resolve(true, out));
     });
     assert!(session.editor.is_composing());
+    // Every desktop's input method sends an empty preedit before the commit.
+    let ended = ImeSignal::Preedit {
+        text: String::new(),
+        cursor: None,
+    };
+    let at = generation(&session);
+    assert!(session.editor.handle_ime(ended, at, 2).is_none());
     let commit = session
         .editor
-        .handle_ime(ImeSignal::Commit("你".into()), generation(&session), 2)
+        .handle_ime(ImeSignal::Commit("你".into()), at, 2)
         .unwrap();
     run(&mut session, |session, out| session.dispatch(commit, out));
     assert_eq!(
         session.coordinator.view().text,
         "other wor你ds were written here"
+    );
+    run(&mut session, |session, out| {
+        session.dispatch(AppIntent::Undo, out)
+    });
+    assert_eq!(
+        session.coordinator.view().text,
+        "other words were written here"
     );
 }
 

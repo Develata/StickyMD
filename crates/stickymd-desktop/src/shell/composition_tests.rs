@@ -5,9 +5,11 @@
 //! plan_ref: docs/plan/07_editor_and_ime.md#composition-kept
 
 use stickymd_app::config::ViewMode;
+use stickymd_app::execution::IoCompletion;
 use stickymd_app::flow::window::state::WindowEffect;
 use stickymd_app::instruction::AppIntent;
-use stickymd_core::Selection;
+use stickymd_app::ports::AssetReconcileReport;
+use stickymd_core::{Generation, Selection};
 use stickymd_render::preview::PreviewSelection;
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, Ime, MouseButton};
@@ -15,7 +17,9 @@ use winit::keyboard::{KeyCode, ModifiersState};
 
 use super::common_editing_tests::{clocked, drawn, over, press_at, release, split_with_preview};
 use super::headless_tests::{HeadlessApp, offer_recovery, receipt_fixture, saves};
-use super::keyboard_owner_tests::{in_view, note, plain, press_key, shown};
+use super::keyboard_owner_tests::{commit_in_note, in_view, note, plain, press_key, shown};
+use super::presentation::PendingRedraw;
+use crate::scroll::ScrollPane;
 use crate::testing::HostCall;
 
 const COMPOSED: &str = "ni'hao";
@@ -400,22 +404,154 @@ fn a_frozen_note_takes_no_composition() {
     assert!(app.projection.as_ref().unwrap().preedit().is_none());
 }
 
-/// Esc, undo and the cut key end a composition as before: nothing of it stays.
+/// Every way the app itself drops a composition: nothing of it stays, the input method is told
+/// once, and what it still commits is written nowhere, whatever is selected by then. The next
+/// composition is written, with or without a new `Enabled`, and one undo takes it back.
 #[test]
-fn what_cancels_a_composition_still_does() {
-    for (modifiers, code) in [
-        (ModifiersState::empty(), KeyCode::Escape),
-        (ModifiersState::CONTROL, KeyCode::KeyZ),
-        (ModifiersState::CONTROL, KeyCode::KeyX),
+fn a_dropped_composition_is_written_nowhere_and_the_next_one_is() {
+    type Drop = fn(&mut HeadlessApp);
+    let drops: [(&str, Drop, &str); 7] = [
+        (
+            "Esc",
+            |app| press_key(app, ModifiersState::empty(), KeyCode::Escape, None),
+            "one two three",
+        ),
+        ("undo", undo, "one two three"),
+        (
+            "redo",
+            |app| press_key(app, ModifiersState::CONTROL, KeyCode::KeyY, None),
+            "one two three",
+        ),
+        (
+            "cut",
+            |app| press_key(app, ModifiersState::CONTROL, KeyCode::KeyX, None),
+            "one  three",
+        ),
+        (
+            "paste",
+            |app| press_key(app, ModifiersState::CONTROL, KeyCode::KeyV, None),
+            "one two three",
+        ),
+        (
+            "collapse",
+            |app| app.apply_window_effect(WindowEffect::CancelImePreedit),
+            "one two three",
+        ),
+        (
+            "a cancelled quit",
+            |app| {
+                app.apply_window_effect(WindowEffect::SetEditorInputEnabled(false));
+                app.apply_window_effect(WindowEffect::SetEditorInputEnabled(true));
+            },
+            "one two three",
+        ),
+    ];
+    for (name, drop, left) in drops {
+        for enabled in [true, false] {
+            let mut app = composing("one two three", Selection::new(4, 7));
+            drop(&mut app);
+            assert_eq!(note(&app), left, "{name}");
+            assert!(!app.app.editor.is_composing(), "{name}");
+            press_key(&mut app, ModifiersState::CONTROL, KeyCode::KeyA, None);
+            commit_in_note(&mut app, "你");
+            assert_eq!(note(&app), left, "{name}: the late commit");
+            assert_eq!(discards(&app), 1, "{name}");
+            if enabled {
+                app.handle_ime(Ime::Enabled);
+            }
+            app.handle_ime(Ime::Preedit("hao".into(), Some((3, 3))));
+            assert!(app.app.editor.is_composing(), "{name}");
+            commit_in_note(&mut app, "好");
+            assert_eq!(note(&app), "好", "{name}: the next one");
+            app.dispatch(AppIntent::Undo);
+            assert_eq!(note(&app), left, "{name}");
+        }
+    }
+}
+
+/// The input method's own end of a composition is no news to it.
+#[test]
+fn a_composition_the_input_method_ends_is_not_discarded() {
+    for ended in [Ime::Preedit(String::new(), None), Ime::Disabled] {
+        for frozen in [false, true] {
+            let mut app = composing("one two", Selection::caret(4));
+            app.shell_input_enabled = !frozen;
+            app.handle_ime(ended.clone());
+            assert!(!app.app.editor.is_composing());
+            assert!(app.projection.as_ref().unwrap().preedit().is_none());
+            assert_eq!(discards(&app), 0, "{ended:?}");
+            for code in [KeyCode::Escape, KeyCode::KeyZ] {
+                press_key(&mut app, ModifiersState::CONTROL, code, None);
+            }
+            assert_eq!(discards(&app), 0, "{ended:?}");
+        }
+    }
+}
+
+/// While the note takes no edit no composition lives on unseen: each one is given up, shown before
+/// or not, so what it commits after the freeze replaces nothing selected meanwhile. The input
+/// method going on or off is no composition. The next one is written.
+#[test]
+fn a_composition_in_a_frozen_note_is_written_nowhere_once_it_thaws() {
+    for shown in [false, true] {
+        let mut app = drawn(in_view("one two three", ViewMode::Source));
+        app.app.editor.selection = Selection::new(0, 3);
+        if shown {
+            compose(&mut app);
+        }
+        app.sync_assets_after_recovery();
+        assert!(app.app.assets.reconcile_pending);
+        if !shown {
+            app.handle_ime(Ime::Enabled);
+            assert_eq!(discards(&app), 0);
+        }
+        // An input method that goes on all the same is told again.
+        for _ in 0..2 {
+            app.handle_ime(Ime::Preedit("ni".into(), Some((2, 2))));
+            assert!(!app.app.editor.is_composing());
+            assert!(app.projection.as_ref().unwrap().preedit().is_none());
+        }
+        let (from, to) = (beside(&mut app, 4), beside(&mut app, 7));
+        press_at(&mut app, from);
+        app.handle_cursor_moved(to.into());
+        release(&mut app);
+        assert_eq!(app.app.editor.selection, Selection::new(4, 7));
+        let request_id = app.app.assets.sync_request_id.unwrap();
+        app.handle_io_completion(IoCompletion::AssetSync {
+            request_id,
+            generation: Generation::initial(),
+            result: Ok(AssetReconcileReport::default()),
+        });
+        assert!(!app.app.assets.reconcile_pending);
+        commit_in_note(&mut app, "你");
+        assert_eq!(note(&app), "one two three", "shown before: {shown}");
+        assert_eq!(discards(&app), 2, "shown before: {shown}");
+        app.handle_ime(Ime::Preedit("hao".into(), Some((3, 3))));
+        commit_in_note(&mut app, "好");
+        assert_eq!(note(&app), "one 好 three");
+        app.dispatch(AppIntent::Undo);
+        assert_eq!(note(&app), "one two three");
+    }
+}
+
+/// A composition that goes while the note is frozen leaves the screen: the whole frame is drawn
+/// again, and the viewport stays where the user scrolled it.
+#[test]
+fn a_composition_that_goes_in_a_frozen_note_leaves_the_screen() {
+    for event in [
+        Ime::Preedit("nih".into(), Some((3, 3))),
+        Ime::Preedit(String::new(), None),
+        Ime::Disabled,
     ] {
-        let mut app = composing("one two", Selection::caret(4));
-        press_key(&mut app, modifiers, code, None);
-        assert_eq!(note(&app), "one two", "{code:?}");
-        assert!(!app.app.editor.is_composing(), "{code:?}");
-        assert_eq!(discards(&app), 0, "{code:?}");
-        // The input method was told nothing, so what it commits is no echo.
-        app.handle_ime(Ime::Commit("你".into()));
-        assert_eq!(note(&app), "one 你two", "{code:?}");
+        let mut app = composing(&"line\n".repeat(200), Selection::caret(0));
+        app.scroll_pane_by(ScrollPane::Source, 1_500.0);
+        let view = app.projection.as_ref().unwrap().scroll();
+        app.shell_input_enabled = false;
+        app.pending_redraw = PendingRedraw::None;
+        app.handle_ime(event.clone());
+        assert!(app.projection.as_ref().unwrap().preedit().is_none());
+        assert_eq!(app.pending_redraw, PendingRedraw::Full, "{event:?}");
+        assert_eq!(app.projection.as_ref().unwrap().scroll(), view);
     }
 }
 

@@ -58,6 +58,14 @@ All notable changes are recorded here.
 - Quitting no longer waits forever when the note was reloaded from an outside change just as the program was tidying
   images.
 - A lone carriage return just before a line break stays in the note when the file is loaded; it used to be dropped.
+- Text composed over a selection replaces only what was selected when the composition began, and nothing once the note
+  changed outside. Before, a reload, the `$` button, Select All or a drag still held during the composition could make it
+  replace other text, even the whole note.
+- Cancelling a composition with Esc, undo, redo, cut or paste, or by hiding the note, also ends it in the input method;
+  before, text it still committed could replace what was selected by then. The caret keys, Select All and a held drag no
+  longer scroll the source view during a composition; the drag goes on once the text is in.
+- Text composed while the note takes no edits (images being checked, a recovery choice open) is given up; once the note took
+  edits again, it could replace what had been selected meanwhile.
 
 ## 0.3.0 - 2026-12-20
 

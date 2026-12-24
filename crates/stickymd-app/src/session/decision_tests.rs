@@ -149,6 +149,7 @@ fn a_view_change_ends_the_composition_and_keeps_a_closed_search() {
     assert_eq!(
         seen,
         [
+            "DiscardComposition",
             "ViewModeChanged(Split)",
             "SubmitPreview",
             "KeyboardOwnerChanged",
