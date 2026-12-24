@@ -1,7 +1,6 @@
 //! Deduplicated task planning and subprocess execution.
 
 mod candidate_input;
-#[cfg(any(windows, test))]
 pub(crate) mod filtered_tasks;
 pub(crate) mod headless;
 mod package;

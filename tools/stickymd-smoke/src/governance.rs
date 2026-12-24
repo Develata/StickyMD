@@ -6,6 +6,7 @@ mod input_injection;
 mod mac_host;
 mod mac_resources;
 mod manifest_harness;
+pub(crate) mod name_filters;
 mod package_boundary;
 mod product_boundary;
 pub(crate) mod rust_source;
@@ -182,7 +183,7 @@ pub(crate) fn verify(root: &Path) -> Result<(), String> {
     product_boundary::verify(root)?;
     verify_test_harnesses(root)?;
     input_injection::verify(root)?;
-    Ok(())
+    name_filters::verify(root)
 }
 
 /// Unit-test owners rely on libtest's default harness (plan 11): a `harness` key may only
