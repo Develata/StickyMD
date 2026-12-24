@@ -10,14 +10,12 @@
 //! plan_ref: docs/plan/11_testing_and_release.md#platform-artifact-reuse
 
 use super::package_boundary::compiled;
-use super::package_boundary::{BUILD_APP, Index, REGULAR_MODES, git_index};
+use super::package_boundary::{BUILD_APP, Index, REGULAR_MODES, check_no_test_sources, git_index};
 use crate::release::json::{self, Value};
 use crate::release::platform::Platform;
 use crate::release::platform_inputs::is_input;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use stickymd_package::path_identity::lexical;
-use stickymd_package::test_sources::is_test_only;
 
 /// One platform's pinned release build, as the check repeats it.
 pub(super) struct Build {
@@ -157,17 +155,6 @@ fn check_compiled(compiled: &Compiled, index: &Index, platform: Platform) -> Res
     check_files(&compiled.product, index, platform)?;
     check_no_test_sources(&compiled.product)?;
     check_no_test_sources(&compiled.verifier)
-}
-
-/// The module ledger and the macOS fingerprint leave out files named as holding only tests
-/// (`stickymd_package::test_sources`); this holds that name rule to what rustc read.
-fn check_no_test_sources(files: &[String]) -> Result<(), String> {
-    match files.iter().find(|file| is_test_only(&lexical(file))) {
-        Some(file) => Err(format!(
-            "a release build compiles {file}, which its name says holds only tests; rename it, since the module ledger and the macOS fingerprint leave such files out"
-        )),
-        None => Ok(()),
-    }
 }
 
 fn read_text(root: &Path, relative: &str) -> Result<String, String> {

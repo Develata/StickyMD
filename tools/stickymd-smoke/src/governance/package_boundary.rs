@@ -34,6 +34,8 @@ use crate::release::platform_inputs::is_input;
 use compiled::Target;
 use std::collections::BTreeMap;
 use std::path::Path;
+use stickymd_package::path_identity::lexical;
+use stickymd_package::test_sources::is_test_only;
 
 const PACKAGE: &str = "stickymd-package";
 const CRATE: &str = "tools/stickymd-package/";
@@ -331,6 +333,18 @@ fn check_script_encoding(bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// The module ledger and the macOS fingerprint leave out files named as holding only tests
+/// (`stickymd_package::test_sources`); this holds that name rule to what rustc read compiling
+/// something a release or a qualification run is made of.
+pub(super) fn check_no_test_sources(files: &[String]) -> Result<(), String> {
+    match files.iter().find(|file| is_test_only(&lexical(file))) {
+        Some(file) => Err(format!(
+            "a release build compiles {file}, which its name says holds only tests; rename it, since the module ledger and the macOS fingerprint leave such files out"
+        )),
+        None => Ok(()),
+    }
+}
+
 /// Each file rustc registered compiling the packaging crate is a regular file of the Git index
 /// inside the crate, spelled exactly as Git records it, that both platforms count. Exact spelling
 /// also refuses `..`, an absolute path and a case variant found on a case-insensitive volume.
@@ -339,6 +353,7 @@ fn check_compiled(
     index: &Index,
     counted_by_both: &dyn Fn(&str) -> bool,
 ) -> Result<(), String> {
+    check_no_test_sources(compiled)?;
     for file in compiled {
         if !file.starts_with(CRATE) {
             return Err(format!("compiling {PACKAGE} reads {file}, outside {CRATE}"));
