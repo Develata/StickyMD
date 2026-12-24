@@ -195,3 +195,32 @@ Windows 上的读取、逐次复核、拒绝并入与正式入口的拒绝都只
 
 **独立审查。** 一名全新的 Opus 审查者只读审查 `391be51`（不是跨模型审查，没有在 Windows 上运行）：没有阻断项，1 项应修与 4 项小问题。应修的是上面的步骤原本不触发测量途中的复核，已加第 4 步。
 小问题改了三项（两处措辞，拒绝文字补了断言）；保留的一项是正式入口调用拒绝判断的那一处没有自动测试，只由第 5 步核对。漏掉它时，登记前的收据校验仍会拒绝，但那时已经采样。
+
+## Resolution 补充（2026-12-24，Windows 复测）
+
+**上面复测的第 1 至 4 步在 `32379e32` 上全部通过；第 5 步仍为 NOT TESTED。** 以下据 Windows 会话的报告，登记时没有另行核对原始数据。这是诊断，不是资格化证据，验收行的状态不变。
+
+环境：Windows 11 26300，单屏 96 DPI，该提交的干净 detached 检出，期间没有其他 StickyMD。设置用 `SPI_SETTHREADLOCALINPUTSETTINGS` 切换，结束后设置与输入法都已恢复。
+
+1. **测试与构建：** `stickymd-smoke` 的测试 951 与 27 项通过，0 失败，36 项忽略；Release 构建以 0 退出。
+2. **探针：** 以 0 退出。Source 与 Split 都是 `accepted=true`、`UK keyboard`、`08090809`、`per_window` 为 `false`，产品布局相同，42 个模块。
+   提示后只打开该设置，约 3 秒内出现 `switched`，`per_window` 为 `true`。
+3. **设置打开时的诊断：** 以 0 退出，控制台有 `RESOURCE_INPUT_METHOD_UNRELIABLE`；结果为 `PASSED`，`per_window` 为 `true`，两份样本。
+4. **测量途中打开设置：** 开始时设置关闭。第一份样本出现约 2 秒后打开，约 60 秒后在 CPU 窗口结束时失败，以 1 退出，错误为
+   `the input method is not the one this resource group started with`。结果为 `FAILED`，保留一份样本，`input_method` 的 `per_window` 仍为 `false`。
+
+| 读数（字节） | private working set | private bytes |
+| --- | ---: | ---: |
+| 第 2 步 Source，英式英文 | 8937472 | 9949184 |
+| 第 2 步 Split，英式英文 | 12476416 | 13897728 |
+| 第 3 步 Source，第 1 份 | 14172160 | 16486400 |
+| 第 3 步 Source，第 2 份 | 14397440 | 16646144 |
+| 第 4 步 Source，微信输入法 | 14499840 | 16769024 |
+
+- **第 3、4 步用的是微信输入法，** 上面的步骤没有指定。第 3 步的设置是打开的，输入法本就不可靠。
+- **附带现象：** 第 2 步打开设置的同时，工具读到的输入法从 `UK keyboard` 变成 `WeType`，而产品布局仍是 `08090809`，也没有载入微信输入法的 DLL。
+  这再次说明设置打开时工具的读数不能代表产品。那一步两个字段同时变了，所以它不能单独证明 `per_window` 的变化会被发现；第 4 步开始与复核时读到的都是 `WeType`，只有 `per_window` 不同，覆盖了这一点。
+
+原始数据在 Windows 机器的 `E:\gitclone\StickyMD\dist\diagnostics\2026-12-24-windows-pr51-32379e32\`（不入库）。
+
+**仍未测：** 第 5 步，即正式入口在微信输入法下与设置打开时的拒绝，须有 Promoted Candidate；真实测量中拒绝并入别的输入法或设置下的观测，上面的步骤没有包含它，只有单元测试。
