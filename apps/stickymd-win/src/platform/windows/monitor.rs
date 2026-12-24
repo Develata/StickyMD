@@ -5,6 +5,7 @@
 use std::mem::size_of;
 
 use sha2::{Digest, Sha256};
+use stickymd_app::flow::window::geometry::identify_displays;
 use thiserror::Error;
 use windows::Win32::Devices::Display::{
     DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
@@ -63,24 +64,33 @@ pub enum MonitorIdentityError {
 /// Enumerates active display paths without deciding placement or fallback.
 ///
 /// `gdi_device_name` maps to winit's Windows `MonitorHandle::native_id()`.
-/// A missing device path is represented honestly as `None`; the coordinator,
-/// not this adapter, decides whether to fall back to the primary monitor.
+/// A display whose device query fails costs only itself: without its GDI name
+/// it is left out, without its device path the identity is `None`. The
+/// coordinator, not this adapter, decides whether to fall back to the primary
+/// monitor.
 pub fn enumerate_active_displays() -> Result<Vec<ActiveDisplay>, MonitorIdentityError> {
-    let paths = query_active_paths()?;
-    paths
+    let displays = identify_displays(
+        query_active_paths()?,
+        |path| {
+            source_name(path)
+                .ok()
+                .map(|source| utf16_field(&source.viewGdiDeviceName))
+        },
+        |path| target_name(path).ok(),
+    );
+    Ok(displays
         .into_iter()
-        .map(|path| {
-            let source = source_name(&path)?;
-            let target = target_name(&path)?;
-            let device_path = utf16_field(&target.monitorDevicePath);
-            Ok(ActiveDisplay {
-                gdi_device_name: utf16_field(&source.viewGdiDeviceName),
-                friendly_name: utf16_field(&target.monitorFriendlyDeviceName),
-                stable_identity: (!device_path.is_empty())
-                    .then(|| stable_identity_for_device_path(&device_path)),
-            })
+        .map(|(gdi_device_name, target)| ActiveDisplay {
+            gdi_device_name,
+            friendly_name: target.as_ref().map_or_else(String::new, |target| {
+                utf16_field(&target.monitorFriendlyDeviceName)
+            }),
+            stable_identity: target
+                .map(|target| utf16_field(&target.monitorDevicePath))
+                .filter(|device_path| !device_path.is_empty())
+                .map(|device_path| stable_identity_for_device_path(&device_path)),
         })
-        .collect()
+        .collect())
 }
 
 /// Reads the taskbar-excluded work area for a winit Windows `hmonitor()`.

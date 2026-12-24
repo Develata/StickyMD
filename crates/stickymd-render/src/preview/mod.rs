@@ -16,6 +16,7 @@ mod image_requests;
 mod image_resources;
 mod inline_text_layout;
 mod layout;
+mod link_path;
 mod math_layout;
 mod model;
 mod paint;
@@ -36,6 +37,7 @@ pub use export::{
     ExportProjectionError, ImageOccurrence, ImageRewrite, collect_image_occurrences,
     rewrite_image_occurrences,
 };
+pub use link_path::{RefusedLinkPath, decode_local_path, relative_link_path};
 pub use model::{
     BlockNode, CodeBlockNode, ImageKind, InlineNode, LinkKind, ListItem, ListNode, MathNode,
     OwnedDocumentTree, SourceRange, TableAlignment, TableCell, TableNode, TableRow,

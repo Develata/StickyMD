@@ -63,12 +63,24 @@ USER 批准（2026-11-10，[决定报告](../report/2026-11-09-macos-platform-de
 
 | 操作 | macOS adapter | 与 Windows 的差异 |
 | --- | --- | --- |
-| 写 temp | `openat(O_CREAT \| O_NOFOLLOW \| O_NONBLOCK)`，`fstat` 要求普通文件且 `st_nlink` 为 1，通过后才截断，写入后 `F_FULLFSYNC` | 对等 |
+| 写 temp | `openat(O_CREAT \| O_NOFOLLOW \| O_NONBLOCK)`，已有的 temp 须是普通文件且 `st_nlink` 为 1。`config.toml.tmp` 通过检查后才截断；`note.md.tmp` 删除后以 `O_EXCL` 新建。写入后 `F_FULLFSYNC` | 对等 |
 | guard | `O_NOFOLLOW` 打开 target，读取并比对指纹 | 对等 |
 | 发布（已存在） | `renameat` 替换，然后对目录 fd `F_FULLFSYNC`。“保留本地”走同一 guard，不跳过 | 检查与替换之间的 TOCTOU 与 Windows 相同 |
 | 发布（首次） | `renameatx_np(RENAME_EXCL)`，`EEXIST` 转 Conflict | 对等 |
 | 目录同步失败 | 名称已切换但持久性未确认：报保存失败，文本保持 dirty，退出被取消。adapter 记住这次已发布的指纹，下一次 guard 将其视为预期 | 无对应步骤 |
 | 观察身份 | `(st_dev, st_ino, size, mtime_ns, ctime_ns)` | 对等 |
+
+<a id="macos-kept-metadata"></a>
+**保存保留用户设在 `note.md` 上的信息（USER 批准 2026-12-25）：** 权限、访达标签与创建时间在保存后不变，保存仍是原子替换。
+
+实现规则：
+
+- 保留的内容是权限位、ACL、全部扩展属性（访达标签在其中）、创建时间与所属组；持久化步骤不变，修改时间是这次保存的时刻。
+- `note.md` 存在时，新的 `note.md.tmp` 创建时即为 `0600`，并清掉目录下传的 ACL 项；写完正文后依次复制扩展属性、创建时间、组、ACL、权限位，再与正文一起做那一次 `F_FULLFSYNC`。新文件任何时刻的可读者都不多于旧文件。
+- 复制失败不使保存失败，也不提示：失败只会让新文件更严。组或 ACL 没有复制成功时只保留所有者的权限位；扩展属性或创建时间丢失则照常保存。
+- 没有 `note.md` 可依时（首次创建、外部删除后的重建、移走 invalid canonical 后的恢复）用默认权限。
+- 不复制所有者与 BSD 文件标志（锁定、隐藏）。
+- 其他整体写入的文件不照做：`config.toml` 是程序拥有的状态，不含正文；受管图片只以不覆盖方式新建，没有被替换的旧文件；导出写到用户指定位置，不属于本条的“保存”。
 
 比 Windows 弱的保证，USER 已逐项接受：
 

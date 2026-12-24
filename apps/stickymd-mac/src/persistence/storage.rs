@@ -16,6 +16,7 @@ use thiserror::Error;
 
 use crate::platform::macos::child_directory::is_not_a_plain_directory;
 use crate::platform::macos::file::{DirectoryHandle, FileObservation, full_sync};
+use crate::platform::macos::metadata::keep_metadata;
 
 pub const MAX_NOTE_LOAD: u64 = 16 * 1024 * 1024;
 pub const NOTE_NAME: &str = "note.md";
@@ -329,9 +330,26 @@ impl NoteFiles {
         }
     }
 
+    /// The publish puts a new file in the note's place, so what the user set on the note goes to
+    /// the temporary first (plan 05). With a note there, the temporary is private from its
+    /// creation: the new text is at no time open to more users than the old.
     fn write_temporary(&self, bytes: &[u8]) -> io::Result<()> {
-        let mut temporary = self.directory.create_or_truncate(TEMPORARY_NAME)?;
+        // `Some(None)`: something is at the name that cannot be read, so nothing is known about
+        // who may read it.
+        let replaced = match self.directory.open_read(NOTE_NAME) {
+            Ok(note) => Some(Some(note)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(_) => Some(None),
+        };
+        let mut temporary = self
+            .directory
+            .create_fresh(TEMPORARY_NAME, replaced.is_some())?;
         temporary.write_all(bytes)?;
+        if let Some(Some(note)) = &replaced {
+            // What cannot be carried over is given up, never the save: every failure leaves the
+            // new file with less access than the old one, not more.
+            let _ = keep_metadata(note, &temporary);
+        }
         full_sync(&temporary)
     }
 
@@ -475,6 +493,9 @@ fn content_matches(
         .map_err(NoteStorageError::Read)?;
     Ok(hash_bytes(&bytes) == expected)
 }
+
+#[cfg(test)]
+mod metadata_tests;
 
 #[cfg(test)]
 mod tests {
