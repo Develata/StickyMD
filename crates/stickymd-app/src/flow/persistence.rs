@@ -203,7 +203,14 @@ impl PersistenceCoordinator {
         generation: Generation,
         external: ExternalFileState,
     ) -> ReconciliationAction {
-        match decide_external_change(dirty, base_disk_hash, external) {
+        // With "keep local" chosen the text is one the user asked to keep, dirty or not. The
+        // choice ends with another version, but a conflict over readable text is then open, and
+        // it stays theirs to answer.
+        let keeps_text = dirty
+            || self.keep_local.is_some()
+            || matches!(&self.conflict, Some(conflict)
+                if matches!(conflict.external, ExternalFileState::Present(_)));
+        match decide_external_change(keeps_text, base_disk_hash, external) {
             ExternalDecision::IgnoreKnown => {
                 self.confirm_durable_present();
                 self.clear_conflict();

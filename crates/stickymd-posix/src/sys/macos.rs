@@ -106,14 +106,23 @@ fn set_and_free(descriptor: RawFd, acl: *mut libc::c_void) -> io::Result<()> {
     set
 }
 
-/// Removes every ACL entry, those inherited from the directory included.
+/// How a volume without ACLs answers; the manual names the second, `ENOTSUP` is the one seen.
+fn has_no_acls(error: &io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(libc::ENOTSUP | libc::EOPNOTSUPP))
+}
+
+/// Removes every ACL entry, those inherited from the directory included. A volume without ACLs
+/// has none to remove.
 pub(crate) fn clear_acl(descriptor: RawFd) -> io::Result<()> {
     // SAFETY: allocates an empty list; a null result is checked before use.
     let empty = unsafe { acl_init(0) };
     if empty.is_null() {
         return Err(io::Error::last_os_error());
     }
-    set_and_free(descriptor, empty)
+    match set_and_free(descriptor, empty) {
+        Err(error) if has_no_acls(&error) => Ok(()),
+        result => result,
+    }
 }
 
 /// Gives `to` exactly the ACL of `from`, none included.
@@ -122,14 +131,11 @@ pub(crate) fn copy_acl(from: RawFd, to: RawFd) -> io::Result<()> {
     let acl = unsafe { acl_get_fd_np(from, ACL_TYPE_EXTENDED) };
     if acl.is_null() {
         let error = io::Error::last_os_error();
-        // ENOENT is how a file without an ACL answers, ENOTSUP a volume that has none.
-        return match error.raw_os_error() {
-            Some(libc::ENOENT) => match clear_acl(to) {
-                Err(error) if error.raw_os_error() != Some(libc::ENOTSUP) => Err(error),
-                _ => Ok(()),
-            },
-            Some(libc::ENOTSUP) => Ok(()),
-            _ => Err(error),
+        // ENOENT is how a file without an ACL answers.
+        return if error.raw_os_error() == Some(libc::ENOENT) || has_no_acls(&error) {
+            clear_acl(to)
+        } else {
+            Err(error)
         };
     }
     set_and_free(to, acl)

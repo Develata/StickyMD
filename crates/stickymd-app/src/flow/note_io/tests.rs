@@ -622,6 +622,28 @@ fn only_another_version_ends_a_pending_choice() {
     assert!(note.persistence.conflict().is_some());
 }
 
+/// A conflict with a file that cannot be loaded also opens over a clean note. The text the user
+/// chose to keep there is not replaced by the next readable version, however often it is seen.
+#[test]
+fn keep_local_on_a_clean_note_is_not_answered_by_a_reload() {
+    let mut note = Note::new("text");
+    let too_large = ExternalFileState::TooLarge { bytes: 99 };
+    let receipt = observed(&note, too_large);
+    let _ = note.io().on_receipt(receipt, 0);
+    assert!(note.persistence.conflict().is_some());
+    let _ = note.io().resolve(false).unwrap();
+
+    let receipt = conflict_receipt(&note, present("another"));
+    let _ = note.io().on_receipt(receipt, 0);
+    assert!(!note.persistence.keep_local_in_progress());
+    for _ in 0..2 {
+        assert!(note.persistence.conflict().is_some());
+        assert_eq!(note.editor.view().text, "text");
+        let receipt = observed(&note, present("another"));
+        let _ = note.io().on_receipt(receipt, 0);
+    }
+}
+
 /// SplitMix64 with a fixed seed: the interleavings are the same in every run.
 struct Random(u64);
 

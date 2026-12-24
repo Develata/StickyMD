@@ -1173,6 +1173,34 @@ mod phase8_window_tests {
     }
 
     #[test]
+    fn a_conflict_that_opens_in_the_last_steps_of_a_quit_keeps_the_program_open() {
+        let conflict = WindowGuardSnapshot {
+            conflict_or_recovery: true,
+            ..Default::default()
+        };
+        for (stage, barrier) in [
+            (QuitStage::AwaitingAssetGc, QuitBarrier::AssetGc),
+            (QuitStage::AwaitingConfig, QuitBarrier::Config),
+        ] {
+            for intent in [
+                WindowIntent::AbandonQuit { guards: conflict },
+                WindowIntent::QuitBarrierCompleted {
+                    barrier,
+                    succeeded: true,
+                    guards: conflict,
+                },
+            ] {
+                let mut coordinator = coordinator(StableVisibility::Floating);
+                coordinator.state.lifecycle = LifecycleState::Quitting(stage);
+                let effects = coordinator.dispatch(intent);
+                assert!(!effects.contains(&WindowEffect::ExitProcess));
+                assert!(effects.contains(&WindowEffect::SetEditorInputEnabled(true)));
+                assert_eq!(coordinator.state().lifecycle(), LifecycleState::Running);
+            }
+        }
+    }
+
+    #[test]
     fn a_quit_the_host_stopped_waiting_for_gives_the_editor_back() {
         let mut coordinator = coordinator(StableVisibility::Floating);
         coordinator.dispatch(WindowIntent::TrayQuitRequested {

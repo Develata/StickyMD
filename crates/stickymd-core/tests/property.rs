@@ -234,7 +234,8 @@ fn one_mebibyte_common_edits_stay_below_smoke_threshold() {
 }
 
 /// Whatever the runtime text holds, decoding what was encoded gives it back, in both styles
-/// (plan 05 #text-encoding-newlines).
+/// (plan 05 #text-encoding-newlines). A U+FEFF at the very start is outside this: on disk it is a
+/// byte order mark.
 #[test]
 fn what_is_encoded_decodes_to_the_same_text() {
     let mut rng = Rng(0x0D0A_0D0A_0D0A_0D0A);

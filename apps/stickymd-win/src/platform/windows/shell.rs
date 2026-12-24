@@ -71,14 +71,15 @@ pub fn open_target(
 
 /// The form without `\\?\` of a path on a drive, when it names the same file: Windows reads an
 /// ordinary path only up to `MAX_PATH`, drops trailing dots and spaces from its names and takes
-/// device names for devices. Whether `ShellExecuteW` accepts the prefixed form is not verified,
+/// device names for devices, `NUL:` included. Whether `ShellExecuteW` accepts the prefixed form is not verified,
 /// so it gets that one only where no ordinary form exists.
 fn ordinary_path(path: &str) -> Option<&str> {
     const MAX_PATH: usize = 260;
     let ordinary = path.strip_prefix(r"\\?\")?;
     let on_a_drive =
         matches!(ordinary.as_bytes(), [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic());
-    let same = |name: &str| !name.ends_with(['.', ' ']) && !name.contains('/') && !is_device(name);
+    let same =
+        |name: &str| !name.ends_with(['.', ' ']) && !name.contains(['/', ':']) && !is_device(name);
     (on_a_drive
         && ordinary.encode_utf16().count() < MAX_PATH
         && ordinary[3..].split('\\').all(same))
@@ -133,6 +134,7 @@ mod tests {
             r"\\?\C:\notes \a.pdf",
             r"\\?\C:\notes\NUL.txt",
             r"\\?\C:\notes\com1",
+            r"\\?\C:\notes\NUL:",
             long.as_str(),
         ] {
             assert_eq!(ordinary_path(kept), None, "{kept}");

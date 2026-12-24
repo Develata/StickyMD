@@ -26,9 +26,7 @@ impl DirectoryHandle {
                 if stale.metadata()?.nlink() != 1 {
                     return Err(io::Error::other("the file has another name"));
                 }
-                // An entry copied onto it by a save that failed may forbid removing it.
-                let _ = sys::clear_acl(stale.as_raw_fd());
-                self.remove_file(name)?;
+                self.remove_own(name)?;
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
@@ -37,12 +35,20 @@ impl DirectoryHandle {
         let file = self.open_at(name, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, mode)?;
         if private {
             // Entries the directory hands down could let others in despite the mode.
-            match sys::clear_acl(file.as_raw_fd()) {
-                Err(error) if error.raw_os_error() != Some(libc::ENOTSUP) => return Err(error),
-                _ => {}
-            }
+            sys::clear_acl(file.as_raw_fd())?;
         }
         Ok(file)
+    }
+
+    /// Removes the program's own file at `name`, also one that an ACL entry copied onto it by
+    /// [`keep_metadata`] forbids to delete. A link or a file with another name loses only `name`.
+    pub fn remove_own(&self, name: &str) -> io::Result<()> {
+        if let Ok(file) = self.open_read(name)
+            && file.metadata()?.nlink() == 1
+        {
+            let _ = sys::clear_acl(file.as_raw_fd());
+        }
+        self.remove_file(name)
     }
 }
 

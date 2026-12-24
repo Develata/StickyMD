@@ -355,7 +355,7 @@ impl NoteFiles {
 
     /// Removes the temporary; an absent one is success.
     pub fn remove_temporary(&self) -> Result<(), NoteStorageError> {
-        match self.directory.remove_file(TEMPORARY_NAME) {
+        match self.directory.remove_own(TEMPORARY_NAME) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(NoteStorageError::RemoveTemporary(error)),

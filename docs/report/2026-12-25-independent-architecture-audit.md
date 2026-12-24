@@ -38,7 +38,7 @@
 | # | 缺陷 | 位置 | 证据 |
 | --- | --- | --- | --- |
 | 3 | Preview 折行段落里，点击公式偶尔落到相邻文字。行内的框先按精确的顶边排序，两种求和顺序差一个舍入单位就会乱序，随后却按 x 二分查找。扫描 4 种缩放：800 个公式点错 14 个，1,052 行中 153 行乱序 | `crates/stickymd-render/src/preview/selection.rs:224-229,379` | 复现；在副本中按 3.2 修正后，同一扫描 0 个点错、0 行乱序 |
-| 4 | 相对链接不解码百分号，`[x](my%20file.pdf)` 打不开；`#片段` 也没有处理。图片走了解码，链接没有。只有片段的链接（`#一节`）须单独规定，直接去掉片段会打开便签目录 | 两个宿主的 `shell.rs` 中 `LinkKind::Relative` 分支 | 读码 |
+| 4 | 相对链接不解码百分号，目标写作 `my%20file.pdf` 的链接打不开；`#片段` 也没有处理。图片走了解码，链接没有。只有片段的链接（`#一节`）须单独规定，直接去掉片段会打开便签目录 | 两个宿主的 `shell.rs` 中 `LinkKind::Relative` 分支 | 读码 |
 | 5 | 换行归一化做了两次，`a\r\r\nb` 载入后变成 `a\nb`，用户的孤立 `\r` 丢失，与 `docs/plan/05:209`“保留为普通字符”相反 | `crates/stickymd-core/src/persistence.rs:41` 与 `document.rs:45,324,346` | 归一化两次的结果已复现；启动载入经 `flow/note_startup.rs:155` 走这条路径（读码） |
 | 6 | 公式按钮把整篇文档记为一次编辑。1 MiB 时占 4 MiB 撤销预算的约一半，会挤掉旧记录；约 2 MiB 以上清空全部撤销历史 | `crates/stickymd-app/src/flow/editor.rs:474` | 读码 |
 | 7 | Windows 上枚举显示器时，任一设备查询失败就把全部显示器的稳定标识退回 GDI 名称，便签可能被移到主屏。应只让失败的那一个退回 | `apps/stickymd-win/src/host/monitor_source.rs:21`、`platform/windows/monitor.rs:69-86` | 读码，触发频率未知 |

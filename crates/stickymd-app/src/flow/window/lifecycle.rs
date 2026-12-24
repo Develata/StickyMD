@@ -414,8 +414,9 @@ impl WindowShellCoordinator {
             return;
         };
         // The stage says how far the quit came, not whether the note is still safe: a note found
-        // missing after its save has to be written again.
-        let note_unsafe = self.state.guards.requires_note_barrier();
+        // missing after its save has to be written again, and a conflict to be answered.
+        let note_unsafe =
+            self.state.guards.requires_note_barrier() || self.state.guards.blocks_quit();
         match stage {
             QuitStage::AwaitingAssetGc if !note_unsafe => {
                 self.exit_without(QuitBarrier::AssetGc, effects)
@@ -474,6 +475,7 @@ impl WindowShellCoordinator {
                 if self.state.guards.paste_pending
                     || self.state.guards.asset_transaction_pending
                     || self.state.guards.requires_note_barrier()
+                    || self.state.guards.blocks_quit()
                 {
                     self.advance_quit(effects);
                 } else {
@@ -486,9 +488,10 @@ impl WindowShellCoordinator {
                     effects.push(WindowEffect::QuitWarning(QuitBarrier::Config));
                 }
                 // Nothing edits a quitting note, but a watcher may have found its file gone since
-                // the save: the last step out never leaves an unsaved note behind. Images in
-                // transit alone do not hold it, as they do not after a deadline (`abandon_quit`).
-                if self.state.guards.requires_note_barrier() {
+                // the save, or changed into a conflict: the last step out never leaves an unsaved
+                // note or an open question behind. Images in transit alone do not hold it, as they
+                // do not after a deadline (`abandon_quit`).
+                if self.state.guards.requires_note_barrier() || self.state.guards.blocks_quit() {
                     self.advance_quit(effects);
                 } else {
                     self.state.lifecycle = LifecycleState::Quitting(QuitStage::ReadyToExit);

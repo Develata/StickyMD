@@ -214,6 +214,21 @@ fn a_refused_save_does_not_block_the_saves_after_it() {
     note.save("new");
 }
 
+/// The temporary of a save the guard refused carries the note's entries, and it holds text the
+/// user may give up: it must still be removable.
+#[test]
+fn a_temporary_that_may_not_be_deleted_is_still_removed() {
+    let mut note = Note::new("meta-deny-cleanup", Some("old"));
+    run("/bin/chmod", &["+a", "everyone deny delete"], &note.path());
+    let request = note.request("given up");
+    fs::write(note.path(), "changed").unwrap();
+    let result = note.files.persist(&request).unwrap();
+    assert!(matches!(result, PersistResult::Conflict { .. }));
+    assert_eq!(acl(&note.temporary()).len(), 1);
+    note.files.remove_temporary().unwrap();
+    assert!(!note.temporary().exists());
+}
+
 /// With no note to take them from, the file gets what any new file of the user's gets.
 #[test]
 fn a_first_save_uses_the_default_permissions() {
