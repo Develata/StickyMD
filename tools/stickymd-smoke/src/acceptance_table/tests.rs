@@ -73,3 +73,30 @@ fn only_rows_the_reader_accepts_under_a_status_header_are_projected() {
     let broken = MATRIX.replace("\n\n| Other", "\ntext\n\n| Other");
     assert_eq!(definition(&broken), None);
 }
+
+/// Review S3: a row may leave out its closing pipe or keep blanks after it; its status is left
+/// out all the same, and every other byte of the row still counts.
+#[test]
+fn a_status_is_left_out_of_rows_without_a_closing_pipe() {
+    let document =
+        |row: &str| format!("| ID | Evidence | Status |\n|---|---|---|\n{row}\n\nprose\n");
+    let projected = |row: &str| definition(&document(row)).unwrap_or_else(|| panic!("{row:?}"));
+    for (before, after) in [
+        ("| P16-W01 | e | NOT TESTED", "| P16-W01 | e | BLOCKED"),
+        ("| P16-W01 | e | NOT TESTED  ", "| P16-W01 | e | BLOCKED  "),
+        (
+            "| P16-W01 | e | NOT TESTED |  ",
+            "| P16-W01 | e | BLOCKED |  ",
+        ),
+        ("| P16-W01 | e |NOT TESTED\r", "| P16-W01 | e |BLOCKED\r"),
+    ] {
+        assert_eq!(projected(before), projected(after), "{before:?}");
+        let other = after.replacen("| e |", "| f |", 1);
+        assert_ne!(projected(before), projected(&other), "{other:?}");
+    }
+    // The canonical row projects to the bytes the pinned digests were taken over.
+    assert_eq!(
+        projected("| P16-W01 | e | NOT TESTED |"),
+        document("| P16-W01 | e |\0|")
+    );
+}

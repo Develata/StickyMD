@@ -64,24 +64,29 @@ fn are_report_links(mut rest: &str) -> bool {
 /// differs. `None` when the document is not in the restricted syntax: it then counts whole.
 pub(crate) fn definition(content: &str) -> Option<String> {
     let rows = trace_rows(content, Path::new("acceptance matrix")).ok()?;
-    let mut rows = rows.iter().filter(|row| row.status_column).peekable();
     let mut projected = String::with_capacity(content.len());
-    for (index, line) in content.split_inclusive('\n').enumerate() {
-        let text = line.trim_end_matches(['\n', '\r']);
-        let status = rows
-            .next_if(|row| row.line == index + 1)
-            .and_then(|_| text.strip_suffix('|')?.rsplit_once('|'))
-            .filter(|(_, cell)| STATUS_VALUES.contains(&status_token(cell.trim())));
-        match status {
-            Some((kept, _)) => {
-                // A NUL cell is not a status, so a document that writes one does not collide.
-                projected.push_str(kept);
-                projected.push_str("|\0|");
-                projected.push_str(&line[text.len()..]);
-            }
-            None => projected.push_str(line),
+    let mut kept = 0;
+    for row in rows.iter().filter(|row| row.status_column) {
+        let Some(cell) = row.cells.last() else {
+            continue;
+        };
+        if !STATUS_VALUES.contains(&status_token(cell)) {
+            continue;
         }
+        // The reader's cells are slices of `content`; the blanks around the last one go with it,
+        // up to its pipes or the end of its line, closing pipe or not.
+        let blank = |byte: &u8| matches!(byte, b' ' | b'\t');
+        let at = cell.as_ptr() as usize - content.as_ptr() as usize;
+        let bytes = content.as_bytes();
+        let start = at - bytes[..at].iter().rev().take_while(|b| blank(b)).count();
+        let end = at + cell.len();
+        let end = end + bytes[end..].iter().take_while(|b| blank(b)).count();
+        // A NUL cell is not a status, so a document that writes one does not collide.
+        projected.push_str(&content[kept..start]);
+        projected.push('\0');
+        kept = end;
     }
+    projected.push_str(&content[kept..]);
     Some(projected)
 }
 
