@@ -47,6 +47,8 @@ All notable changes are recorded here.
   a rare timing let a later save overwrite it without asking.
 - The `$` button keeps only the part of the note it changed for undo; in a large note one press used to take most of the
   undo history, or all of it.
+- Quitting no longer waits forever when the note was reloaded from an outside change just as the program was tidying
+  images.
 
 ## 0.3.0 - 2026-12-20
 

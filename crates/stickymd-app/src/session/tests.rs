@@ -460,3 +460,77 @@ fn the_next_deadline_is_the_earliest_of_all() {
     let autosave = session.persistence.autosave_deadline().unwrap();
     assert_eq!(session.next_deadline(), Some(autosave.min(9_000)));
 }
+/// An export that runs until the test releases it: the worker is busy meanwhile.
+struct HeldExport {
+    started: std::sync::mpsc::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
+}
+
+impl ExportSink for HeldExport {
+    fn export(&mut self, _request: ExportRequest) -> Result<ExportCompletion, StorageFailure> {
+        self.started.send(()).unwrap();
+        self.release.recv().unwrap();
+        Err(refused())
+    }
+}
+
+/// The quit's image cleanup still waits in the one-slot mailbox when a watcher observation that
+/// had already arrived reloads the note. The reload's convergence replaces the cleanup, whose
+/// receipt therefore never comes; the quit still goes on.
+#[test]
+fn a_quit_goes_on_when_its_asset_cleanup_is_replaced_before_it_runs() {
+    let mut session = session("start");
+    let (started, has_started) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel();
+    let (completed, completions) = std::sync::mpsc::channel();
+    let completed = std::sync::Mutex::new(completed);
+    let ports = IoPorts {
+        note: NoPort,
+        assets: NoPort,
+        export: HeldExport {
+            started,
+            release: released,
+        },
+        config: NoPort,
+    };
+    session.worker = crate::execution::PersistenceWorker::start(ports, move |completion| {
+        completed.lock().unwrap().send(completion).unwrap();
+    })
+    .unwrap();
+    assert!(session.worker.submit_export(ExportRequest {
+        snapshot: session.snapshot(),
+        target: "export.md".into(),
+    }));
+    let patience = std::time::Duration::from_secs(10);
+    has_started.recv_timeout(patience).unwrap();
+
+    let guards = session.guards(ViewFacts::default());
+    run(&mut session, |session, out| {
+        session.dispatch_window_intent(WindowIntent::TrayQuitRequested { guards }, out);
+    });
+    assert_eq!(stage(&session), QuitStage::AwaitingAssetGc);
+
+    let outside = LoadedDocument::from_durable_bytes(b"outside", LineEnding::Lf).unwrap();
+    let observed = IoCompletion::Note(NoteReceipt::External {
+        requested_base: None,
+        result: Ok(ExternalFileState::Present(outside.into_external_fact())),
+    });
+    run(&mut session, |session, out| {
+        session.handle_io(observed, ViewFacts::default(), out);
+    });
+    assert_eq!(session.coordinator.view().text, "outside");
+
+    release.send(()).unwrap();
+    // The export answers, then the one asset sync left in the mailbox.
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        let completion = completions.recv_timeout(patience).unwrap();
+        seen = run(&mut session, |session, out| {
+            session.handle_io(completion, ViewFacts::default(), out);
+        });
+    }
+    assert!(completions.try_recv().is_err());
+    assert_eq!(session.assets.quit_sync_request_id, None);
+    assert_eq!(stage(&session), QuitStage::ReadyToExit);
+    assert!(seen.iter().any(|effect| effect == "Exit"), "{seen:?}");
+}
