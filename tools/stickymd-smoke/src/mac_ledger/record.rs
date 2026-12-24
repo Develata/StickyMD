@@ -24,16 +24,42 @@ pub(crate) struct Identity {
     /// The product input fingerprint `build-app.sh` wrote into the bundle; `None` for an app
     /// built before that, which nothing can match.
     pub inputs: Option<String>,
+    /// The SHA-256 of the driver binary the evidence names.
     pub driver: String,
+    /// The fingerprint of what that driver was built from, looked up when the run was recorded;
+    /// `None` when there was no record of it, which nothing can match.
+    pub driver_inputs: Option<String>,
     pub image: String,
     /// The VM's `sw_vers` output, whitespace collapsed.
     pub system: String,
 }
 
 impl Identity {
-    /// A PASS under `self` stands for `other` only when both name the same product inputs.
+    /// A PASS under `self` stands for `other` only when both name the same product inputs and
+    /// drivers built from the same inputs, on the same image and system.
     pub fn reusable_for(&self, other: &Self) -> bool {
-        self.inputs.is_some() && self == other
+        self.inputs.is_some()
+            && self.driver_inputs.is_some()
+            && self.inputs == other.inputs
+            && self.driver_inputs == other.driver_inputs
+            && self.image == other.image
+            && self.system == other.system
+    }
+
+    /// Whether a FAIL, NOT_TESTED or revoked PASS under `self` stops reuse under `other`: the
+    /// same product inputs, image and system, and the same driver by either of its names.
+    pub fn counts_against(&self, other: &Self) -> bool {
+        self.inputs.is_some()
+            && self.inputs == other.inputs
+            && self.image == other.image
+            && self.system == other.system
+            && self.same_driver(other)
+    }
+
+    /// The same binary, or binaries built from the same inputs.
+    pub fn same_driver(&self, other: &Self) -> bool {
+        self.driver == other.driver
+            || (self.driver_inputs.is_some() && self.driver_inputs == other.driver_inputs)
     }
 }
 
@@ -195,6 +221,9 @@ impl Record {
                 hash("app_executable_sha256", &built.executable)?;
                 hash("app_bundle_manifest_sha256", &built.bundle)?;
                 hash("driver_sha256", &identity.driver)?;
+                if let Some(driver_inputs) = &identity.driver_inputs {
+                    hash("driver_inputs", driver_inputs)?;
+                }
                 hash("evidence_sha256", evidence_sha256)?;
                 nonempty("image", &identity.image)?;
                 nonempty("system", &identity.system)?;
@@ -253,6 +282,7 @@ impl Record {
                     lower(&mut zip.sha256);
                 }
                 lower(&mut identity.driver);
+                identity.driver_inputs.as_mut().map(lower);
                 lower(&mut built.executable);
                 lower(&mut built.bundle);
                 lower(evidence_sha256);

@@ -98,8 +98,8 @@ fn in_batch(row: &str, record_batch: Option<&String>, batch: Option<&str>) -> bo
 }
 
 /// `executable` are the rows `mac-gui` can run; `manual` the rows the USER judges by hand.
-/// For an executable row only its latest PASS recorded under exactly `identity` (product inputs,
-/// driver, image, system) is a candidate. It is not reused when any FAIL or NOT_TESTED of the row,
+/// For an executable row only its latest PASS recorded under `identity` (product inputs, driver
+/// inputs, image, system) is a candidate. It is not reused when any FAIL or NOT_TESTED of the row,
 /// or any PASS of it the USER revoked, is recorded under that identity, before or after it:
 /// neither wall-clock run starts nor the order of import prove which run came first, so a revoked
 /// PASS counts like a FAIL, and neither re-imported bytes of the same run nor an older run
@@ -121,6 +121,11 @@ pub(super) fn plan(
         let same = |r: &&Record| {
             matches!(r, Record::Automated { row: r_row, identity: r_identity, batch: b, .. }
                 if r_row == row && r_identity.reusable_for(identity) && in_batch(row, b.as_ref(), batch))
+        };
+        // Wider than `same`: a run by this very binary with no input record still counts.
+        let against = |r: &&Record| {
+            matches!(r, Record::Automated { row: r_row, identity: r_identity, batch: b, .. }
+                if r_row == row && r_identity.counts_against(identity) && in_batch(row, b.as_ref(), batch))
         };
         let latest = records
             .iter()
@@ -146,7 +151,7 @@ pub(super) fn plan(
             None => Err(None),
             Some(_)
                 if records.iter().any(|r| {
-                    same(&r)
+                    against(&r)
                         && matches!(r, Record::Automated { evidence_sha256, .. }
                             if revoked(records, row, evidence_sha256))
                 }) =>
@@ -157,7 +162,8 @@ pub(super) fn plan(
             }
             Some(_)
                 if records.iter().any(|r| {
-                    same(&r) && matches!(r, Record::Automated { verdict, .. } if verdict != "PASS")
+                    against(&r)
+                        && matches!(r, Record::Automated { verdict, .. } if verdict != "PASS")
                 }) =>
             {
                 Err(Some(

@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::ModuleId;
 use crate::cli::ResourceModule;
-use crate::qualification::module_registry::G4_TESTED_PACKAGE;
+use crate::qualification::module_registry::{G4_TESTED_PACKAGE, is_ci_planner};
 use stickymd_package::test_sources::is_test_only;
 
 mod stream;
@@ -210,15 +210,6 @@ fn test_domains(path: &str) -> u64 {
         domains |= RESOURCES_HARNESS;
     }
     domains
-}
-
-/// The CI planner and its workflow. No module run plans or reads them; the workspace tests and
-/// governance check both, so they stay inputs of Runtime and Performance.
-/// `only_listed_code_names_the_ci_planner` keeps module code from reaching in.
-fn is_ci_planner(path: &str) -> bool {
-    path == ".github/workflows/ci.yml"
-        || path == "tools/stickymd-smoke/src/ci.rs"
-        || path.starts_with("tools/stickymd-smoke/src/ci/")
 }
 
 /// The directories of hosts that are not part of the Windows qualified artifact. The functional

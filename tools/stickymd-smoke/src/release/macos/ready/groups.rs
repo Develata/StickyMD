@@ -1,5 +1,5 @@
 //! The ledger's results for rows on the candidate's bytes, identity by identity (plan 11
-//! #macos-readiness-check): for each group of driver, VM image and VM system, whether every row
+//! #macos-readiness-check): for each group of driver inputs, VM image and VM system, whether every row
 //! asked about holds a clean PASS there, or one of them failed there. How each row of the gate
 //! uses these results is `judge`'s.
 //! plan_ref: docs/plan/11_testing_and_release.md#macos-readiness-check
@@ -16,7 +16,8 @@ pub(super) enum Ledger {
     None(String),
 }
 
-/// What a group shares once the bytes are the candidate's: driver, VM image and VM system
+/// What a group shares once the bytes are the candidate's: the driver's inputs (its binary's
+/// SHA-256 where there is no record of them), VM image and VM system
 /// (plan 11 #macos-readiness-check). The product inputs are left out: equal bytes carry equal
 /// inputs, and a record may lack them.
 pub(super) type Group = (String, String, String);
@@ -30,9 +31,10 @@ pub(super) struct Scope<'a> {
     pub built: &'a Built,
     pub batch: Option<&'a str>,
     pub zip: Option<&'a str>,
-    /// The SHA-256 of R's `mac-gui` driver (`macos-ready --driver`, checked against the driver the
-    /// run on R built), or why R's driver is not known: only a group run by it can hold a PASS; a
-    /// FAIL counts whatever the driver (USER 2026-11-24; review round 4, BLOCKER 1).
+    /// The input fingerprint of R's `mac-gui` driver (`macos-ready --driver`, checked against the
+    /// driver the run on R built), or why it is not known: only a group run by a driver built from
+    /// it can hold a PASS; a FAIL counts whatever the driver (USER 2026-11-24; review round 4,
+    /// BLOCKER 1).
     pub driver: Result<&'a str, &'a str>,
 }
 
@@ -51,7 +53,10 @@ enum Status {
 fn group_of(record: &Record) -> Option<Group> {
     match record {
         Record::Automated { identity, .. } => Some((
-            identity.driver.clone(),
+            identity
+                .driver_inputs
+                .clone()
+                .unwrap_or_else(|| format!("binary:{}", identity.driver)),
             identity.image.clone(),
             identity.system.clone(),
         )),
@@ -101,9 +106,33 @@ fn statuses(scope: &Scope<'_>, row: &str) -> Vec<(Group, Status)> {
         if out.iter().any(|(seen, _)| *seen == key) {
             continue;
         }
-        let group: Vec<&&Record> = records
+        let members: Vec<&&Record> = records
             .iter()
             .filter(|r| group_of(r).as_ref() == Some(&key))
+            .collect();
+        // A FAIL, NOT_TESTED or revoked PASS of one of the group's binaries spoils it too, also
+        // when its record names no driver inputs or others.
+        let spoils = |record: &Record| {
+            let Record::Automated {
+                identity: run,
+                verdict,
+                evidence_sha256,
+                ..
+            } = record
+            else {
+                return false;
+            };
+            (verdict != "PASS" || revoked(evidence_sha256))
+                && members.iter().any(|member| {
+                    matches!(&***member, Record::Automated { identity: own, .. }
+                        if run.image == own.image
+                            && run.system == own.system
+                            && run.same_driver(own))
+                })
+        };
+        let group: Vec<&&Record> = records
+            .iter()
+            .filter(|r| group_of(r).as_ref() == Some(&key) || spoils(r))
             .collect();
         let status = if group
             .iter()
@@ -244,7 +273,7 @@ fn why_none(scope: &Scope<'_>, row: &str) -> String {
         )
     } else if other_driver {
         format!(
-            "a clean run of P16-{row} on the candidate's bytes exists only under another driver than R's ({})",
+            "a clean run of P16-{row} on the candidate's bytes exists only under another driver than R's: one built from other inputs than {}",
             scope.driver.unwrap_or_default()
         )
     } else if !scoped(scope, row).is_empty() {

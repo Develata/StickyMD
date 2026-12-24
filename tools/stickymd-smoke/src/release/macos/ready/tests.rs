@@ -45,6 +45,7 @@ fn identity(driver: char) -> Identity {
     Identity {
         inputs: Some(hex('a')),
         driver: hex(driver),
+        driver_inputs: Some(hex(driver)),
         image: "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee".into(),
         system: "ProductName: macOS ProductVersion: 27.2".into(),
     }
@@ -978,6 +979,50 @@ fn a_pass_of_another_driver_does_not_count() {
         "P16-W02",
         Verdict::NotTested,
         "only under another driver",
+    );
+}
+
+/// A `mac-gui` PASS counts from any binary built from the inputs of R's driver, and from no
+/// binary whose inputs were not recorded; a NOT_TESTED or revoked PASS of the same binary with
+/// no recorded inputs still spoils the group.
+#[test]
+fn a_pass_counts_by_the_inputs_of_the_driver_not_by_its_bytes() {
+    let candidate = candidate();
+    let mut records = ledger();
+    records.retain(|r| !matches!(r, Record::Automated { row, .. } if row == "W02"));
+    let with = |verdict: &str, binary: char, inputs: Option<char>, evidence: char| {
+        let mut found = record("W02", verdict, '1', &candidate.built, evidence);
+        if let Record::Automated { identity, .. } = &mut found {
+            identity.driver = hex(binary);
+            identity.driver_inputs = inputs.map(hex);
+        }
+        found
+    };
+    let judged = |added: Vec<Record>, verdict: Verdict| {
+        let mut all = records.clone();
+        all.extend(added);
+        let lines = run(Read::Present(&candidate), &all, &receipt());
+        assert_line(&lines, "P16-W02", verdict, "");
+    };
+    let rebuilt = with("PASS", '2', Some('1'), '7');
+    judged(vec![rebuilt.clone()], Verdict::Pass);
+    judged(vec![with("PASS", '1', None, '7')], Verdict::NotTested);
+    judged(
+        vec![rebuilt.clone(), with("NOT_TESTED", '2', None, '8')],
+        Verdict::NotTested,
+    );
+    judged(
+        vec![
+            rebuilt,
+            with("PASS", '2', None, '8'),
+            Record::Revocation {
+                row: "W02".into(),
+                revoked: Revoked::Evidence(hex('8')),
+                quote: "撤回".into(),
+                recorded_unix: 9,
+            },
+        ],
+        Verdict::NotTested,
     );
 }
 

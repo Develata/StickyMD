@@ -259,7 +259,7 @@ fn only_listed_code_names_manual_only_modules() {
 fn only_listed_code_names_the_ci_planner() {
     let mut offenders = Vec::new();
     for (relative, text) in tool_sources() {
-        if super::is_ci_planner(&format!("tools/stickymd-smoke/src/{relative}"))
+        if crate::qualification::is_ci_planner(&format!("tools/stickymd-smoke/src/{relative}"))
             || relative.starts_with("development/")
         {
             continue;

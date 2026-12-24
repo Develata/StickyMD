@@ -35,12 +35,15 @@ pub(crate) fn image_digest(value: &str) -> Result<String, String> {
 }
 
 pub(super) const HELP: &str =
-    "usage: stickymd-smoke mac-ledger <plan|record|receipt|waive|revoke> [options]
+    "usage: stickymd-smoke mac-ledger <driver|plan|record|receipt|waive|revoke> [options]
   The product input fingerprint of a checkout is printed by `stickymd-package app-inputs`:
   build-app.sh writes it into the bundle, so it is computed by the packaging crate.
+  driver  Builds the mac-gui driver from a clean checkout into target/macos-driver and records
+          what it was built from under its SHA-256, so its runs can be reused. A driver built
+          any other way has no record, and its PASS is never reused.
   plan    --app <StickyMD.app> --driver <stickymd-smoke> --image <digest> --system <file> [--batch <name>]
           Lists the mac-gui rows to run, the rows whose PASS is reused (same product inputs,
-          driver, VM image and VM system), and the rows the USER or agents still have to judge
+          driver inputs, VM image and VM system), and the rows the USER or agents still have to judge
           for these inputs. It writes no ledger and launches no app.
   record  --evidence <mac-gui.json | mac-resources.json> --image <digest>
           Appends every row of a finished run in the VM: each mac-gui row (R03 with the ZIP it
@@ -81,6 +84,7 @@ pub(super) const HELP: &str =
 pub(crate) enum Command {
     Plan,
     Record,
+    Driver,
     Receipt,
     Waive,
     Revoke,
@@ -91,6 +95,7 @@ impl Command {
         match self {
             Self::Plan => "plan",
             Self::Record => "record",
+            Self::Driver => "driver",
             Self::Receipt => "receipt",
             Self::Waive => "waive",
             Self::Revoke => "revoke",
@@ -104,6 +109,7 @@ impl Command {
                 "--ledger", "--app", "--driver", "--image", "--system", "--batch",
             ],
             Self::Record => &["--ledger", "--evidence", "--image"],
+            Self::Driver => &[],
             Self::Receipt => &[
                 "--ledger",
                 "--app",
@@ -171,6 +177,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Options, String> {
         }
         Some("plan") => Command::Plan,
         Some("record") => Command::Record,
+        Some("driver") => Command::Driver,
         Some("receipt") => Command::Receipt,
         Some("waive") => Command::Waive,
         Some("revoke") => Command::Revoke,
@@ -260,6 +267,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Options, String> {
             result.image.as_ref().ok_or_else(|| missing("--image"))?;
             result.system.as_ref().ok_or_else(|| missing("--system"))?;
         }
+        Command::Driver => {}
         Command::Record => {
             result
                 .evidence

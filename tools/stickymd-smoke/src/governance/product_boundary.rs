@@ -16,6 +16,7 @@ use crate::release::platform::Platform;
 use crate::release::platform_inputs::is_input;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use stickymd_package::path_identity::lexical;
 use stickymd_package::test_sources::is_test_only;
 
 /// One platform's pinned release build, as the check repeats it.
@@ -167,21 +168,6 @@ fn check_no_test_sources(files: &[String]) -> Result<(), String> {
         )),
         None => Ok(()),
     }
-}
-
-/// `path` with its `.` and `..` components resolved by name, as `include_str!` paths need.
-fn lexical(path: &str) -> String {
-    let mut parts = Vec::new();
-    for part in path.split('/') {
-        match part {
-            "." => {}
-            ".." => {
-                parts.pop();
-            }
-            part => parts.push(part),
-        }
-    }
-    parts.join("/")
 }
 
 fn read_text(root: &Path, relative: &str) -> Result<String, String> {

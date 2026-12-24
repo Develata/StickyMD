@@ -47,6 +47,11 @@ pub(in super::super) fn source_tests_command(root: &Path, release: &str) -> Resu
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn build_driver(root: &Path) -> Result<(), String> {
+    source_receipt::run::build_driver(root)
+}
+
 /// `phase 18`'s check that the ignored-test table names exactly what the eight packages' targets
 /// list as ignored on this Mac (plan 11 #macos-readiness-check; whole-gate review A1).
 #[cfg(target_os = "macos")]
@@ -123,11 +128,20 @@ pub(in super::super) fn ready_command(
     };
     // R's driver is the one the run on R built (review round 4, BLOCKER 1): `--driver` must be
     // that file, or no `mac-gui` run counts as R's; a FAIL still counts whatever the driver.
+    // The ledger's records are matched by what R's driver was built from, so R's own binary must
+    // have that record (the source-test run on R writes it).
     let driver_rule = judge::r_driver(
         driver.as_deref().map_err(String::as_str),
         borrow(&receipt),
         &release,
-    );
+    )
+    .and_then(|sha256| {
+        crate::mac_ledger::driver::lookup(root, &sha256)?.ok_or_else(|| {
+            format!(
+                "R's driver {sha256} has no input record; run `release macos-source-tests` on R"
+            )
+        })
+    });
     let ledger_path = root
         .join(crate::qualification::reserved_paths::MAC_GUI_LEDGER)
         .join("records.jsonl");

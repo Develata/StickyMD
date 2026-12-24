@@ -140,6 +140,12 @@ fn write_stream(
 /// unrecorded is refused; `build-app.sh` runs this with a clean environment. `home` is the
 /// caller's home directory, which a Cargo configuration's `[env]` cannot rewrite.
 pub fn compute(root: &Path, home: Option<&Path>) -> Result<String, String> {
+    fingerprint(root, &build_identity(root, home)?)
+}
+
+/// The identity of a native release build run in `root` now: the toolchain and the Xcode tools,
+/// with the variables and outside Cargo configurations that [`compute`] describes refused.
+pub fn build_identity(root: &Path, home: Option<&Path>) -> Result<Vec<u8>, String> {
     let refused = build::refused(std::env::vars());
     if !refused.is_empty() {
         return Err(format!(
@@ -193,7 +199,7 @@ pub fn compute(root: &Path, home: Option<&Path>) -> Result<String, String> {
         ("clang --version", output(xcrun, &["clang", "--version"])?),
         ("ld -v", output(xcrun, &["ld", "-v"])?),
     ];
-    fingerprint(root, &build::identity(&tools))
+    Ok(build::identity(&tools))
 }
 
 fn io_error(error: io::Error) -> String {

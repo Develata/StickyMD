@@ -235,6 +235,52 @@ fn driver(root: &Path) -> Driver {
     Driver { command, sha256 }
 }
 
+/// Records what the driver just built from this checkout was made of, under its SHA-256.
+fn record_driver(root: &Path, sha256: &str) -> Result<(), String> {
+    let binary = root.join(DRIVER_TARGET).join("release/stickymd-smoke");
+    if !crate::integrity::sha256(&binary)?.eq_ignore_ascii_case(sha256) {
+        return Err(format!(
+            "{} is not the binary Cargo reported",
+            binary.display()
+        ));
+    }
+    let dep_info = std::fs::read_to_string(binary.with_extension("d"))
+        .map_err(|error| format!("cannot read the driver's dep-info: {error}"))?;
+    let identity = stickymd_package::app_inputs::build_identity(root, None)?;
+    let inputs =
+        crate::mac_ledger::driver::fingerprint(root, &dep_info, &identity, &driver_command())?;
+    crate::mac_ledger::driver::store(root, sha256, &inputs)
+}
+
+/// `mac-ledger driver`: the release run's driver build and its input record, on the current
+/// commit, which must be clean before and after.
+pub(in super::super) fn build_driver(root: &Path) -> Result<(), String> {
+    let start = identity::capture(root)?;
+    let clean = |side: &identity::Identity| {
+        side.clean.then_some(()).ok_or_else(|| {
+            format!(
+                "the checkout is not clean, so the driver's inputs are not those of a commit: {}",
+                side.reason.as_deref().unwrap_or("uncommitted changes")
+            )
+        })
+    };
+    clean(&start)?;
+    let _lock = super::lock_for_run(root)?
+        .ok_or("a source-test run or a readiness check holds the lock; wait for it to finish")?;
+    let sha256 = driver(root).sha256?;
+    let end = identity::capture(root)?;
+    clean(&end)?;
+    if start.head != end.head {
+        return Err("HEAD moved while the driver was building".to_owned());
+    }
+    record_driver(root, &sha256)?;
+    println!(
+        "driver {sha256} at {DRIVER_TARGET}/release/stickymd-smoke, inputs recorded for {}",
+        end.head
+    );
+    Ok(())
+}
+
 /// The driver build as `command` records it: its leading `KEY=VALUE` entries are the
 /// environment the build is given, the rest the program and its arguments.
 fn driver_process(root: &Path, command: &[String]) -> Result<Command, String> {
@@ -508,6 +554,15 @@ pub(in super::super) fn run(root: &Path, release: &str) -> Result<Receipt, Strin
             reason: Some(error),
         }
     });
+    if start.clean
+        && end.clean
+        && start.head == end.head
+        && let Ok(sha256) = &driver.sha256
+        && let Err(error) = record_driver(root, sha256)
+    {
+        // The source tests stand; without the record no `mac-gui` PASS of this driver is reused.
+        eprintln!("the driver's inputs were not recorded: {error}");
+    }
     let receipt = Receipt {
         release_source: release,
         run,

@@ -24,6 +24,8 @@ mod manual_readiness;
 mod module_evidence;
 mod module_ledger;
 mod module_registry;
+#[cfg(any(target_os = "macos", test))]
+pub(crate) use module_registry::is_ci_planner;
 use stickymd_package::path_identity;
 mod readiness;
 mod receipt;

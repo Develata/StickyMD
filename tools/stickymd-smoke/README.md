@@ -682,7 +682,8 @@ read-only and also runs only on a clean checkout of R, so the gate is judged wit
 it resolves the promoted candidate, reads the `mac-gui` ledger and that receipt, prints every
 gate row and Phase 16 row with its verdict, and exits non-zero unless all hold. `--driver` must
 be the driver that run built, `target/macos-driver/release/stickymd-smoke`; otherwise no
-`mac-gui` row can PASS. The bytes depend on that build directory's path, so a rerun on the same
+`mac-gui` row can PASS. A row counts a PASS of any driver built from the same inputs as that
+one. The bytes depend on that build directory's path, so a rerun on the same
 checkout builds the same driver: copy that file into the VM for the release's `mac-gui` runs. `--macos-major` is the macOS major version the five download paths must
 have run on. P16-S06 holds only by its explicit run.
 
@@ -1070,6 +1071,11 @@ Build the tool without starting any GUI:
 ```sh
 CARGO_PROFILE_RELEASE_PANIC=unwind cargo build --locked --release -p stickymd-smoke
 ```
+
+A driver built this way has no record of its inputs, so no PASS of its runs is reused. To run
+evidence that later runs can reuse, commit, then build the driver with
+`stickymd-smoke mac-ledger driver` (into `target/macos-driver`, recording its inputs under its
+SHA-256 in `dist/evidence/mac-gui-ledger/drivers/`).
 
 For evidence a release gate counts, use instead the driver `release macos-source-tests` built on
 R, `target/macos-driver/release/stickymd-smoke` (macOS readiness below): only runs of that file

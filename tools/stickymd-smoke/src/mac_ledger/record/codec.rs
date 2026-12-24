@@ -38,6 +38,13 @@ fn inputs_member(inputs: Option<&String>) -> String {
     })
 }
 
+/// The `driver_inputs` member with its leading comma, or nothing for a driver with no record.
+fn driver_inputs_member(inputs: Option<&String>) -> String {
+    inputs.map_or_else(String::new, |inputs| {
+        format!(",\"driver_inputs\":{}", quote(inputs))
+    })
+}
+
 impl Record {
     pub fn line(&self) -> String {
         match self {
@@ -53,7 +60,7 @@ impl Record {
                 zip,
                 recorded_unix,
             } => format!(
-                "{{\"kind\":{},\"row\":{},\"verdict\":{}{},\"app_executable_sha256\":{},\"app_bundle_manifest_sha256\":{},\"driver_sha256\":{},\"image\":{},\"system\":{},\"evidence\":{},\"evidence_sha256\":{}{},\"recorded_unix\":{recorded_unix}}}",
+                "{{\"kind\":{},\"row\":{},\"verdict\":{}{},\"app_executable_sha256\":{},\"app_bundle_manifest_sha256\":{},\"driver_sha256\":{}{},\"image\":{},\"system\":{},\"evidence\":{},\"evidence_sha256\":{}{},\"recorded_unix\":{recorded_unix}}}",
                 quote(crate::mac_ledger::producers::kind_of(row)),
                 quote(row),
                 quote(verdict),
@@ -61,6 +68,7 @@ impl Record {
                 quote(&built.executable),
                 quote(&built.bundle),
                 quote(&identity.driver),
+                driver_inputs_member(identity.driver_inputs.as_ref()),
                 quote(&identity.image),
                 quote(&identity.system),
                 quote(evidence),
@@ -121,6 +129,7 @@ impl Record {
                 identity: Identity {
                     inputs,
                     driver: text("driver_sha256")?,
+                    driver_inputs: optional_text(&value, "driver_inputs")?,
                     image: text("image")?,
                     system: text("system")?,
                 },
@@ -252,13 +261,14 @@ fn historical_fields(kind: &str, value: &Value) -> Result<(), String> {
             &RESULT,
             &[
                 "app_inputs",
+                "driver_inputs",
                 "run_unix",
                 "batch",
                 "zip_sha256",
                 "write_watch",
             ],
         ),
-        "resources" => (&RESULT, &["app_inputs", "run_unix"]),
+        "resources" => (&RESULT, &["app_inputs", "driver_inputs", "run_unix"]),
         "manual" => (&RECEIPT, &["app_inputs", "batch"]),
         "revocation" => (
             &["kind", "row", "quote", "recorded_unix"],

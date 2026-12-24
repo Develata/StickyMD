@@ -70,6 +70,7 @@ pub(super) fn from_evidence(
     let identity = Identity {
         inputs: optional_text(value, "app_inputs")?,
         driver: field(value, "driver_sha256")?,
+        driver_inputs: None,
         image: image.to_owned(),
         system: record::system(&field(environment, "os")?),
     };
