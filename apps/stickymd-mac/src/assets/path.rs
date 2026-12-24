@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::path::PathBuf;
 
-use stickymd_render::preview::{DestinationDecodeError, decode_destination};
+use stickymd_render::preview::{DestinationDecodeError, decode_destination, decode_local_path};
 use thiserror::Error;
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -46,7 +46,7 @@ pub fn local_image_destination(destination: &str) -> Result<PathBuf, LocalImageP
     {
         return Err(LocalImagePathError::NonLocalPath(destination.to_owned()));
     } else {
-        percent_decode(destination).unwrap_or_else(|_| destination.to_owned())
+        decode_local_path(destination)
     };
     validate_destination(&decoded)?;
     Ok(PathBuf::from(decoded))

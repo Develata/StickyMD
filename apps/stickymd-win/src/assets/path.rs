@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use stickymd_render::preview::{DestinationDecodeError, decode_destination};
+use stickymd_render::preview::{DestinationDecodeError, decode_destination, decode_local_path};
 use thiserror::Error;
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -41,7 +41,7 @@ pub fn resolve_local_image(
             percent_decode(&destination[7..])?.replace('/', "\\")
         )
     } else {
-        percent_decode(destination).unwrap_or_else(|_| destination.to_owned())
+        decode_local_path(destination)
     };
     validate_destination(&decoded)?;
     let path = PathBuf::from(decoded);

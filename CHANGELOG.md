@@ -4,6 +4,8 @@ All notable changes are recorded here.
 
 ## Unreleased
 
+- A relative link to a file whose name needs percent escapes, such as `[x](my%20file.pdf)`, opens the file, and a
+  `#fragment` is ignored; a link that is only a fragment does nothing.
 - A new note follows the system's light or dark theme; before, it started in Light. A theme already saved in `config.toml`
   is kept.
 - Windows: switching from a saved Light or Dark theme to System follows the system at once; before, it did so only after a

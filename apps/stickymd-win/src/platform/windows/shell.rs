@@ -5,7 +5,7 @@
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 
-use stickymd_render::preview::{LinkKind, classify_link};
+use stickymd_render::preview::{LinkKind, classify_link, relative_link_path};
 use thiserror::Error;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -15,6 +15,8 @@ use windows::core::{PCWSTR, w};
 pub enum ShellOpenError {
     #[error("preview destination uses a blocked URI scheme")]
     BlockedScheme,
+    #[error("the link does not name a relative file")]
+    RefusedPath,
     #[error("Windows Shell refused the preview destination (code {0})")]
     ShellRejected(isize),
 }
@@ -30,11 +32,17 @@ pub fn open_target(
     }
     let mut destination = match kind {
         LinkKind::Blocked => return Err(ShellOpenError::BlockedScheme),
-        LinkKind::Relative => note_dir
-            .join(destination)
-            .as_os_str()
-            .encode_wide()
-            .collect::<Vec<_>>(),
+        LinkKind::Relative => {
+            let file = relative_link_path(destination).map_err(|_| ShellOpenError::RefusedPath)?;
+            let Some(file) = file else {
+                return Ok(());
+            };
+            note_dir
+                .join(file)
+                .as_os_str()
+                .encode_wide()
+                .collect::<Vec<_>>()
+        }
         LinkKind::Http | LinkKind::Https | LinkKind::Mailto | LinkKind::File => {
             destination.encode_utf16().collect::<Vec<_>>()
         }
