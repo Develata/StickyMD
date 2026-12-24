@@ -149,7 +149,7 @@ pub fn build_identity(root: &Path, home: Option<&Path>) -> Result<Vec<u8>, Strin
     let refused = build::refused(std::env::vars());
     if !refused.is_empty() {
         return Err(format!(
-            "unset {}: they change the app's build but are not part of its input fingerprint",
+            "unset {}: they change the build but are not part of its input fingerprint",
             refused.join(", ")
         ));
     }

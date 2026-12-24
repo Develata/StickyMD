@@ -265,6 +265,8 @@ pub(in super::super) fn build_driver(root: &Path) -> Result<(), String> {
         })
     };
     clean(&start)?;
+    // Refused before the build rather than after it.
+    stickymd_package::app_inputs::build_identity(root, None)?;
     let _lock = super::lock_for_run(root)?
         .ok_or("a source-test run or a readiness check holds the lock; wait for it to finish")?;
     let sha256 = driver(root).sha256?;
