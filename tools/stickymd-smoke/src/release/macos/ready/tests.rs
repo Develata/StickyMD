@@ -7,7 +7,7 @@ mod producers;
 
 use super::judge::{Candidate, Inputs, Line, Read, Verdict, judge, ready};
 use super::rows::{Class, ROWS};
-use super::source_tests::{self, Receipt, Target};
+use super::source_receipt::{self, Receipt, Target};
 use crate::mac_ledger::record::{Built, Identity, OpenedZip, Record, Revoked};
 use crate::mac_ledger::release::{DOWNLOAD_ROWS, ReleaseKind, ReleaseRecord};
 use crate::release::macos::promotion_check::{self, Check};
@@ -108,7 +108,7 @@ fn ledger() -> Vec<Record> {
 }
 
 fn receipt() -> Receipt {
-    let expected: Vec<Target> = source_tests::PACKAGES
+    let expected: Vec<Target> = source_receipt::PACKAGES
         .iter()
         .map(|package| Target {
             package: (*package).to_owned(),
@@ -124,7 +124,7 @@ fn receipt() -> Receipt {
             },
         })
         .collect();
-    source_tests::fixture(R, expected)
+    source_receipt::fixture(R, expected)
 }
 
 fn run(candidate: Read<&Candidate>, records: &[Record], tests: &Receipt) -> Vec<Line> {
@@ -429,7 +429,7 @@ fn the_source_rows_follow_the_receipt_on_r() {
     assert_line(&lines, "P16-S01", Verdict::NotTested, "not 1111");
     assert_line(&lines, "same-key", Verdict::NotTested, "not 1111");
     let mut failing = receipt();
-    failing.exit = super::source_tests::Exit::Code(101);
+    failing.exit = super::source_receipt::Exit::Code(101);
     let lines = run(Read::Present(&candidate), &ledger(), &failing);
     assert_line(&lines, "P16-S01", Verdict::Fail, "ended with Code(101)");
     let lines = judge(&Inputs {
@@ -601,7 +601,7 @@ fn a_waiver_never_stands_for_a_fail_or_an_unwaivable_row() {
     assert_line(&lines, "P16-W02", Verdict::Waived, "no PASS of P16-W02");
     assert_line(&lines, "P16-R03", Verdict::NotTested, "no PASS of P16-R03");
     let mut failing = receipt();
-    failing.exit = super::source_tests::Exit::Code(101);
+    failing.exit = super::source_receipt::Exit::Code(101);
     let lines = run(Read::Present(&candidate), &records, &failing);
     assert_line(&lines, "P16-S01", Verdict::Fail, "ended with Code(101)");
 }
@@ -1027,7 +1027,7 @@ fn an_r03_fail_beside_a_clean_group_is_a_fail_in_either_order() {
 fn a_recorded_failure_beats_a_missing_target_list() {
     let candidate = candidate();
     let mut failing = receipt();
-    failing.exit = super::source_tests::Exit::Code(101);
+    failing.exit = super::source_receipt::Exit::Code(101);
     let lines = judge(&Inputs {
         release: R,
         batch: Some("rc1"),

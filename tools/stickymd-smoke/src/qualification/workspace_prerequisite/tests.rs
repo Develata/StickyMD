@@ -363,7 +363,7 @@ fn relative_cargo_home_uses_the_cargo_child_working_directory() {
         )
         .unwrap();
         let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "qualification::workspace_tests::tests::relative_cargo_home_uses_the_cargo_child_working_directory", "--nocapture"])
+        .args(["--exact", "qualification::workspace_prerequisite::tests::relative_cargo_home_uses_the_cargo_child_working_directory", "--nocapture"])
         .env("CARGO_HOME", home)
         .env("USERPROFILE", fixture.0.join("cache"))
         .env("HOME", fixture.0.join("cache"))

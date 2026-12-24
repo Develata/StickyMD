@@ -160,7 +160,7 @@ fn canonical_reserved_paths_are_rejected_before_tasks_or_evidence_writes() {
     let root = fixture();
     let canonical_root = root.canonicalize().unwrap();
     for receipt in [
-        crate::qualification::workspace_tests::RECEIPT,
+        crate::qualification::workspace_prerequisite::RECEIPT,
         crate::cli::ResourceModule::Math.receipt(),
         "dist/evidence/module-success/resources-window.json",
         "dist/evidence/module-success/evidence/resources-window-fixture.json",

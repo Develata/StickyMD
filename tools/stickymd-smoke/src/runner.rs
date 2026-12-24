@@ -425,10 +425,10 @@ fn execute_tasks(
                 return resource_session::finish_group(results, task_name, outcome, progress);
             }
             if task.id() == TaskId::WorkspaceTests
-                && crate::qualification::workspace_tests::eligible(root, options)
+                && crate::qualification::workspace_prerequisite::eligible(root, options)
                 && let Task::Cargo { label, args, .. } = task
             {
-                let result = crate::qualification::workspace_tests::execute(root, || {
+                let result = crate::qualification::workspace_prerequisite::execute(root, || {
                     run_cargo(root, label, args, options.json)
                 });
                 return resource_session::append_result(results, result);
@@ -1336,7 +1336,7 @@ fn workspace_tests() -> Task {
     cargo(
         TaskId::WorkspaceTests,
         "workspace tests",
-        &crate::qualification::workspace_tests::ARGS,
+        &crate::qualification::workspace_prerequisite::ARGS,
     )
 }
 

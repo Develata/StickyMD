@@ -9,7 +9,7 @@
 use super::groups::{Ledger, Scope, failure, joint};
 use super::receipts::{self, Wanted};
 use super::rows::{Class, ROWS};
-use super::source_tests::{self, Outcome};
+use super::source_receipt::{self, Outcome};
 use crate::mac_ledger::record::{Built, Record};
 use crate::release::macos::promotion_check::Check;
 
@@ -44,10 +44,10 @@ pub(super) struct Inputs<'a> {
     /// R (M5 gate review B2).
     pub promotion: Read<&'a Check>,
     pub ledger: Read<&'a [Record]>,
-    pub source_tests: Read<&'a source_tests::Receipt>,
+    pub source_tests: Read<&'a source_receipt::Receipt>,
     /// R's test binaries and doc-tested libraries, listed on R by `cargo metadata` apart from the
     /// receipt (plan 11 #macos-readiness-check).
-    pub targets: Read<&'a [source_tests::Target]>,
+    pub targets: Read<&'a [source_receipt::Target]>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -127,7 +127,7 @@ pub(super) fn judge(inputs: &Inputs<'_>) -> Vec<Line> {
     };
     let (tests, same_key, s06) = match (&inputs.source_tests, &inputs.targets) {
         (Read::Present(receipt), Read::Present(targets)) => {
-            let verdicts = source_tests::judge(receipt, inputs.release, targets);
+            let verdicts = source_receipt::judge(receipt, inputs.release, targets);
             (
                 from_outcome(
                     "source-tests",
@@ -149,9 +149,9 @@ pub(super) fn judge(inputs: &Inputs<'_>) -> Vec<Line> {
         // Without R's target list the receipt cannot be shown complete, but a failure it records
         // is still a failure (review round 3, S2); the explicit runs do not need the list.
         (Read::Present(receipt), Read::Missing(reason) | Read::Invalid(reason)) => {
-            let verdicts = source_tests::judge(receipt, inputs.release, &[]);
+            let verdicts = source_receipt::judge(receipt, inputs.release, &[]);
             let tests = match verdicts.tests {
-                source_tests::Outcome::Fail(failure) => {
+                source_receipt::Outcome::Fail(failure) => {
                     line("source-tests", Verdict::Fail, failure)
                 }
                 _ => line("source-tests", Verdict::NotTested, reason.clone()),
@@ -409,12 +409,12 @@ fn members(row: &str) -> Vec<String> {
 /// (pre-freeze item 5).
 pub(super) fn r_driver(
     given: Result<&str, &str>,
-    receipt: Read<&source_tests::Receipt>,
+    receipt: Read<&source_receipt::Receipt>,
     release: &str,
 ) -> Result<String, String> {
     let given = given.map_err(str::to_owned)?;
     match receipt {
-        Read::Present(receipt) => match source_tests::driver_of(receipt, release) {
+        Read::Present(receipt) => match source_receipt::driver_of(receipt, release) {
             Ok(built) if built == given => Ok(built),
             Ok(built) => Err(format!(
                 "--driver hashes to {given}, not to the driver the run on R built ({built})"

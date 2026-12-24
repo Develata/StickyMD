@@ -141,7 +141,7 @@ pub(super) fn ignored_table(root: &std::path::Path) -> Result<(), String> {
     } else {
         Err(format!(
             "the ignored-test table ({}) does not match the targets' own listings: {}",
-            "tools/stickymd-smoke/src/release/macos/ready/source_tests/ignored.rs",
+            "tools/stickymd-smoke/src/release/macos/ready/source_receipt/ignored.rs",
             problems.join("; ")
         ))
     }
