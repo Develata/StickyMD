@@ -9,6 +9,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::scroll::ScrollAnchor;
 
+use super::lines;
 use super::projection::{
     EditorRect, PADDING_DIP, PreeditVisual, SourceProjection, SourceProjectionError,
     scaled_metrics, selection_valid,
@@ -29,6 +30,24 @@ fn cluster_character(cluster: &str, fraction: f32, rtl: bool) -> usize {
         graphemes.nth(visual)
     };
     character.map_or(0, |(index, _)| index)
+}
+
+/// `set_text` for a composition or a shell field, whose paragraph separators are shown as the
+/// note's are (plan 07 #source-separators); offsets go through `lines`.
+pub(super) fn set_shown_text(buffer: &mut Buffer, text: &str, attrs: &Attrs) {
+    buffer.set_text(
+        &lines::shown(text),
+        attrs,
+        Shaping::Advanced,
+        Some(Align::Left),
+    );
+    if lines::separators(text) > 0
+        && let [line] = &mut buffer.lines[..]
+    {
+        let mut spaced = line.attrs_list().clone();
+        lines::space_stand_ins(text, &mut spaced, attrs);
+        line.set_attrs_list(spaced);
+    }
 }
 
 pub(super) struct PreeditViewport {
@@ -302,7 +321,7 @@ impl SourceProjection {
         );
         overlay.set_wrap(Wrap::None);
         let attrs = Attrs::new().family(Family::Name(self.fonts.cjk_family));
-        overlay.set_text(&preedit.text, &attrs, Shaping::Advanced, Some(Align::Left));
+        set_shown_text(&mut overlay, &preedit.text, &attrs);
         overlay.shape_until_scroll(&mut self.font_system, false);
         overlay
     }
@@ -320,7 +339,7 @@ impl SourceProjection {
             .cursor
             .as_ref()
             .map_or(preedit.text.len(), |cursor| cursor.end);
-        let cursor = Cursor::new(0, byte);
+        let cursor = Cursor::new(0, lines::to_shown(&preedit.text, byte));
         let right = self.width_px as f32;
         let width = self.scale_factor.max(1.0).min(right);
         if width <= 0.0 {
@@ -349,34 +368,48 @@ impl SourceProjection {
             return None;
         }
         let line = self.line_starts.partition_point(|start| *start <= byte) - 1;
-        Some(Cursor::new(line, byte - self.line_starts[line]))
+        let local = byte - self.line_starts[line];
+        let local = if self.separators == 0 {
+            local
+        } else {
+            lines::to_shown(self.line_text(line), local)
+        };
+        Some(Cursor::new(line, local))
     }
 
-    fn global_byte(&self, cursor: Cursor) -> usize {
-        self.line_starts
-            .get(cursor.line)
-            .copied()
-            .unwrap_or(self.canonical.len())
-            .saturating_add(cursor.index)
-            .min(self.canonical.len())
+    pub(super) fn global_byte(&self, cursor: Cursor) -> usize {
+        let Some(&start) = self.line_starts.get(cursor.line) else {
+            return self.canonical.len();
+        };
+        let local = if self.separators == 0 {
+            cursor.index
+        } else {
+            lines::from_shown(self.line_text(cursor.line), cursor.index)
+        };
+        start.saturating_add(local).min(self.canonical.len())
     }
 
-    fn nearest_grapheme_boundary(&self, byte: usize) -> usize {
+    /// The note's text of line `line`, without its LF.
+    fn line_text(&self, line: usize) -> &str {
+        let end = self
+            .line_starts
+            .get(line + 1)
+            .map_or(self.canonical.len(), |next| next - 1);
+        &self.canonical[self.line_starts[line]..end]
+    }
+
+    pub(super) fn nearest_grapheme_boundary(&self, byte: usize) -> usize {
         if byte >= self.canonical.len() {
             return self.canonical.len();
         }
         let line = self.line_starts.partition_point(|start| *start <= byte) - 1;
         let line_start = self.line_starts[line];
-        let line_end = self
-            .line_starts
-            .get(line + 1)
-            .map_or(self.canonical.len(), |next| next.saturating_sub(1));
-        let local = byte.saturating_sub(line_start).min(line_end - line_start);
-        if local == line_end - line_start {
-            return line_end;
+        let text = self.line_text(line);
+        let local = byte.saturating_sub(line_start).min(text.len());
+        if local == text.len() {
+            return line_start + local;
         }
-        self.canonical[line_start..line_end]
-            .grapheme_indices(true)
+        text.grapheme_indices(true)
             .map(|(index, _)| index)
             .take_while(|index| *index <= local)
             .last()
