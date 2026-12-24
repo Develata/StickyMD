@@ -4,7 +4,7 @@
 //! status takes no optional index lock.
 //! plan_ref: docs/plan/11_testing_and_release.md#macos-readiness-check
 
-use crate::git_environment::REDIRECTIONS;
+use crate::git_environment::refuse_redirection;
 use std::path::Path;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -37,17 +37,8 @@ pub(super) fn hides_changes(listing: &str) -> bool {
     })
 }
 
-/// The first redirection `set` reports as present in the environment.
-fn redirection(set: impl Fn(&str) -> bool) -> Option<&'static str> {
-    REDIRECTIONS.into_iter().find(|name| set(name))
-}
-
 pub(super) fn capture(root: &Path) -> Result<Identity, String> {
-    if let Some(set) = redirection(|name| std::env::var_os(name).is_some()) {
-        return Err(format!(
-            "the environment sets {set}, which points Git elsewhere than this checkout; unset it"
-        ));
-    }
+    refuse_redirection(|name| std::env::var_os(name).is_some())?;
     let top = git(root, &["rev-parse", "--show-toplevel"])?;
     let same = |a: &Path, b: &Path| match (a.canonicalize(), b.canonicalize()) {
         (Ok(a), Ok(b)) => a == b,
@@ -130,12 +121,15 @@ mod tests {
             "GIT_ALTERNATE_OBJECT_DIRECTORIES",
             "GIT_COMMON_DIR",
         ];
-        assert_eq!(super::REDIRECTIONS, names);
+        assert_eq!(crate::git_environment::REDIRECTIONS, names);
         for name in names {
-            assert_eq!(super::redirection(|set| set == name), Some(name));
+            assert_eq!(
+                crate::git_environment::redirection(|set| set == name),
+                Some(name)
+            );
         }
         assert_eq!(
-            super::redirection(|set| set == "GIT_NO_REPLACE_OBJECTS"),
+            crate::git_environment::redirection(|set| set == "GIT_NO_REPLACE_OBJECTS"),
             None
         );
     }

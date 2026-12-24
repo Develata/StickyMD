@@ -15,6 +15,25 @@ pub(crate) const REDIRECTIONS: [&str; 6] = [
     "GIT_COMMON_DIR",
 ];
 
+/// The first redirection `set` reports as present in the environment.
+// The CLI process tests include this file and use only the fixture helpers.
+#[allow(dead_code)]
+pub(crate) fn redirection(set: impl Fn(&str) -> bool) -> Option<&'static str> {
+    REDIRECTIONS.into_iter().find(|name| set(name))
+}
+
+/// Refuses when `set` reports a redirection: Git would answer for another checkout than
+/// the one named.
+#[allow(dead_code)]
+pub(crate) fn refuse_redirection(set: impl Fn(&str) -> bool) -> Result<(), String> {
+    match redirection(set) {
+        Some(name) => Err(format!(
+            "the environment sets {name}, which points Git elsewhere than this checkout; unset it"
+        )),
+        None => Ok(()),
+    }
+}
+
 /// `command` without the redirections, so that it acts on the repository it is started in.
 #[cfg(test)]
 pub(crate) fn isolate(command: &mut std::process::Command) -> &mut std::process::Command {
