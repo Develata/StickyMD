@@ -472,7 +472,7 @@ fn ci_aggregate_process_distinguishes_success_cancelled_and_missing_jobs() {
         "--release=skipped",
         "--portable=skipped",
         "--smoke=success",
-        "--mac=skipped",
+        "--mac=success",
     ];
     for (index, job) in [(9, "headless"), (12, "smoke")] {
         for status in ["success", "failure", "cancelled", "skipped"] {

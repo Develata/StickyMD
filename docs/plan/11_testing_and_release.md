@@ -517,7 +517,7 @@ R03 与资源行的生产者改动按同一 Resolution 另开分支落地（#pha
   6. 在 R 上构建 `mac-gui` 驱动：`CARGO_PROFILE_RELEASE_PANIC=unwind cargo build --locked --release -p stickymd-smoke --target-dir target/macos-driver --message-format=json`，
      构建前清空 `target/macos-driver`，所以别的提交留下的构建缓存不能代替 R 的构建（修复轮 BLOCKER 1）；记下 Cargo 所报的那个 `stickymd-smoke`
      二进制的 SHA-256（第四次复审 BLOCKER 1）。字节取决于构建目录的路径（链接器的 UUID），目录固定，所以同一检出上重跑得到同一个驱动；虚拟机中的
-     `mac-gui` 运行用的就是这个文件。构建失败时记下原因，不影响源码测试的结论。运行起止都是同一个干净提交时，记下这个二进制的驱动输入指纹（#phase-16-macos-host）；
+     发布的 `mac-gui` 运行用这个文件（`--driver` 须是它）；同一驱动输入指纹的别的二进制跑出的历史记录也计入（#phase-16-macos-host）。构建失败时记下原因，不影响源码测试的结论。运行起止都是同一个干净提交时，记下这个二进制的驱动输入指纹（#phase-16-macos-host）；
      本次取得的指纹或记不下来的原因写进收据。记不下来只使它的 `mac-gui` PASS 不被计入；
   7. 再次读取源码身份，原子写 `dist/evidence/release-source-tests-macos.json` 后释放运行锁。
   运行器只设这些环境变量：为输出设 `CARGO_TERM_COLOR=never`；为第 3–5 步的每个 Cargo 进程设 `CARGO_TARGET_DIR=target/macos-source-tests`
@@ -1252,11 +1252,12 @@ tests 的身份仍覆盖这些代码；各证据写入方共用的人工存储�
 
 只含测试的文件（实现规则）指 `apps/`、`crates/`、`tools/` 下名为 `tests.rs` 或 `*_tests.rs` 的 Rust 文件，以及
 crate 的 `tests/` 目录中的 Rust 文件（其下 `fixtures/` 除外）；行内 `#[cfg(test)]`、`shell_pins/`、测试支撑模块与
-fixture 不在其内。它们只是执行它们的模块的输入：Runtime、Performance；`stickymd-app` 的测试另属 G4；
+fixture 不在其内。它们只是执行它们的模块的输入：Runtime、Performance；`stickymd-app` 的测试另属 G4（G4 虽只运行其中的窗口测试，却要编译整个测试程序，所以按 package 计）；
 `image_cache_saturation.rs` 另属资源模块；macOS 产品输入指纹不含它们。CI 规划器（`tools/stickymd-smoke/src/ci.rs` 与 `ci/`）与
 `.github/workflows/ci.yml`（视同规划器，USER 批准 2026-12-25）同样只是 Runtime、Performance 的输入。名称规则由编译器的记录核对：产品检查
 （#platform-artifact-reuse）重复发布构建时，发布闭包与 Windows 上验证工具的 dep-info 登记了这样的文件即失败。CI 的 macOS 任务运行治理检查（`phase 00`），macOS 发布闭包因此也在每次相关改动时核对
-（USER 批准 2026-12-25）。
+（USER 批准 2026-12-25）。验证工具（`stickymd-smoke`）改动时该任务同时对它 lint 与测试，因为它只在 macOS 上编译的代码
+别处没有检查。
 
 成功记录存放在克隆级共享存储 `<git common dir>/stickymd/qualification-ledger/`，同一克隆的所有 linked
 worktree（包括每次发版新建的隔离 worktree）解析到同一位置；git 不可用时 fail closed，不退回私有存储。

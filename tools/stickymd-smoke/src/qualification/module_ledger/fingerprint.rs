@@ -195,7 +195,8 @@ fn path_domains(path: &str) -> u64 {
     product_domains(path).unwrap_or_else(|| harness_domains(path))
 }
 
-/// A file holding only tests is an input of the modules that execute it, not of those that run
+/// G4 takes the whole package, not its test filter: it compiles that test binary whole, so any
+/// test file of the package can break its run. A file holding only tests is an input of the modules that execute it, not of those that run
 /// the built product: the workspace tests (Runtime, Performance), the window tests G4 runs and
 /// the saturation test behind the "saturated" claim of the resource modules.
 fn test_domains(path: &str) -> u64 {

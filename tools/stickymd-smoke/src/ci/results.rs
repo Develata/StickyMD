@@ -264,7 +264,7 @@ mod tests {
             "--headless=success",
             "--release=skipped",
             "--portable=skipped",
-            "--mac=skipped",
+            "--mac=success",
         ]
         .map(str::to_owned);
         assert!(Results::parse(&args).unwrap().verify().is_ok());

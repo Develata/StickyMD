@@ -565,7 +565,8 @@ the base is the target branch commit and HEAD is GitHub's checked-out merge comm
 on pushes the base is the event's `before` commit. It selects changed modules and
 their reverse dependencies: core selects core/render/app/desktop/windows, render selects
 render/app/desktop/windows, app selects app/desktop/windows, desktop selects
-desktop/windows, and smoke-only changes select smoke.
+desktop/windows, and smoke-only changes select smoke. A change to smoke also plans the macOS job
+with it, since its macOS-only code compiles nowhere else.
 
 Shared build inputs, CI/planner changes, unknown paths, missing or zero
 SHAs, a dirty worktree, failed Git comparisons and Cargo registry drift select

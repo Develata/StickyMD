@@ -95,11 +95,12 @@ impl Checks {
                         Module::Core | Module::Render | Module::App | Module::Desktop
                     )
                 }),
-            // The packaging crate holds the macOS packager, which compiles only on macOS.
+            // The packaging crate and the verification tool hold code that compiles only on macOS
+            // (the packager, the drivers' native layer and the release gate).
             mac: full
-                || modules
-                    .iter()
-                    .any(|module| module.needs_macos() || *module == Module::Package),
+                || modules.iter().any(|module| {
+                    module.needs_macos() || matches!(module, Module::Package | Module::Smoke)
+                }),
         }
     }
 }
