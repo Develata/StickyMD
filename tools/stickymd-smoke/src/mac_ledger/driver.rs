@@ -50,6 +50,7 @@ pub(crate) fn fingerprint(
         path == "Cargo.lock"
             || path == "Cargo.toml"
             || path.ends_with("/Cargo.toml")
+            || path == ".cargo/config"
             || path == ".cargo/config.toml"
             || path == "rust-toolchain.toml"
     }));

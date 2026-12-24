@@ -217,6 +217,12 @@ fn an_outside_configuration_is_recorded_by_its_bytes() {
             "include = \"other.toml\"\n",
             "  [[include]]\n",
             "\"include\" = []\n",
+            "[[ include ]]\npath = \"flags.toml\"\n",
+            "[ include ]\n",
+            "a = 1\nx.y = { include = 1 }\n",
+            "\"\\u0069nclude\" = [\"flags.toml\"]\n",
+            "[\"\\U00000069nclude\"]\n",
+            "\"\\x69nclude\" = []\n",
         ] {
             std::fs::write(&config, reaching).unwrap();
             assert!(taken().is_err(), "{reaching}");
@@ -224,5 +230,65 @@ fn an_outside_configuration_is_recorded_by_its_bytes() {
         std::fs::remove_file(&config).unwrap();
     }
     assert_eq!(taken().unwrap(), none);
+    directory.close().unwrap();
+}
+
+/// Review B5: Cargo resolves a relative `CARGO_HOME` against the directory it runs in, `root`,
+/// wherever this program was started.
+#[test]
+fn a_relative_cargo_home_is_resolved_against_the_root() {
+    let root = Path::new("/work/repo");
+    let relative = |variable: &str, home: Option<&Path>| {
+        super::cargo_home_in(root, home, Some(variable.into()), Some("/home/u".into())).unwrap()
+    };
+    assert_eq!(
+        relative("../../cargo-local", None),
+        root.join("../../cargo-local")
+    );
+    assert_eq!(relative("/elsewhere", None), Path::new("/elsewhere"));
+    assert_eq!(
+        relative("ignored", Some(Path::new("h"))),
+        root.join("h/.cargo")
+    );
+    assert_eq!(
+        super::cargo_home_in(root, None, None, Some("h".into())).unwrap(),
+        root.join("h/.cargo")
+    );
+}
+
+/// Review B6: a root Cargo configuration that Git does not track, ignored or not, refuses the
+/// app's and the driver's identity; the tracked one does not.
+#[test]
+fn an_untracked_root_configuration_refuses_both_identities() {
+    let directory = crate::temporary::TemporaryDirectory::new("root-config").unwrap();
+    let root = directory.path();
+    let git = |args: &[&str]| {
+        let status = crate::git_environment::isolate(&mut Command::new("git"))
+            .args(args)
+            .current_dir(root)
+            .status();
+        assert!(status.unwrap().success(), "{args:?}");
+    };
+    git(&["init", "--quiet"]);
+    std::fs::create_dir(root.join(".cargo")).unwrap();
+    for name in [".cargo/config", ".cargo/config.toml"] {
+        std::fs::write(root.join(name), "").unwrap();
+        for ignored in ["", name] {
+            std::fs::write(root.join(".git/info/exclude"), ignored).unwrap();
+            for refusal in [
+                super::compute(root, Some(root)).unwrap_err(),
+                super::native_build_identity(root).unwrap_err(),
+            ] {
+                assert!(
+                    refusal.contains(name) && refusal.contains("not tracked"),
+                    "{refusal}"
+                );
+            }
+        }
+        std::fs::remove_file(root.join(name)).unwrap();
+    }
+    std::fs::write(root.join(".cargo/config.toml"), "").unwrap();
+    git(&["add", "--force", ".cargo/config.toml"]);
+    super::refuse_untracked_root_config(root).unwrap();
     directory.close().unwrap();
 }
