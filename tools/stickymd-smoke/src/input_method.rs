@@ -61,6 +61,18 @@ pub(crate) enum InputMethod {
     TextService(TextService),
 }
 
+/// One reading of the session.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ActiveInputMethod {
+    pub(crate) method: InputMethod,
+    /// Windows keeps one input method per app window, so `method` is that of the thread that read
+    /// it and says nothing of another process.
+    pub(crate) per_window: bool,
+}
+
+pub(crate) const UK_KEYBOARD: InputMethod = InputMethod::KeyboardLayout {
+    layout: 0x0809_0809,
+};
 pub(crate) const US_KEYBOARD: InputMethod = InputMethod::KeyboardLayout {
     layout: 0x0409_0409,
 };
@@ -74,7 +86,8 @@ pub(crate) const WETYPE: TextService = TextService {
     class: Guid::from_u128(0x8659_8FB9_66A2_463E_B9C2_AEB9_06D4_77AD),
     profile: Guid::from_u128(0x607F_DF85_FCC8_4DBD_A365_4129_6F98_0C9C),
 };
-const NAMES: [(InputMethod, &str); 3] = [
+const NAMES: [(InputMethod, &str); 4] = [
+    (UK_KEYBOARD, "UK keyboard"),
     (US_KEYBOARD, "US keyboard"),
     (
         InputMethod::TextService(MICROSOFT_PINYIN),
@@ -83,46 +96,51 @@ const NAMES: [(InputMethod, &str); 3] = [
     (InputMethod::TextService(WETYPE), "WeType"),
 ];
 
-impl InputMethod {
+impl ActiveInputMethod {
     /// Identifiers, and a name only from the table above, so neither a path nor anything else the
     /// host calls it is written.
     pub(crate) fn json(&self) -> String {
         let name = NAMES
             .iter()
-            .find(|(known, _)| known == self)
+            .find(|(known, _)| *known == self.method)
             .map_or_else(|| "null".to_owned(), |(_, name)| format!("\"{name}\""));
-        match self {
-            Self::KeyboardLayout { layout } => format!(
-                "{{\"kind\":\"keyboard-layout\",\"language\":\"{:04X}\",\"layout\":\"{layout:08X}\",\"class\":null,\"profile\":null,\"name\":{name}}}",
+        let per_window = self.per_window;
+        match self.method {
+            InputMethod::KeyboardLayout { layout } => format!(
+                "{{\"kind\":\"keyboard-layout\",\"language\":\"{:04X}\",\"layout\":\"{layout:08X}\",\"class\":null,\"profile\":null,\"name\":{name},\"per_window\":{per_window}}}",
                 layout & 0xffff
             ),
-            Self::TextService(TextService {
+            InputMethod::TextService(TextService {
                 language,
                 class,
                 profile,
             }) => format!(
-                "{{\"kind\":\"text-service\",\"language\":\"{language:04X}\",\"layout\":null,\"class\":\"{class}\",\"profile\":\"{profile}\",\"name\":{name}}}"
+                "{{\"kind\":\"text-service\",\"language\":\"{language:04X}\",\"layout\":null,\"class\":\"{class}\",\"profile\":\"{profile}\",\"name\":{name},\"per_window\":{per_window}}}"
             ),
         }
     }
 
-    /// Reads exactly what [`InputMethod::json`] writes, the name included: whatever the lenient
+    /// Reads exactly what [`ActiveInputMethod::json`] writes, the name included: whatever the lenient
     /// steps let through does not write back the same.
     pub(crate) fn parse(value: &Value) -> Result<Self, String> {
         let hex = |name: &str| {
             u128::from_str_radix(&value.field(name)?.string()?.replace('-', ""), 16)
                 .map_err(|_| format!("invalid input method {name}"))
         };
-        let read = match value.field("kind")?.string()? {
-            "keyboard-layout" => Self::KeyboardLayout {
+        let method = match value.field("kind")?.string()? {
+            "keyboard-layout" => InputMethod::KeyboardLayout {
                 layout: hex("layout")? as u32,
             },
-            "text-service" => Self::TextService(TextService {
+            "text-service" => InputMethod::TextService(TextService {
                 language: hex("language")? as u16,
                 class: Guid::from_u128(hex("class")?),
                 profile: Guid::from_u128(hex("profile")?),
             }),
             _ => return Err("unknown kind of input method".into()),
+        };
+        let read = Self {
+            method,
+            per_window: *value.field("per_window")? == Value::Bool(true),
         };
         if json::parse(&read.json())? != *value {
             return Err("inconsistent input method".into());
@@ -135,7 +153,14 @@ impl InputMethod {
 mod tests {
     use super::*;
 
-    const PINYIN: InputMethod = InputMethod::TextService(MICROSOFT_PINYIN);
+    const PINYIN: ActiveInputMethod = for_session(InputMethod::TextService(MICROSOFT_PINYIN));
+
+    const fn for_session(method: InputMethod) -> ActiveInputMethod {
+        ActiveInputMethod {
+            method,
+            per_window: false,
+        }
+    }
 
     #[test]
     fn a_guid_has_the_native_fields_and_its_written_form() {
@@ -162,14 +187,17 @@ mod tests {
     fn the_receipt_form_is_the_one_the_plan_shows() {
         assert_eq!(
             PINYIN.json(),
-            r#"{"kind":"text-service","language":"0804","layout":null,"class":"81D4E9C9-1D3B-41BC-9E6C-4B40BF79E35E","profile":"FA550B04-5AD7-411F-A5AC-CA038EC515D7","name":"Microsoft Pinyin"}"#
+            r#"{"kind":"text-service","language":"0804","layout":null,"class":"81D4E9C9-1D3B-41BC-9E6C-4B40BF79E35E","profile":"FA550B04-5AD7-411F-A5AC-CA038EC515D7","name":"Microsoft Pinyin","per_window":false}"#
         );
         assert_eq!(
-            InputMethod::KeyboardLayout {
-                layout: 0xF001_0409
+            ActiveInputMethod {
+                method: InputMethod::KeyboardLayout {
+                    layout: 0xF001_0409
+                },
+                per_window: true,
             }
             .json(),
-            r#"{"kind":"keyboard-layout","language":"0409","layout":"F0010409","class":null,"profile":null,"name":null}"#
+            r#"{"kind":"keyboard-layout","language":"0409","layout":"F0010409","class":null,"profile":null,"name":null,"per_window":true}"#
         );
     }
 
@@ -179,24 +207,28 @@ mod tests {
             profile: WETYPE.profile,
             ..MICROSOFT_PINYIN
         };
-        for input_method in [
+        for method in [
+            UK_KEYBOARD,
             US_KEYBOARD,
-            PINYIN,
+            InputMethod::TextService(MICROSOFT_PINYIN),
             InputMethod::TextService(WETYPE),
             InputMethod::TextService(unknown),
             InputMethod::KeyboardLayout {
                 layout: 0xF001_0409,
             },
         ] {
-            let value = json::parse(&input_method.json()).unwrap();
-            assert_eq!(InputMethod::parse(&value).unwrap(), input_method);
+            for per_window in [false, true] {
+                let active = ActiveInputMethod { method, per_window };
+                let value = json::parse(&active.json()).unwrap();
+                assert_eq!(ActiveInputMethod::parse(&value).unwrap(), active);
+            }
         }
     }
 
     #[test]
     fn an_altered_record_is_refused() {
         let pinyin = PINYIN.json();
-        let keyboard = US_KEYBOARD.json();
+        let keyboard = for_session(US_KEYBOARD).json();
         for (record, from, to) in [
             (&pinyin, "\"Microsoft Pinyin\"", "null"),
             (&pinyin, "Microsoft Pinyin", "WeType"),
@@ -213,11 +245,18 @@ mod tests {
             (&keyboard, "\"04090409\"", "\"4090409\""),
             (&keyboard, "\"04090409\"", "\"+4090409\""),
             (&keyboard, "keyboard-layout", "unknown"),
+            (&keyboard, ",\"per_window\":false", ""),
+            (&keyboard, "\"per_window\":false", "\"per_window\":null"),
+            (
+                &keyboard,
+                "\"per_window\":false",
+                "\"per_window\":\"false\"",
+            ),
         ] {
             let altered = record.replace(from, to);
             assert_ne!(&altered, record, "{from}");
             let value = json::parse(&altered).unwrap();
-            assert!(InputMethod::parse(&value).is_err(), "{altered}");
+            assert!(ActiveInputMethod::parse(&value).is_err(), "{altered}");
         }
     }
 }

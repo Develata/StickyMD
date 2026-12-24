@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use crate::input_method::InputMethod;
+use crate::input_method::ActiveInputMethod;
 use crate::qualification_environment::QualificationEnvironment;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -19,7 +19,7 @@ pub(crate) struct EvidenceResult {
     /// verification task's result lists any.
     pub(crate) owners: Vec<String>,
     /// Only a resource group has one: what it was measured under (plan 11 #resource-input-method).
-    pub(crate) input_method: Option<InputMethod>,
+    pub(crate) input_method: Option<ActiveInputMethod>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -71,7 +71,7 @@ pub(crate) struct EvidenceSample {
 /// Runtime results retain measurements even when the final cleanup fails.
 #[cfg(any(windows, test))]
 pub(crate) mod runtime_result {
-    use super::{EvidenceGate, EvidenceMeasurement, EvidenceSample, InputMethod};
+    use super::{ActiveInputMethod, EvidenceGate, EvidenceMeasurement, EvidenceSample};
 
     pub(crate) struct RuntimeEvidence {
         pub(crate) measurements: Vec<EvidenceMeasurement>,
@@ -79,7 +79,7 @@ pub(crate) mod runtime_result {
         pub(crate) samples: Vec<EvidenceSample>,
         pub(crate) gate_failure: Option<String>,
         /// See `EvidenceResult::input_method`.
-        pub(crate) input_method: Option<InputMethod>,
+        pub(crate) input_method: Option<ActiveInputMethod>,
     }
 
     impl RuntimeEvidence {
@@ -164,7 +164,10 @@ pub(crate) mod runtime_result {
                 let mut evidence = RuntimeEvidence::passed(measurements.clone());
                 evidence.gates = gates.clone();
                 evidence.samples = samples.clone();
-                let input_method = Some(crate::input_method::US_KEYBOARD);
+                let input_method = Some(ActiveInputMethod {
+                    method: crate::input_method::US_KEYBOARD,
+                    per_window: false,
+                });
                 evidence.input_method = input_method;
                 evidence.gate_failure = gate_failure.map(str::to_owned);
                 let result = with_runtime_cleanup(Ok(evidence), Err("stuck".into())).unwrap();

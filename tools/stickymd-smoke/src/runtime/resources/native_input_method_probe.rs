@@ -57,14 +57,15 @@ fn observe(repository: &Path, root: &Path, view: &str) -> Result<(), String> {
     with_cleanup(result, child.kill_and_wait())
 }
 
-/// Whether this process sees a switch made while it runs, which the check at every sample needs.
+/// Whether this process sees a switch, of the input method or of the per-window setting, made while
+/// it runs, which the check at every sample needs.
 fn watch_for_a_switch(
     child: &Child,
     window: crate::window_control::WindowHandle,
-    started: &InputMethod,
+    started: &ActiveInputMethod,
 ) -> Result<(), String> {
     eprintln!(
-        "INPUT_METHOD_PROBE switch the input method within {} seconds, with the StickyMD window active",
+        "INPUT_METHOD_PROBE within {} seconds, switch the input method with the StickyMD window active, or change the per-window setting",
         SWITCH_WAIT.as_secs()
     );
     let deadline = Instant::now() + SWITCH_WAIT;
@@ -82,8 +83,9 @@ fn watch_for_a_switch(
     show_product(child, window, "no-switch")
 }
 
-/// What the product itself has. Only the module names tell two text services of one language apart;
-/// the layout does not.
+/// What the product itself has. The layout does not tell two text services of one language apart, and
+/// the module names only one that loads a DLL of its own: WeType does, Microsoft Pinyin does not. A
+/// DLL also stays after a switch away from it.
 fn show_product(
     child: &Child,
     window: crate::window_control::WindowHandle,

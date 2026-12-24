@@ -3,19 +3,45 @@
 //! plan_ref: docs/plan/11_testing_and_release.md#resource-input-method
 
 use super::{NativeProfile, ProfileSession, TF_PROFILETYPE_INPUTPROCESSOR, active_profile};
-use crate::input_method::{InputMethod, TextService};
+use crate::input_method::{ActiveInputMethod, InputMethod, TextService};
+use crate::window_control::SystemParametersInfoW;
 
+const SPI_GETTHREADLOCALINPUTSETTINGS: u32 = 0x104E;
 const TF_PROFILETYPE_KEYBOARDLAYOUT: u32 = 2;
 
 /// Reads it on a thread of its own: the caller keeps no COM apartment, and no earlier reading of
 /// the same thread can stand in for the current one.
-pub(crate) fn active_input_method() -> Result<InputMethod, String> {
-    std::thread::spawn(|| {
+pub(crate) fn active_input_method() -> Result<ActiveInputMethod, String> {
+    let per_window = per_window_input()?;
+    let method = std::thread::spawn(|| {
         let session = ProfileSession::open()?;
         identify(&active_profile(session.manager)?)
     })
     .join()
-    .map_err(|_| "reading the current input method panicked".to_owned())?
+    .map_err(|_| "reading the current input method panicked".to_owned())??;
+    Ok(ActiveInputMethod { method, per_window })
+}
+
+/// The Windows setting "Let me use a different input method for each app window".
+fn per_window_input() -> Result<bool, String> {
+    let mut thread_local = 0_i32;
+    // SAFETY: this action writes one BOOL, for which `thread_local` is valid writable storage, and
+    // retains no pointer.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETTHREADLOCALINPUTSETTINGS,
+            0,
+            (&raw mut thread_local).cast(),
+            0,
+        )
+    };
+    if read == 0 {
+        return Err(format!(
+            "cannot read whether each app window has its own input method: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    Ok(thread_local != 0)
 }
 
 /// The layout handle of the window's own thread, to compare with the reading above.

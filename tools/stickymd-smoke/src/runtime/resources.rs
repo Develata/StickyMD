@@ -19,7 +19,7 @@ mod window;
 mod zoom;
 use super::*;
 use crate::cli::ResourceModule;
-use crate::input_method::InputMethod;
+use crate::input_method::ActiveInputMethod;
 use crate::resource_plan::progress::Observer;
 use crate::resource_plan::{ResourceCase, ScenarioCache, Transition, WARMUP_SECONDS};
 
@@ -36,11 +36,11 @@ pub(crate) struct Output {
     pub(crate) shared: Vec<String>,
     pub(crate) failure: Option<String>,
     /// What the observations were made under; `None` before any is made.
-    pub(crate) input_method: Option<InputMethod>,
+    pub(crate) input_method: Option<ActiveInputMethod>,
 }
 
 impl Output {
-    pub(crate) fn under(input_method: InputMethod) -> Self {
+    pub(crate) fn under(input_method: ActiveInputMethod) -> Self {
         Self {
             input_method: Some(input_method),
             ..Default::default()
@@ -64,7 +64,7 @@ impl Output {
 pub(crate) fn run(
     repository: &Path,
     group: ResourceModule,
-    input_method: InputMethod,
+    input_method: ActiveInputMethod,
     json: bool,
     cache: &mut Cache,
     observer: &mut dyn Observer,

@@ -179,7 +179,7 @@ struct TaskEvidence {
     gates: Vec<EvidenceGate>,
     samples: Vec<EvidenceSample>,
     owners: Vec<String>,
-    input_method: Option<crate::input_method::InputMethod>,
+    input_method: Option<crate::input_method::ActiveInputMethod>,
 }
 
 impl Task {

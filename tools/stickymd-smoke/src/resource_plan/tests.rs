@@ -304,9 +304,12 @@ fn resource_result(group: ResourceModule, at_the_limit: bool) -> crate::evidence
         gates,
         samples,
         owners: Vec::new(),
-        input_method: Some(crate::input_method::InputMethod::TextService(
-            crate::input_method::MICROSOFT_PINYIN,
-        )),
+        input_method: Some(crate::input_method::ActiveInputMethod {
+            method: crate::input_method::InputMethod::TextService(
+                crate::input_method::MICROSOFT_PINYIN,
+            ),
+            per_window: false,
+        }),
     }
 }
 

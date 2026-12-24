@@ -150,3 +150,42 @@ Windows 上的读取、逐次复核、拒绝并入与正式入口的拒绝都只
 
 **模块边界。** 之后按 Develata 重申的代码要求调整：输入法的身份移到中立的 `input_method`，准入规则留在 `resource_plan/input_method`，`evidence` 与 `window_control` 不再依赖资源计划。
 两种中文输入法的 GUID 只剩一份，G4 切换输入法时也用它；身份改为可直接复制的定长值，不再为每次读取分配字符串。收据格式、允许名单与门限都没有变。这一步在两轮审查之后，没有再做独立审查。
+
+## Resolution 补充（2026-12-24，Windows 实测之后）
+
+**上面“待办”的第 2 步在 `3a980d72` 上没有通过。** 环境为 Windows 11 26300，单屏 96 DPI；第 1 步的单元测试与 Release 构建都以 0 退出。读数见
+`docs/plan/11_testing_and_release.md` #resource-input-method。两处不成立：
+
+- **英文输入：** 那台机器用的是英式布局 `08090809`，没有安装美式布局，所以日常的英文输入被拒绝。上文把英文布局定为 `04090409` 是推断，错了。
+- **每个应用窗口的设置：** 打开后，在便签里切到英文，窗口布局已是 `08090809`，工具仍读到微信输入法，报告 `no switch seen`。
+  这种设置下新进程总以微信输入法启动，英文与微软拼音没有测成。
+
+设置关闭时读取方式成立：工具在产品启动前与预热后的读数一致，切换都看到了。
+
+**USER 决定：“这样改”。** 即名单加入英式布局 `08090809`；该设置打开时正式测量不开始，工具不代改，诊断照常运行并标明输入法不可靠。
+
+实施：
+
+- 该设置与输入法在同一个函数里读取（`SPI_GETTHREADLOCALINPUTSETTINGS`，微软文档写明 `TRUE` 为逐线程、`FALSE` 为整个会话），
+  记在 `input_method` 的 `per_window` 中，所以逐次复核、并入检查与诊断缓存身份都自动包括它。协议 3 与缓存 `v4` 尚未合入 `main`，不再升版本。
+- 准入规则仍只在 `resource_plan/input_method`，中立的 `input_method` 只报告事实。
+
+**更正上文。** “切换后模块列表随之改变”与“模块列表须与输入法一致”只对微信输入法成立：微软拼音不往产品里载入自己的 DLL，模块列表与英文相同；
+切走微信输入法后，它的 DLL 仍留在进程里。
+
+**正式测量不受残留的 DLL 影响。** 五组的每次重复都把程序复制到新目录、启动新进程，结束时终止并等它退出（`runtime/resources.rs` 的 `measure_case`，
+以及 `runtime/resources/` 下的 `window.rs`、`comparison.rs`、`zoom.rs`）。每组开始前先核对输入法，再启动任何产品进程；进程运行期间切换会被下一次复核发现。
+剩下的缺口是两次复核之间切走又切回：不会被发现，DLL 却会留到那次重复结束，只能从各次重复的 `loaded_modules` 不同看出来。
+
+### 待办：Windows 复测（只测改动的部分）
+
+先退出 StickyMD，独占桌面，用含本次改动的干净 checkout。第 1 至 3 步在合入 `main` 之前做，第 4 步在开始正式的资源资格化之前做。
+
+1. `cargo test -p stickymd-smoke --locked` 与 `cargo build --release --locked -p stickymd-win` 都以 0 退出。
+2. 关掉“为每个应用窗口使用不同的输入法”，选英式英文，运行一次 `native_input_method_probe`（先设 `STICKYMD_SMOKE_PROBE_REPOSITORY`）。
+   须为 `accepted=true`，名称为 `UK keyboard`，`per_window` 为 `false`。出现提示时不切输入法，只打开该设置：须出现 `switched`，且 `per_window` 为 `true`。
+3. 保持该设置打开，设 `STICKYMD_SMOKE_RESOURCE_CASE=source`，运行
+   `cargo run -p stickymd-smoke --locked -- phase 14 --resources --resource-module=source-preview --json --evidence-file=target/input-method/per-window.json`。
+   诊断须照常测完，控制台出现 `RESOURCE_INPUT_METHOD_UNRELIABLE`，结果的 `input_method` 中 `per_window` 为 `true`。之后清除该环境变量，恢复原设置。
+4. 有 Promoted Candidate 时，分别在微信输入法下（设置关闭）与设置打开时发起正式的 `phase 14 --resources`：两次都须在采样前报告 `ENVIRONMENT_BLOCKED`、
+   非零退出，五类账本的字节不变。

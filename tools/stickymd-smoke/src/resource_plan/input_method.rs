@@ -2,15 +2,22 @@
 //! process that takes text, so its memory is part of what is measured.
 //! plan_ref: docs/plan/11_testing_and_release.md#resource-input-method
 
-use crate::input_method::{InputMethod, MICROSOFT_PINYIN, US_KEYBOARD};
+use crate::input_method::{
+    ActiveInputMethod, InputMethod, MICROSOFT_PINYIN, UK_KEYBOARD, US_KEYBOARD,
+};
 use crate::release::json::Value;
 
-/// Measured, and light enough (USER 2026-12-24).
-const ACCEPTED: [InputMethod; 2] = [US_KEYBOARD, InputMethod::TextService(MICROSOFT_PINYIN)];
+/// USER 2026-12-24. The UK keyboard and Microsoft Pinyin measured alike; the US keyboard has not
+/// been measured.
+const ACCEPTED: [InputMethod; 3] = [
+    UK_KEYBOARD,
+    US_KEYBOARD,
+    InputMethod::TextService(MICROSOFT_PINYIN),
+];
 
 /// The input method of a complete resource result, which must say it.
-pub(crate) fn of_result(result: &Value) -> Result<InputMethod, String> {
-    InputMethod::parse(
+pub(crate) fn of_result(result: &Value) -> Result<ActiveInputMethod, String> {
+    ActiveInputMethod::parse(
         result
             .field("input_method")
             .map_err(|_| "the resource result does not record its input method")?,
@@ -18,13 +25,26 @@ pub(crate) fn of_result(result: &Value) -> Result<InputMethod, String> {
 }
 
 /// Why a formal measurement may not start under `current`, if it may not.
-pub(crate) fn refusal(current: InputMethod) -> Option<String> {
-    (!ACCEPTED.contains(&current)).then(|| {
+pub(crate) fn refusal(current: ActiveInputMethod) -> Option<String> {
+    // First, because it leaves the input method unknown.
+    if let Some(caveat) = caveat(current) {
+        return Some(format!(
+            "ENVIRONMENT_BLOCKED: {caveat} A formal resource measurement needs that setting off. Turn it off and run the command again; this tool never changes it."
+        ));
+    }
+    (!ACCEPTED.contains(&current.method)).then(|| {
         format!(
-            "ENVIRONMENT_BLOCKED: a formal resource measurement needs the US keyboard or Microsoft Pinyin as the current input method, and it is {}. Switch it and run the command again; this tool never switches it.",
+            "ENVIRONMENT_BLOCKED: a formal resource measurement needs the UK or US keyboard or Microsoft Pinyin as the current input method, and it is {}. Switch it and run the command again; this tool never switches it.",
             current.json()
         )
     })
+}
+
+/// Why `current` may not be what the product uses, if so.
+pub(crate) fn caveat(current: ActiveInputMethod) -> Option<&'static str> {
+    current.per_window.then_some(
+        "Windows is set to use a different input method for each app window, so the input method read here is not reliably the product's.",
+    )
 }
 
 #[cfg(test)]
@@ -34,7 +54,8 @@ mod tests {
     use crate::input_method::{TextService, WETYPE};
     use crate::release::json;
 
-    const CASES: [(InputMethod, bool); 7] = [
+    const CASES: [(InputMethod, bool); 8] = [
+        (UK_KEYBOARD, true),
         (US_KEYBOARD, true),
         (InputMethod::TextService(MICROSOFT_PINYIN), true),
         (InputMethod::TextService(WETYPE), false),
@@ -67,17 +88,29 @@ mod tests {
         ),
     ];
 
+    const fn active(method: InputMethod, per_window: bool) -> ActiveInputMethod {
+        ActiveInputMethod { method, per_window }
+    }
+
     #[test]
-    fn only_the_two_measured_input_methods_are_accepted() {
-        for (input_method, accepted) in CASES {
-            assert_eq!(
-                refusal(input_method).is_none(),
-                accepted,
-                "{input_method:?}"
-            );
+    fn only_the_listed_input_methods_are_accepted() {
+        for (method, accepted) in CASES {
+            let current = active(method, false);
+            assert_eq!(refusal(current).is_none(), accepted, "{method:?}");
+            assert_eq!(caveat(current), None);
         }
-        let blocked = refusal(InputMethod::TextService(WETYPE)).unwrap();
+        let blocked = refusal(active(InputMethod::TextService(WETYPE), false)).unwrap();
         assert!(blocked.starts_with("ENVIRONMENT_BLOCKED") && blocked.contains("WeType"));
+    }
+
+    #[test]
+    fn an_input_method_for_each_window_is_refused_whatever_was_read() {
+        for (method, _) in CASES {
+            let current = active(method, true);
+            let blocked = refusal(current).unwrap();
+            assert!(blocked.starts_with("ENVIRONMENT_BLOCKED"));
+            assert!(blocked.contains(caveat(current).unwrap()));
+        }
     }
 
     /// A formal receipt needs an accepted input method; a cached diagnostic only a recorded one.
@@ -91,11 +124,17 @@ mod tests {
                 diagnostic::Unit::Group(group)
                     .validate(&document.field("results").unwrap().array().unwrap()[0])
             };
-            for (input_method, accepted) in CASES {
-                result.input_method = Some(input_method);
-                assert_eq!(receipt(&result).is_ok(), accepted, "{group:?}");
-                if matches!(group, ResourceModule::Window | ResourceModule::Zoom) {
-                    cached(&result).unwrap();
+            for (method, accepted) in CASES {
+                for per_window in [false, true] {
+                    result.input_method = Some(active(method, per_window));
+                    assert_eq!(
+                        receipt(&result).is_ok(),
+                        accepted && !per_window,
+                        "{group:?}"
+                    );
+                    if matches!(group, ResourceModule::Window | ResourceModule::Zoom) {
+                        cached(&result).unwrap();
+                    }
                 }
             }
             result.input_method = None;

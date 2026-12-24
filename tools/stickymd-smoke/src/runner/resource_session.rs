@@ -3,7 +3,7 @@
 
 use super::*;
 #[cfg(any(windows, test))]
-use crate::input_method::InputMethod;
+use crate::input_method::ActiveInputMethod;
 use crate::qualification::resource_modules::Campaign;
 use std::time::Instant;
 
@@ -150,6 +150,12 @@ impl Session {
             group.name(),
             input_method.json()
         );
+        if let Some(caveat) = crate::resource_plan::input_method::caveat(input_method) {
+            eprintln!(
+                "RESOURCE_INPUT_METHOD_UNRELIABLE group={} {caveat}",
+                group.name()
+            );
+        }
         // Only a formal measurement is refused, and before it waits for anything.
         if self.campaign.is_some()
             && let Some(blocked) = blocked_result(group, input_method)
@@ -187,7 +193,7 @@ impl Session {
 
 /// The result of a formal group that may not start under `current`: not tested, not failed.
 #[cfg(any(windows, test))]
-fn blocked_result(group: ResourceModule, current: InputMethod) -> Option<EvidenceResult> {
+fn blocked_result(group: ResourceModule, current: ActiveInputMethod) -> Option<EvidenceResult> {
     crate::resource_plan::input_method::refusal(current).map(|refused| EvidenceResult {
         id: group.task_label().into(),
         status: EvidenceStatus::NotTested,
@@ -291,21 +297,30 @@ pub(super) fn finish_group(
 #[cfg(test)]
 mod finish_tests {
     use super::*;
-    use crate::input_method::{MICROSOFT_PINYIN, WETYPE};
+    use crate::input_method::{InputMethod, MICROSOFT_PINYIN, WETYPE};
 
     #[test]
     fn a_group_blocked_by_the_input_method_fails_the_command_and_names_it() {
         let group = ResourceModule::Math;
-        assert!(blocked_result(group, InputMethod::TextService(MICROSOFT_PINYIN)).is_none());
-        let wetype = InputMethod::TextService(WETYPE);
-        let blocked = blocked_result(group, wetype).unwrap();
-        assert_eq!(blocked.status, EvidenceStatus::NotTested);
-        assert_eq!(blocked.input_method, Some(wetype));
-        assert!(blocked.samples.is_empty());
-        let mut results = Vec::new();
-        let error = append_result(&mut results, blocked.clone()).unwrap_err();
-        assert!(error.starts_with("ENVIRONMENT_BLOCKED"));
-        assert_eq!(results, [blocked]);
+        let [pinyin, wetype] = [MICROSOFT_PINYIN, WETYPE].map(|service| ActiveInputMethod {
+            method: InputMethod::TextService(service),
+            per_window: false,
+        });
+        assert!(blocked_result(group, pinyin).is_none());
+        let per_window = ActiveInputMethod {
+            per_window: true,
+            ..pinyin
+        };
+        for current in [wetype, per_window] {
+            let blocked = blocked_result(group, current).unwrap();
+            assert_eq!(blocked.status, EvidenceStatus::NotTested);
+            assert_eq!(blocked.input_method, Some(current));
+            assert!(blocked.samples.is_empty());
+            let mut results = Vec::new();
+            let error = append_result(&mut results, blocked.clone()).unwrap_err();
+            assert!(error.starts_with("ENVIRONMENT_BLOCKED"));
+            assert_eq!(results, [blocked]);
+        }
     }
 
     #[test]
@@ -337,7 +352,7 @@ mod finish_tests {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
-    use crate::input_method::MICROSOFT_PINYIN;
+    use crate::input_method::{InputMethod, MICROSOFT_PINYIN};
     use std::fs;
 
     #[test]
@@ -360,6 +375,10 @@ mod tests {
             )
             .unwrap();
         }
+        let input_method = ActiveInputMethod {
+            method: InputMethod::TextService(MICROSOFT_PINYIN),
+            per_window: false,
+        };
         let output = crate::runtime::resources::Output {
             measurements: crate::resource_plan::cohort_coverage("source", 1, 1, 30),
             samples: vec![EvidenceSample {
@@ -380,7 +399,7 @@ mod tests {
                 source: "contract".into(),
             }],
             failure: Some("source idle CPU 0.11 exceeds 0.1".into()),
-            input_method: Some(InputMethod::TextService(MICROSOFT_PINYIN)),
+            input_method: Some(input_method),
             ..Default::default()
         };
         let result = measured_result(ResourceModule::SourcePreview, output);
@@ -398,7 +417,7 @@ mod tests {
         assert_eq!(result.field("gates").unwrap().array().unwrap().len(), 1);
         assert_eq!(
             crate::resource_plan::input_method::of_result(result).unwrap(),
-            InputMethod::TextService(MICROSOFT_PINYIN)
+            input_method
         );
         // Idle CPU is written in full precision, not rounded to six decimals.
         assert!(text.contains(r#""name":"idle_cpu","unit":"percent","value":0.11}"#));
