@@ -91,11 +91,8 @@ impl<C: ClipboardPort> NoteIo<'_, C> {
     }
 
     pub(super) fn keep_local_conflict(&mut self, effects: &mut NoteEffects) {
-        self.persistence.begin_keep_local();
-        self.submit(
-            SaveTrigger::KeepLocal,
-            Some(PersistMode::ForceOverwrite),
-            effects,
-        );
+        if let Some(mode) = self.persistence.begin_keep_local() {
+            self.submit(SaveTrigger::KeepLocal, Some(mode), effects);
+        }
     }
 }

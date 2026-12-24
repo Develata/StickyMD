@@ -4,6 +4,15 @@ All notable changes are recorded here.
 
 ## Unreleased
 
+- A note holding a rare paragraph separator (U+2029, U+0085, a lone carriage return or U+001C to U+001E) no longer
+  crashes the editor or puts clicks on the wrong line. The source view shows such a character as a space; the note and
+  the copied text keep it.
+- A relative link to a file whose name needs percent escapes, such as `[x](my%20file.pdf)`, opens the file, and a
+  `#fragment` is ignored; a link that is only a fragment does nothing.
+- macOS: saving keeps the note's permissions, Finder tags and other extended attributes, ACL and creation time; before,
+  every save reset them.
+- Windows: when Windows cannot describe one display, only that one is recognized by its temporary name; before, all
+  displays were, and the note could move to the primary display.
 - A new note follows the system's light or dark theme; before, it started in Light. A theme already saved in `config.toml`
   is kept.
 - Windows: switching from a saved Light or Dark theme to System follows the system at once; before, it did so only after a
@@ -17,6 +26,11 @@ All notable changes are recorded here.
 - A note collapsed at a screen edge folds back by itself after a display change or a wake opened it; before, it stayed open.
 - A `config.toml` written by a newer version stays in place even when it holds values this version cannot read; before, such
   a file was renamed to `config.invalid-<timestamp>.toml` and replaced by the defaults.
+- A click on a formula in a wrapped Preview paragraph lands on that formula; at some widths and scales it landed on the
+  text beside it.
+- In a Preview table, text beside a taller cell, such as one with a tall formula, is clickable again; a click or a drag on it
+  could land elsewhere, and its selection highlight could go missing after scrolling. The same held for the lower edge of a
+  list item whose first line has a tall formula.
 - Undoing Replace All restores the selection from before it. It used to select the whole note, so the next key replaced
   everything.
 - Tab with text selected indents the selected lines instead of replacing them with spaces; Shift+Tab outdents.
@@ -43,6 +57,28 @@ All notable changes are recorded here.
 - Switching to another window and back no longer scrolls the note back to the caret.
 - Text composed with an input method while the note changes outside (a reload, the `$` button) goes in at the caret; it could
   land in the wrong place and replace other text.
+- Keeping the local text in a conflict with the file replaces only the version of the file shown when you chose. If the
+  file changed again meanwhile, it is left alone and you are asked again; before, a newer version could be overwritten
+  without asking, then or by a later save. A file over the size limit is not read, so only its length can be compared.
+- The `$` button keeps only the part of the note it changed for undo; in a large note one press used to take most of the
+  undo history, or all of it.
+- Quitting no longer waits forever when the note was reloaded from an outside change just as the program was tidying
+  images.
+- A lone carriage return just before a line break stays in the note when the file is loaded; it used to be dropped.
+- It also stays when a note whose file uses LF line breaks is saved; before, it was gone after the next load. The line
+  break after it is written as CRLF.
+- macOS: when the note file was deleted while the program was quitting, the quit deadline no longer ends the program before
+  the note is written again; the quit is cancelled instead.
+- A line break in a Find or Replace field, or in text an input method is still composing, shows as a space; before, everything
+  after it was not shown.
+- Text composed over a selection replaces only what was selected when the composition began, and nothing once the note
+  changed outside. Before, a reload, the `$` button, Select All or a drag still held during the composition could make it
+  replace other text, even the whole note.
+- Cancelling a composition with Esc, undo, redo, cut or paste, or by hiding the note, also ends it in the input method;
+  before, text it still committed could replace what was selected by then. The caret keys, Select All and a held drag no
+  longer scroll the source view during a composition; the drag goes on once the text is in.
+- Text composed while the note takes no edits (images being checked, a recovery choice open) is given up; once the note took
+  edits again, it could replace what had been selected meanwhile.
 
 ## 0.3.0 - 2026-12-20
 

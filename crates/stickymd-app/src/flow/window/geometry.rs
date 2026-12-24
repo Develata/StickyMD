@@ -330,6 +330,20 @@ fn saturating_i32(value: i64) -> i32 {
     value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
+/// Names every active display path and reads its stable identity, for a host that asks about
+/// each separately. A display whose name cannot be read is left out, since nothing could be
+/// matched to it; one whose identity cannot be read keeps its name and no identity.
+pub fn identify_displays<P, N, I>(
+    paths: impl IntoIterator<Item = P>,
+    name: impl Fn(&P) -> Option<N>,
+    identity: impl Fn(&P) -> Option<I>,
+) -> Vec<(N, Option<I>)> {
+    paths
+        .into_iter()
+        .filter_map(|path| Some((name(&path)?, identity(&path))))
+        .collect()
+}
+
 #[cfg(test)]
 mod phase8_window_tests {
     use super::*;
@@ -565,5 +579,18 @@ mod phase8_window_tests {
                 .work_area
                 .contains(expanded_frame(&placement, None, &monitor))
         );
+    }
+}
+
+#[cfg(test)]
+mod display_identity_tests {
+    #[test]
+    fn phase8_a_failed_query_costs_only_its_own_display() {
+        let found = super::identify_displays(
+            [1, 2, 3],
+            |path| (*path != 3).then_some(*path),
+            |path| (*path != 2).then_some("stable"),
+        );
+        assert_eq!(found, [(1, Some("stable")), (2, None)]);
     }
 }

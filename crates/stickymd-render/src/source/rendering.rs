@@ -6,6 +6,8 @@ use cosmic_text::{Buffer, Color, Cursor, Metrics, Wrap};
 use stickymd_core::Selection;
 use tiny_skia::Pixmap;
 
+use super::geometry::{set_shown_block, set_shown_text};
+use super::lines;
 use super::paint::{GlyphClip, blend_glyph_rect, blend_glyph_rect_clipped, fill, rect};
 use super::projection::{PreeditVisual, SourceProjection, SourceProjectionError, selection_valid};
 
@@ -142,12 +144,7 @@ impl SourceProjection {
         );
         let attrs =
             cosmic_text::Attrs::new().family(cosmic_text::Family::Name(self.fonts.cjk_family));
-        buffer.set_text(
-            text,
-            &attrs,
-            cosmic_text::Shaping::Advanced,
-            Some(cosmic_text::Align::Left),
-        );
+        set_shown_block(&mut buffer, text, &attrs);
         buffer.shape_until_scroll(&mut self.font_system, false);
         let (lines, width) = buffer
             .layout_runs()
@@ -258,7 +255,7 @@ impl SourceProjection {
         let Some(run) = self.ui_buffer.layout_runs().next() else {
             return;
         };
-        let edge = |byte| run.cursor_position(&Cursor::new(0, byte));
+        let edge = |byte| run.cursor_position(&Cursor::new(0, lines::to_shown(text, byte)));
         let (Some(start), Some(end)) = (edge(0), edge(marked)) else {
             return;
         };
@@ -294,7 +291,7 @@ impl SourceProjection {
         let hit = self
             .ui_buffer
             .hit(local_x, 10.0 * spec.scale.max(0.5))
-            .map_or(text.len(), |cursor| cursor.index)
+            .map_or(text.len(), |cursor| lines::from_shown(text, cursor.index))
             .min(text.len());
         text.is_char_boundary(hit).then_some(hit)
     }
@@ -309,12 +306,7 @@ impl SourceProjection {
         );
         let attrs =
             cosmic_text::Attrs::new().family(cosmic_text::Family::Name(self.fonts.cjk_family));
-        self.ui_buffer.set_text(
-            text,
-            &attrs,
-            cosmic_text::Shaping::Advanced,
-            Some(cosmic_text::Align::Left),
-        );
+        set_shown_text(&mut self.ui_buffer, text, &attrs);
         self.ui_buffer
             .shape_until_scroll(&mut self.font_system, false);
     }
@@ -333,7 +325,7 @@ impl SourceProjection {
         let hit = self
             .ui_buffer
             .hit(local_x, 10.0 * spec.scale.max(0.5))
-            .map_or(text.len(), |cursor| cursor.index)
+            .map_or(text.len(), |cursor| lines::from_shown(text, cursor.index))
             .min(text.len());
         text.is_char_boundary(hit).then_some(hit)
     }
@@ -355,13 +347,8 @@ impl SourceProjection {
         );
         let attrs =
             cosmic_text::Attrs::new().family(cosmic_text::Family::Name(self.fonts.cjk_family));
-        self.ui_buffer.set_text(
-            text,
-            &attrs,
-            cosmic_text::Shaping::Advanced,
-            Some(cosmic_text::Align::Left),
-        );
-        let cursor = Cursor::new(0, cursor);
+        set_shown_text(&mut self.ui_buffer, text, &attrs);
+        let cursor = Cursor::new(0, lines::to_shown(text, cursor));
         self.ui_buffer
             .shape_until_cursor(&mut self.font_system, cursor, false);
         let run = self.ui_buffer.layout_runs().next()?;
@@ -520,8 +507,8 @@ impl SourceProjection {
         if let Some(cursor) = &preedit.cursor
             && cursor.start < cursor.end
         {
-            let start = Cursor::new(0, cursor.start);
-            let end = Cursor::new(0, cursor.end);
+            let start = Cursor::new(0, lines::to_shown(&preedit.text, cursor.start));
+            let end = Cursor::new(0, lines::to_shown(&preedit.text, cursor.end));
             for run in overlay.layout_runs() {
                 for (x, width) in run.highlight(start, end) {
                     let left = (text_x + x).max(viewport.left);

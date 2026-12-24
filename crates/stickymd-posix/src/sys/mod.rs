@@ -10,6 +10,9 @@
 //! | `on_local_volume` | `fstatfs` and `MNT_LOCAL` | `fstatfs` `f_type` against network file systems |
 //! | `descriptor_path` | `fcntl(F_GETPATH)` | `readlink("/proc/self/fd/N")` |
 //! | `user_runtime_dir` | `confstr(_CS_DARWIN_USER_TEMP_DIR)` | `XDG_RUNTIME_DIR` |
+//! | `copy_extended_attributes` | `fcopyfile(COPYFILE_XATTR)` | `flistxattr` / `fsetxattr` |
+//! | `copy_acl`, `clear_acl` | `acl_get_fd_np` / `acl_set_fd_np` | the POSIX ACL attribute |
+//! | `set_creation_time` | `fsetattrlist(ATTR_CMN_CRTIME)` | none: a birth time cannot be set |
 //!
 //! plan_ref: docs/plan/05_document_persistence.md#macos-storage
 
@@ -19,8 +22,8 @@ use std::io;
 mod macos;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::{
-    descriptor_path, full_sync, on_local_volume, open_no_links_at, rename_no_replace,
-    rename_no_replace_at, user_runtime_dir,
+    clear_acl, copy_acl, copy_extended_attributes, descriptor_path, full_sync, on_local_volume,
+    open_no_links_at, rename_no_replace, rename_no_replace_at, set_creation_time, user_runtime_dir,
 };
 
 /// A call that returns 0 on success and sets `errno` otherwise.

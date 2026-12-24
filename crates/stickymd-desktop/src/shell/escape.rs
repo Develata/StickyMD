@@ -24,7 +24,7 @@ impl<H: Host> DesktopShell<H> {
             EscapeAction::CancelOpacityPopup => self.cancel_opacity_popup(),
             EscapeAction::Ignore | EscapeAction::SearchComposition => {}
             EscapeAction::CancelEditorPreedit => {
-                self.app.editor.cancel_preedit();
+                self.drop_composition();
                 self.after_presentation_change();
             }
             EscapeAction::CloseSearch => self.close_search(),

@@ -27,13 +27,6 @@ pub(super) fn monitor_snapshot(window: &Window) -> MonitorSnapshot {
         .available_monitors()
         .map(|monitor| {
             let native = monitor.native_id();
-            let display = active
-                .iter()
-                .find(|display| display.gdi_device_name.eq_ignore_ascii_case(&native));
-            let identity = display
-                .and_then(|display| display.stable_identity)
-                .map(|identity| hex_identity(identity.as_bytes()))
-                .unwrap_or_else(|| format!("gdi:{}", native.to_uppercase()));
             let area = work_area(monitor.hmonitor()).ok();
             let position = monitor.position();
             let size = monitor.size();
@@ -49,7 +42,7 @@ pub(super) fn monitor_snapshot(window: &Window) -> MonitorSnapshot {
                 },
             );
             MonitorGeometry::new(
-                MonitorIdentity::new(identity),
+                identity_for_native(&active, &native),
                 work_area,
                 monitor.scale_factor(),
                 primary_id
@@ -61,11 +54,13 @@ pub(super) fn monitor_snapshot(window: &Window) -> MonitorSnapshot {
     MonitorSnapshot { displays, current }
 }
 
+/// Mirrored displays share one GDI name, so the first with a stable identity is taken: one whose
+/// query failed does not hide the other.
 fn identity_for_native(active: &[ActiveDisplay], native: &str) -> MonitorIdentity {
     active
         .iter()
-        .find(|display| display.gdi_device_name.eq_ignore_ascii_case(native))
-        .and_then(|display| display.stable_identity)
+        .filter(|display| display.gdi_device_name.eq_ignore_ascii_case(native))
+        .find_map(|display| display.stable_identity)
         .map(|identity| MonitorIdentity::new(hex_identity(identity.as_bytes())))
         .unwrap_or_else(|| MonitorIdentity::new(format!("gdi:{}", native.to_uppercase())))
 }

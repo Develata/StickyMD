@@ -125,8 +125,7 @@ impl<C: ClipboardPort> NoteIo<'_, C> {
             effects.push(NoteEffect::RemoveTemporary(
                 TemporaryCleanup::RecoveryResolved { operation },
             ));
-        } else if self.persistence.keep_local_in_progress() && mode == PersistMode::ForceOverwrite {
-            self.persistence.end_keep_local();
+        } else if self.persistence.keep_local_mode() == Some(mode) {
             self.persistence.clear_conflict();
             effects.notice(Notice::KeptLocal);
         } else if manual_completed {
@@ -150,32 +149,24 @@ impl<C: ClipboardPort> NoteIo<'_, C> {
         effects.push(NoteEffect::Redraw);
     }
 
+    /// Settles "keep local" after a save receipt: a save that ran in place of the chosen one
+    /// hands over to it again while the choice stands, over the version it was made on.
+    /// Otherwise it ends here: acknowledging a receipt drops the pending job, so no save is left
+    /// to wait for. The receipt of the chosen save itself always ends it, whatever it says.
     pub(super) fn resubmit_keep_local(
         &mut self,
         completed_mode: PersistMode,
         effects: &mut NoteEffects,
     ) -> bool {
-        if keep_local_needs_resubmit(
-            self.persistence.keep_local_in_progress(),
-            self.persistence.conflict().is_some(),
-            completed_mode,
-        ) {
-            self.submit(
-                SaveTrigger::KeepLocal,
-                Some(PersistMode::ForceOverwrite),
-                effects,
-            );
-            true
-        } else {
-            false
+        match self.persistence.keep_local_mode() {
+            Some(chosen) if chosen != completed_mode => {
+                self.submit(SaveTrigger::KeepLocal, Some(chosen), effects);
+                true
+            }
+            _ => {
+                self.persistence.end_keep_local();
+                false
+            }
         }
     }
-}
-
-pub(super) fn keep_local_needs_resubmit(
-    keep_local_in_progress: bool,
-    conflict_present: bool,
-    completed_mode: PersistMode,
-) -> bool {
-    keep_local_in_progress && conflict_present && completed_mode != PersistMode::ForceOverwrite
 }

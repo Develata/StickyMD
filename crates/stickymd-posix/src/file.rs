@@ -111,6 +111,9 @@ impl FileObservation {
     }
 }
 
+/// What a new file gets before the umask narrows it.
+pub(crate) const DEFAULT_MODE: libc::c_uint = 0o644;
+
 /// A directory held open, so that every operation names it by descriptor: when the directory is
 /// moved, the operations follow it instead of a path that now means something else.
 #[derive(Debug)]
@@ -172,7 +175,12 @@ impl DirectoryHandle {
         })
     }
 
-    fn open_at(&self, name: &str, flags: libc::c_int) -> io::Result<File> {
+    pub(crate) fn open_at(
+        &self,
+        name: &str,
+        flags: libc::c_int,
+        mode: libc::c_uint,
+    ) -> io::Result<File> {
         let name = c_string(OsStr::new(name))?;
         // SAFETY: the descriptor is valid while `self` lives; `name` outlives the call; the mode
         // is only read when `flags` includes O_CREAT.
@@ -181,7 +189,7 @@ impl DirectoryHandle {
                 self.directory.as_raw_fd(),
                 name.as_ptr(),
                 flags | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
-                0o644 as libc::c_uint,
+                mode,
             )
         };
         regular(file_from(descriptor)?)
@@ -189,13 +197,13 @@ impl DirectoryHandle {
 
     /// Opens a regular file for reading; a link, directory or FIFO at `name` is refused.
     pub fn open_read(&self, name: &str) -> io::Result<File> {
-        self.open_at(name, libc::O_RDONLY)
+        self.open_at(name, libc::O_RDONLY, DEFAULT_MODE)
     }
 
     /// `O_TRUNC` would empty every other name of the file, the note itself if someone linked it
     /// here, so the check comes before anything is lost.
     pub fn create_or_truncate(&self, name: &str) -> io::Result<File> {
-        let file = self.open_at(name, libc::O_WRONLY | libc::O_CREAT)?;
+        let file = self.open_at(name, libc::O_WRONLY | libc::O_CREAT, DEFAULT_MODE)?;
         if file.metadata()?.nlink() != 1 {
             return Err(io::Error::other("the file has another name"));
         }
@@ -205,7 +213,8 @@ impl DirectoryHandle {
 
     /// Fails with `AlreadyExists` if anything is at `name`.
     pub fn create_new(&self, name: &str) -> io::Result<File> {
-        self.open_at(name, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL)
+        let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL;
+        self.open_at(name, flags, DEFAULT_MODE)
     }
 
     /// Atomically replaces whatever is at `to`, a link included, without following it.

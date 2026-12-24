@@ -460,3 +460,211 @@ fn the_next_deadline_is_the_earliest_of_all() {
     let autosave = session.persistence.autosave_deadline().unwrap();
     assert_eq!(session.next_deadline(), Some(autosave.min(9_000)));
 }
+/// An export that runs until the test releases it: the worker is busy meanwhile.
+struct HeldExport {
+    started: std::sync::mpsc::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
+}
+
+impl ExportSink for HeldExport {
+    fn export(&mut self, _request: ExportRequest) -> Result<ExportCompletion, StorageFailure> {
+        self.started.send(()).unwrap();
+        self.release.recv().unwrap();
+        Err(refused())
+    }
+}
+
+/// The quit's image cleanup still waits in the one-slot mailbox when a watcher observation that
+/// had already arrived reloads the note. The reload's convergence replaces the cleanup, whose
+/// receipt therefore never comes; the quit still goes on.
+#[test]
+fn a_quit_goes_on_when_its_asset_cleanup_is_replaced_before_it_runs() {
+    let mut session = session("start");
+    let (started, has_started) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel();
+    let (completed, completions) = std::sync::mpsc::channel();
+    let completed = std::sync::Mutex::new(completed);
+    let ports = IoPorts {
+        note: NoPort,
+        assets: NoPort,
+        export: HeldExport {
+            started,
+            release: released,
+        },
+        config: NoPort,
+    };
+    session.worker = crate::execution::PersistenceWorker::start(ports, move |completion| {
+        completed.lock().unwrap().send(completion).unwrap();
+    })
+    .unwrap();
+    assert!(session.worker.submit_export(ExportRequest {
+        snapshot: session.snapshot(),
+        target: "export.md".into(),
+    }));
+    let patience = std::time::Duration::from_secs(10);
+    has_started.recv_timeout(patience).unwrap();
+
+    let guards = session.guards(ViewFacts::default());
+    run(&mut session, |session, out| {
+        session.dispatch_window_intent(WindowIntent::TrayQuitRequested { guards }, out);
+    });
+    assert_eq!(stage(&session), QuitStage::AwaitingAssetGc);
+
+    let outside = LoadedDocument::from_durable_bytes(b"outside", LineEnding::Lf).unwrap();
+    let observed = IoCompletion::Note(NoteReceipt::External {
+        requested_base: None,
+        result: Ok(ExternalFileState::Present(outside.into_external_fact())),
+    });
+    run(&mut session, |session, out| {
+        session.handle_io(observed, ViewFacts::default(), out);
+    });
+    assert_eq!(session.coordinator.view().text, "outside");
+
+    release.send(()).unwrap();
+    // The export answers, then the one asset sync left in the mailbox.
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        let completion = completions.recv_timeout(patience).unwrap();
+        seen = run(&mut session, |session, out| {
+            session.handle_io(completion, ViewFacts::default(), out);
+        });
+    }
+    assert!(completions.try_recv().is_err());
+    assert_eq!(session.assets.quit_sync_request_id, None);
+    assert_eq!(stage(&session), QuitStage::ReadyToExit);
+    assert!(seen.iter().any(|effect| effect == "Exit"), "{seen:?}");
+}
+
+/// The quit waits for its image cleanup, the note having been clean, when the watcher reports the
+/// note gone: it has to be written again. The worker is busy, and the deadline passes.
+#[test]
+fn a_quit_deadline_does_not_drop_the_write_of_a_note_that_went_missing() {
+    let mut session = session("start");
+    let (started, has_started) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel();
+    let ports = IoPorts {
+        note: NoPort,
+        assets: NoPort,
+        export: HeldExport {
+            started,
+            release: released,
+        },
+        config: NoPort,
+    };
+    session.worker = crate::execution::PersistenceWorker::start(ports, |_| {}).unwrap();
+    assert!(session.worker.submit_export(ExportRequest {
+        snapshot: session.snapshot(),
+        target: "export.md".into(),
+    }));
+    has_started
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .unwrap();
+
+    let guards = session.guards(ViewFacts::default());
+    run(&mut session, |session, out| {
+        session.dispatch_window_intent(WindowIntent::TrayQuitRequested { guards }, out);
+    });
+    assert_eq!(stage(&session), QuitStage::AwaitingAssetGc);
+
+    let missing = IoCompletion::Note(NoteReceipt::External {
+        requested_base: None,
+        result: Ok(ExternalFileState::Missing),
+    });
+    run(&mut session, |session, out| {
+        session.handle_io(missing, ViewFacts::default(), out);
+    });
+    assert!(session.guards(ViewFacts::default()).requires_note_barrier());
+
+    let effects = run(&mut session, |session, out| {
+        let guards = session.guards(ViewFacts::default());
+        session.dispatch_window_intent(WindowIntent::AbandonQuit { guards }, out);
+    });
+    release.send(()).unwrap();
+
+    assert!(
+        !effects.iter().any(|effect| effect == "Exit"),
+        "{effects:?}"
+    );
+    assert_eq!(
+        session.window_flow.as_ref().unwrap().state().lifecycle(),
+        LifecycleState::Running
+    );
+}
+
+/// A quit cancelled from a late barrier leaves nothing behind: its own late receipts do not end
+/// the program, and the next quit goes through.
+#[test]
+fn a_cancelled_late_barrier_leaves_the_next_quit_able_to_finish() {
+    for abandoned in [QuitStage::AwaitingAssetGc, QuitStage::AwaitingConfig] {
+        let mut session = session("start");
+        session.config_persistence_allowed = true;
+        session.config.update(|config| config.opacity = 50).unwrap();
+        let quit = |session: &mut AppSession| {
+            let guards = session.guards(ViewFacts::default());
+            run(session, |session, out| {
+                session.dispatch_window_intent(WindowIntent::TrayQuitRequested { guards }, out);
+            })
+        };
+        let deliver = |session: &mut AppSession, completion: IoCompletion| {
+            run(session, |session, out| {
+                session.handle_io(completion, ViewFacts::default(), out);
+            })
+        };
+        let synced = |request_id| IoCompletion::AssetSync {
+            request_id,
+            generation: Generation::initial(),
+            result: Ok(AssetReconcileReport::default()),
+        };
+        let written = |session: &AppSession| IoCompletion::Config {
+            revision: session.config.revision(),
+            result: Ok(()),
+        };
+
+        quit(&mut session);
+        let first_sync = session.assets.quit_sync_request_id.unwrap();
+        if abandoned == QuitStage::AwaitingConfig {
+            deliver(&mut session, synced(first_sync));
+        }
+        assert_eq!(stage(&session), abandoned);
+        let missing = IoCompletion::Note(NoteReceipt::External {
+            requested_base: None,
+            result: Ok(ExternalFileState::Missing),
+        });
+        deliver(&mut session, missing);
+        let guards = session.guards(ViewFacts::default());
+        run(&mut session, |session, out| {
+            session.dispatch_window_intent(WindowIntent::AbandonQuit { guards }, out);
+        });
+
+        let late = if abandoned == QuitStage::AwaitingAssetGc {
+            synced(first_sync)
+        } else {
+            written(&session)
+        };
+        let mut seen = deliver(&mut session, late);
+        let rewritten = saved(&session);
+        seen.extend(deliver(&mut session, rewritten));
+        assert!(!seen.iter().any(|effect| effect == "Exit"), "{seen:?}");
+        assert!(matches!(
+            session.window_flow.as_ref().unwrap().state().lifecycle(),
+            LifecycleState::Running
+        ));
+
+        let mut seen = quit(&mut session);
+        for _ in 0..4 {
+            match stage(&session) {
+                QuitStage::AwaitingAssetGc => {
+                    let request_id = session.assets.quit_sync_request_id.unwrap();
+                    seen.extend(deliver(&mut session, synced(request_id)));
+                }
+                QuitStage::AwaitingConfig => {
+                    let receipt = written(&session);
+                    seen.extend(deliver(&mut session, receipt));
+                }
+                _ => break,
+            }
+        }
+        assert_eq!(stage(&session), QuitStage::ReadyToExit, "{abandoned:?}");
+        assert!(seen.iter().any(|effect| effect == "Exit"), "{seen:?}");
+    }
+}

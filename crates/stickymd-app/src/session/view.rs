@@ -54,7 +54,7 @@ impl AppSession {
     pub fn commit_view_change(&mut self, prepared: PreparedViewChange, out: &mut ShellEffects) {
         let PreparedViewChange { mode, search } = prepared;
         let from = self.config.current().view_mode;
-        self.editor.cancel_preedit();
+        self.cancel_composition(out);
         self.dispatch_window_intent(
             WindowIntent::SplitModeChanged {
                 split: mode == ViewMode::Split,

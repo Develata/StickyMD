@@ -93,9 +93,6 @@ impl<C: ClipboardPort> NoteIo<'_, C> {
                     effects,
                 );
                 let resubmitted = self.resubmit_keep_local(mode, effects);
-                if !resubmitted {
-                    self.persistence.end_keep_local();
-                }
                 effects.push(NoteEffect::RefreshTitle);
                 if !resubmitted {
                     effects.push(NoteEffect::NoteBarriers { succeeded: false });

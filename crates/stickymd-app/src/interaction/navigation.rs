@@ -6,6 +6,11 @@ use unicode_segmentation::UnicodeSegmentation;
 
 pub fn previous_grapheme_boundary(text: &str, byte: usize) -> usize {
     let byte = floor_char_boundary(text, byte);
+    // UAX #29 joins CR and LF, but here LF ends the line and a CR before it is text of the line,
+    // with a stop of its own (plan 07 #source-separators).
+    if text[..byte].ends_with("\r\n") {
+        return byte - 1;
+    }
     text[..byte]
         .grapheme_indices(true)
         .next_back()
@@ -18,6 +23,9 @@ pub fn next_grapheme_boundary(text: &str, byte: usize) -> usize {
         return text.len();
     }
     let suffix = &text[byte..];
+    if suffix.starts_with("\r\n") {
+        return byte + 1;
+    }
     suffix
         .graphemes(true)
         .next()
@@ -54,6 +62,25 @@ mod tests {
         {
             assert_eq!(next_grapheme_boundary(grapheme, 0), grapheme.len());
             assert_eq!(previous_grapheme_boundary(grapheme, grapheme.len()), 0);
+        }
+    }
+
+    #[test]
+    fn a_cr_before_the_line_end_is_a_stop_of_its_own() {
+        let text = "a\r\nb";
+        assert_eq!(next_grapheme_boundary(text, 1), 2);
+        assert_eq!(next_grapheme_boundary(text, 2), 3);
+        assert_eq!(previous_grapheme_boundary(text, 3), 2);
+        assert_eq!(previous_grapheme_boundary(text, 2), 1);
+    }
+
+    #[test]
+    fn every_other_separator_is_a_stop_of_its_own_even_before_a_mark() {
+        for separator in ['\r', '\u{1c}', '\u{1d}', '\u{1e}', '\u{85}', '\u{2029}'] {
+            let text = format!("a{separator}\u{301}");
+            let after = 1 + separator.len_utf8();
+            assert_eq!(next_grapheme_boundary(&text, 1), after);
+            assert_eq!(previous_grapheme_boundary(&text, after), 1);
         }
     }
 

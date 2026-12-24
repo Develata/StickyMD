@@ -4,11 +4,10 @@
 //! plan_ref: docs/plan/05_document_persistence.md#external-change-conflict
 
 use stickymd_core::{
-    DocumentState, EditKind, ExternalFileFact, ExternalFileState, Generation, LineEnding,
-    LoadedDocument, PreserveExpectation, RecoveryCandidate, Selection, hash_bytes,
+    DiskFingerprint, DocumentState, EditKind, ExternalFileFact, ExternalFileState, Generation,
+    LineEnding, LoadedDocument, PreserveExpectation, RecoveryCandidate, Selection, hash_bytes,
 };
 
-use super::save::keep_local_needs_resubmit;
 use super::{NoteEffect, NoteEffects, NoteIo};
 use crate::flow::notice::Notice;
 use crate::flow::{
@@ -17,8 +16,8 @@ use crate::flow::{
 };
 use crate::instruction::AppIntent;
 use crate::ports::{
-    FailureKind, NoteReceipt, PersistMode, PersistResult, PreserveOutcome, StorageFailure,
-    TemporaryCleanup,
+    FailureKind, NoteReceipt, PersistMode, PersistRequest, PersistResult, PreserveOutcome,
+    StorageFailure, TemporaryCleanup,
 };
 
 const GUARDED: PersistMode = PersistMode::Guarded { expected: None };
@@ -162,18 +161,6 @@ fn last_notice(effects: NoteEffects) -> Option<Notice> {
         NoteEffect::Notice(notice) => Some(notice),
         _ => None,
     })
-}
-
-#[test]
-fn keep_local_is_satisfied_only_by_a_force_overwrite_receipt() {
-    assert!(keep_local_needs_resubmit(true, true, GUARDED));
-    assert!(!keep_local_needs_resubmit(
-        true,
-        true,
-        PersistMode::ForceOverwrite
-    ));
-    assert!(!keep_local_needs_resubmit(false, true, GUARDED));
-    assert!(!keep_local_needs_resubmit(true, false, GUARDED));
 }
 
 #[test]
@@ -321,7 +308,8 @@ fn a_keep_local_handover_holds_the_barriers() {
         names(note.io().on_receipt(receipt, 0)),
         ["fault", "submit", "redraw", "title", "redraw"]
     );
-    let receipt = note.saved_receipt(PersistMode::ForceOverwrite);
+    let chosen = PersistMode::expecting(&present("outside"));
+    let receipt = note.saved_receipt(chosen);
     let effects = note.io().on_receipt(receipt, 0);
     assert_eq!(names_of(&effects).first(), Some(&"fault-resolved"));
     assert_eq!(last_notice(effects), Some(Notice::KeptLocal));
@@ -539,4 +527,477 @@ fn a_stopped_worker_refuses_what_would_need_it() {
         assert_eq!(last_notice(effects), Some(Notice::PersistenceUnavailable));
         assert!(!note.recovery.operation_pending());
     }
+}
+fn submitted_modes(effects: NoteEffects) -> Vec<PersistMode> {
+    effects
+        .into_iter()
+        .filter_map(|effect| match effect {
+            NoteEffect::SubmitSave(request) => Some(request.mode),
+            _ => None,
+        })
+        .collect()
+}
+
+fn conflict_receipt(note: &Note, observed: ExternalFileState) -> NoteReceipt {
+    let generation = note.generation();
+    NoteReceipt::Save {
+        generation,
+        mode: GUARDED,
+        result: Ok(PersistResult::Conflict {
+            generation,
+            observed,
+        }),
+    }
+}
+
+/// "Keep local" answers one conflict. The guarded save in flight finds the file gone, which
+/// ends that conflict; a later, unrelated one must be asked about.
+#[test]
+fn keep_local_ends_when_a_save_receipt_ends_its_conflict() {
+    let mut note = Note::new("text");
+    note.type_letter();
+    note.enter_conflict();
+    let _ = note.io().resolve(false).unwrap();
+    let receipt = conflict_receipt(&note, ExternalFileState::Missing);
+    let _ = note.io().on_receipt(receipt, 0);
+    assert!(note.persistence.conflict().is_none());
+    assert!(!note.persistence.keep_local_in_progress());
+
+    note.type_letter();
+    let receipt = conflict_receipt(&note, present("someone else's text"));
+    let effects = note.io().on_receipt(receipt, 0);
+    assert_eq!(submitted_modes(effects), []);
+    assert!(note.persistence.conflict().is_some());
+}
+
+/// The same when a watcher observation ends the conflict: the save it queues replaces the
+/// overwrite that had not started.
+#[test]
+fn keep_local_does_not_carry_over_to_the_conflict_after_an_observed_end() {
+    let mut note = Note::new("text");
+    note.type_letter();
+    note.enter_conflict();
+    let _ = note.io().resolve(false).unwrap();
+    let receipt = observed(&note, ExternalFileState::Missing);
+    assert_eq!(submitted_modes(note.io().on_receipt(receipt, 0)), [GUARDED]);
+
+    let receipt = conflict_receipt(&note, present("someone else's text"));
+    let effects = note.io().on_receipt(receipt, 0);
+    assert_eq!(submitted_modes(effects), []);
+    assert!(note.persistence.conflict().is_some());
+    assert!(!note.persistence.keep_local_in_progress());
+}
+
+/// A save already running for an ended choice settles nothing about a later conflict.
+#[test]
+fn a_running_save_of_an_ended_choice_leaves_a_later_conflict_open() {
+    let mut note = Note::new("text");
+    note.type_letter();
+    note.enter_conflict();
+    let chosen = submitted_modes(note.io().resolve(false).unwrap())[0];
+    let receipt = observed(&note, ExternalFileState::Missing);
+    let _ = note.io().on_receipt(receipt, 0);
+    note.enter_conflict();
+    assert!(!note.persistence.keep_local_in_progress());
+    let receipt = note.saved_receipt(chosen);
+    let _ = note.io().on_receipt(receipt, 0);
+    assert!(note.persistence.conflict().is_some());
+}
+
+/// The same version reported again, by the watcher or by an earlier save, leaves the choice
+/// standing; another version ends it and nothing is submitted over that one.
+#[test]
+fn only_another_version_ends_a_pending_choice() {
+    let mut note = Note::new("text");
+    note.type_letter();
+    note.enter_conflict();
+    let _ = note.io().resolve(false).unwrap();
+    let receipt = observed(&note, present("outside"));
+    let _ = note.io().on_receipt(receipt, 0);
+    assert!(note.persistence.keep_local_in_progress());
+
+    let receipt = observed(&note, present("changed again"));
+    assert_eq!(submitted_modes(note.io().on_receipt(receipt, 0)), []);
+    assert!(!note.persistence.keep_local_in_progress());
+    assert!(note.persistence.conflict().is_some());
+}
+
+/// A conflict with a file that cannot be loaded also opens over a clean note. The text the user
+/// chose to keep there is not replaced by the next readable version, however often it is seen.
+#[test]
+fn keep_local_on_a_clean_note_is_not_answered_by_a_reload() {
+    let mut note = Note::new("text");
+    let too_large = ExternalFileState::TooLarge { bytes: 99 };
+    let receipt = observed(&note, too_large);
+    let _ = note.io().on_receipt(receipt, 0);
+    assert!(note.persistence.conflict().is_some());
+    let _ = note.io().resolve(false).unwrap();
+
+    let receipt = conflict_receipt(&note, present("another"));
+    let _ = note.io().on_receipt(receipt, 0);
+    assert!(!note.persistence.keep_local_in_progress());
+    for _ in 0..2 {
+        assert!(note.persistence.conflict().is_some());
+        assert_eq!(note.editor.view().text, "text");
+        let receipt = observed(&note, present("another"));
+        let _ = note.io().on_receipt(receipt, 0);
+    }
+}
+
+/// SplitMix64 with a fixed seed: the interleavings are the same in every run.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, bound: u64) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut value = self.0;
+        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (value ^ (value >> 31)) % bound
+    }
+}
+
+/// What identifies a version of the file. A file over the size limit is never read, so two of the
+/// same length cannot be told apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Version {
+    Content(DiskFingerprint),
+    Missing,
+    TooLarge(u64),
+}
+
+fn version(state: &ExternalFileState) -> Version {
+    match state {
+        ExternalFileState::Present(fact) => Version::Content(fact.fingerprint),
+        ExternalFileState::InvalidUtf8 { fingerprint } => Version::Content(*fingerprint),
+        ExternalFileState::Missing => Version::Missing,
+        ExternalFileState::TooLarge { bytes } => Version::TooLarge(*bytes),
+    }
+}
+
+/// Whether a save in `mode` replaces what the disk holds.
+fn publishes(disk: &ExternalFileState, mode: PersistMode) -> bool {
+    crate::flow::guarded_publish_verdict(disk, mode) != crate::flow::PublishVerdict::Conflict
+}
+
+/// The note with a disk of versions behind it, and the worker between them: one latest pending
+/// save, receipts delivered in the order the worker produced them.
+struct World {
+    note: Note,
+    disk: ExternalFileState,
+    history: Vec<ExternalFileState>,
+    pending: Option<PersistRequest>,
+    saving: bool,
+    receipts: std::collections::VecDeque<(NoteReceipt, Option<Version>)>,
+    /// Versions the app wrote or took into the document, and versions the user chose to
+    /// overwrite. Neither is read from a request.
+    known: Vec<Version>,
+    chosen: Vec<Version>,
+    choice: Option<Version>,
+    external_writes: u32,
+    trace: Vec<String>,
+}
+
+impl World {
+    fn new() -> Self {
+        let mut note = Note::new("text");
+        let generation = note.generation();
+        note.editor
+            .acknowledge_persisted(generation, hash_bytes(b"text"))
+            .unwrap();
+        Self {
+            note,
+            disk: present("text"),
+            history: Vec::new(),
+            pending: None,
+            saving: false,
+            receipts: Default::default(),
+            known: vec![Version::Content(hash_bytes(b"text"))],
+            chosen: Vec::new(),
+            choice: None,
+            external_writes: 0,
+            trace: Vec::new(),
+        }
+    }
+
+    fn conflict(&self) -> Option<Version> {
+        self.note
+            .persistence
+            .conflict()
+            .map(|conflict| version(&conflict.external))
+    }
+
+    fn external_write(&mut self, random: &mut Random) {
+        self.external_writes += 1;
+        let number = self.external_writes;
+        let next = match random.below(6) {
+            0 => ExternalFileState::Missing,
+            1 => ExternalFileState::InvalidUtf8 {
+                fingerprint: hash_bytes(&number.to_le_bytes()),
+            },
+            // Two lengths, so that one too large file can follow another of the same length.
+            2 => ExternalFileState::TooLarge {
+                bytes: 9_000_000 + random.below(2),
+            },
+            // An earlier version comes back.
+            3 if !self.history.is_empty() => {
+                let back = random.below(self.history.len() as u64) as usize;
+                self.history[back].clone()
+            }
+            _ => present(&format!("outside {number}")),
+        };
+        self.history.push(std::mem::replace(&mut self.disk, next));
+    }
+
+    fn sample(&mut self) {
+        let receipt = observed(&self.note, self.disk.clone());
+        self.receipts.push_back((receipt, None));
+    }
+
+    /// The worker runs the pending save: the publish happens now, the receipt comes later.
+    fn publish(&mut self, random: &mut Random, may_fail: bool) {
+        if self.saving {
+            return;
+        }
+        let Some(request) = self.pending.take() else {
+            return;
+        };
+        self.saving = true;
+        let generation = request.generation;
+        let failing = if may_fail { random.below(8) } else { 7 };
+        let mut replaced = None;
+        let result = if failing == 0 {
+            Err(failure())
+        } else if publishes(&self.disk, request.mode) {
+            let over = version(&self.disk);
+            assert!(
+                over == Version::Missing
+                    || self.known.contains(&over)
+                    || self.chosen.contains(&over),
+                "overwrote {over:?}, which nobody chose and the app did not know: {:?}",
+                self.trace
+            );
+            replaced = Some(over);
+            let bytes = LoadedDocument::encode_runtime(&request.text, request.line_ending);
+            let loaded = LoadedDocument::from_durable_bytes(&bytes, LineEnding::Lf).unwrap();
+            self.disk = ExternalFileState::Present(loaded.into_external_fact());
+            self.known.push(version(&self.disk));
+            // Published, but not proved durable.
+            if failing == 1 {
+                Err(failure())
+            } else {
+                Ok(PersistResult::Saved {
+                    generation,
+                    fingerprint: hash_bytes(&bytes),
+                    durable_bytes: bytes.len(),
+                })
+            }
+        } else {
+            Ok(PersistResult::Conflict {
+                generation,
+                observed: self.disk.clone(),
+            })
+        };
+        let receipt = NoteReceipt::Save {
+            generation,
+            mode: request.mode,
+            result,
+        };
+        self.receipts.push_back((receipt, replaced));
+    }
+
+    fn take(&mut self, effects: NoteEffects) {
+        for effect in effects {
+            if let NoteEffect::SubmitSave(request) = effect {
+                self.trace.push(format!("submit {:?}", request.mode));
+                self.pending = Some(request);
+            }
+        }
+    }
+
+    fn deliver(&mut self) {
+        let Some((receipt, replaced)) = self.receipts.pop_front() else {
+            return;
+        };
+        let conflict = self.conflict();
+        let base = self.note.editor.view().base_disk_hash.map(Version::Content);
+        let dirty = self.note.editor.view().dirty;
+        // What the receipt says is on disk, or what its save replaced.
+        let seen = match &receipt {
+            NoteReceipt::External {
+                result: Ok(state), ..
+            }
+            | NoteReceipt::Save {
+                result:
+                    Ok(PersistResult::Conflict {
+                        observed: state, ..
+                    }),
+                ..
+            } => Some(version(state)),
+            _ => None,
+        };
+        if matches!(receipt, NoteReceipt::Save { .. }) {
+            // Acknowledging a receipt drops the pending job (`session/io.rs`).
+            self.pending = None;
+            self.saving = false;
+        }
+        self.trace.push(format!("receipt {seen:?} {replaced:?}"));
+        let effects = self.note.io().on_receipt(receipt, 0);
+        self.take(effects);
+        // An open conflict ends only when what it is about is gone: overwritten by a save,
+        // back to what the app knew, missing, or taken into a clean document.
+        if let Some(open) = conflict
+            && self.conflict().is_none()
+        {
+            assert!(
+                replaced == Some(open)
+                    || seen == Some(Version::Missing)
+                    || (seen.is_some() && seen == base)
+                    || (!dirty && seen.is_some()),
+                "the conflict over {open:?} was lost: {:?}",
+                self.trace
+            );
+        }
+    }
+
+    fn check(&mut self) {
+        if let Some(Version::Content(known)) =
+            self.note.editor.view().base_disk_hash.map(Version::Content)
+            && !self.known.contains(&Version::Content(known))
+        {
+            self.known.push(Version::Content(known));
+        }
+        // A pending choice is about the conflict on screen; any other has its own choices.
+        if self.note.persistence.keep_local_in_progress() {
+            assert_eq!(
+                self.conflict(),
+                self.choice,
+                "a choice is pending over another version: {:?}",
+                self.trace
+            );
+        }
+    }
+}
+
+/// External writes, watcher samples, publishes and receipts in random order, among edits, saves
+/// and choices: no version is overwritten that the user did not choose or the app did not know,
+/// an open conflict is not lost, and "keep local" ends once input stops and the queue drains.
+#[test]
+fn keep_local_overwrites_only_the_version_it_was_chosen_on() {
+    for seed in 0..20_000 {
+        let mut random = Random(seed);
+        let mut world = World::new();
+        world.trace.push(format!("seed {seed}"));
+        for _ in 0..60 {
+            let step = random.below(12);
+            world.trace.push(format!("step {step}"));
+            match step {
+                0 => world.note.type_letter(),
+                1 => {
+                    let effects = world.note.io().submit_save(SaveTrigger::Debounce, None);
+                    world.take(effects);
+                }
+                2 => {
+                    let effects = world.note.io().request_save(SaveTrigger::Manual);
+                    world.take(effects);
+                }
+                3 => {
+                    let open = world.conflict();
+                    let pending = world.note.persistence.keep_local_in_progress();
+                    if let Some(effects) = world.note.io().resolve(false) {
+                        if let Some(open) = open
+                            && !pending
+                        {
+                            world.chosen.push(open);
+                            world.choice = Some(open);
+                        }
+                        world.take(effects);
+                    }
+                }
+                4 => {
+                    if let Some(effects) = world.note.io().resolve(true) {
+                        world.take(effects);
+                    }
+                }
+                5 => world.external_write(&mut random),
+                6 => world.sample(),
+                7 | 8 => world.publish(&mut random, true),
+                _ => world.deliver(),
+            }
+            world.check();
+        }
+        for round in 0.. {
+            assert!(round < 20, "the queue does not drain: {:?}", world.trace);
+            world.publish(&mut random, false);
+            if world.receipts.is_empty() {
+                break;
+            }
+            world.deliver();
+            world.check();
+        }
+        assert!(
+            !world.note.persistence.keep_local_in_progress(),
+            "keep local outlived the queue: {:?}",
+            world.trace
+        );
+    }
+}
+
+/// Line endings are normalised once, at the load boundary: a lone `\r` before CRLF is content
+/// (plan 05 #text-encoding-newlines) and is still there in the document and on disk.
+#[test]
+fn a_lone_cr_before_crlf_survives_every_way_a_file_enters_the_document() {
+    let bytes = b"a\r\r\nb";
+    let outside = || {
+        LoadedDocument::from_durable_bytes(bytes, stickymd_core::LineEnding::Crlf)
+            .unwrap()
+            .into_external_fact()
+    };
+    let kept = |note: &Note| {
+        assert_eq!(note.editor.view().text, "a\r\nb");
+        assert_eq!(
+            LoadedDocument::encode_runtime(
+                note.editor.view().text,
+                note.editor.snapshot().line_ending
+            ),
+            bytes
+        );
+    };
+
+    let startup = Note {
+        editor: EditorCoordinator::new(
+            crate::flow::note_startup::document_from_fact(outside()),
+            NoClipboard,
+        ),
+        persistence: PersistenceCoordinator::default(),
+        recovery: RecoveryCoordinator::new(None, None),
+    };
+    kept(&startup);
+
+    let mut reload = Note::new("start");
+    let receipt = observed(&reload, ExternalFileState::Present(outside()));
+    let _ = reload.io().on_receipt(receipt, 0);
+    kept(&reload);
+
+    let mut conflict = Note::new("start");
+    conflict.type_letter();
+    let receipt = observed(&conflict, ExternalFileState::Present(outside()));
+    let _ = conflict.io().on_receipt(receipt, 0);
+    let _ = conflict.io().resolve(true).unwrap();
+    kept(&conflict);
+
+    let mut restored = Note::new("disk");
+    restored.offer_recovery(None);
+    restored.recovery = RecoveryCoordinator::new(
+        Some(RecoveryCandidate {
+            canonical: Some(loaded("disk")),
+            temporary: LoadedDocument::from_durable_bytes(bytes, stickymd_core::LineEnding::Crlf)
+                .unwrap(),
+            temporary_is_newer: true,
+            new_note: stickymd_core::LineEnding::Crlf,
+        }),
+        None,
+    );
+    let _ = restored.io().resolve(true).unwrap();
+    kept(&restored);
 }

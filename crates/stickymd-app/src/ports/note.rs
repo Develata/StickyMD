@@ -10,10 +10,31 @@ use stickymd_core::{
 
 use super::StorageFailure;
 
+/// What a save must still find at the canonical path to replace it. No save is unconditional.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PersistMode {
+    /// The file of this fingerprint, or with `None` no file.
     Guarded { expected: Option<DiskFingerprint> },
-    ForceOverwrite,
+    /// A file over the size limit of this length. Such a file is never read, so another of the
+    /// same length cannot be told apart from it.
+    StillTooLarge { bytes: u64 },
+}
+
+impl PersistMode {
+    /// The mode that replaces exactly what `observed` saw. Two observations are the same version
+    /// of the file, as far as it can be told, when their modes are equal.
+    pub fn expecting(observed: &ExternalFileState) -> Self {
+        match observed {
+            ExternalFileState::Present(fact) => Self::Guarded {
+                expected: Some(fact.fingerprint),
+            },
+            ExternalFileState::InvalidUtf8 { fingerprint } => Self::Guarded {
+                expected: Some(*fingerprint),
+            },
+            ExternalFileState::Missing => Self::Guarded { expected: None },
+            ExternalFileState::TooLarge { bytes } => Self::StillTooLarge { bytes: *bytes },
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -88,8 +109,8 @@ pub enum NoteReceipt {
 /// built, and each call is one complete transaction: the single I/O worker owns the storage, so a
 /// call needs `&mut self` and `Send` but never `Sync`.
 pub trait NoteStorage: Send + 'static {
-    /// Publishes `request` atomically; a `Guarded` request that no longer matches the disk
-    /// returns `PersistResult::Conflict` and writes nothing (see `guarded_publish_verdict`).
+    /// Publishes `request` atomically; a request whose mode no longer matches the disk returns
+    /// `PersistResult::Conflict` and writes nothing (see `guarded_publish_verdict`).
     fn persist(&mut self, request: &PersistRequest) -> Result<PersistResult, StorageFailure>;
 
     /// One stable observation of the canonical note.

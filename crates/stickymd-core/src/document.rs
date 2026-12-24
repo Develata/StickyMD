@@ -40,12 +40,14 @@ pub struct DocumentState {
 }
 
 impl DocumentState {
-    /// Create a clean document from durable content.
+    /// Create a clean document from durable content. `text` is already in the runtime form:
+    /// line endings are normalised once, where the bytes are decoded
+    /// (`LoadedDocument::from_durable_bytes`), and again here a lone `\r` before CRLF would be
+    /// lost. The same holds for the two replacements below.
     pub fn loaded(text: &str, line_ending: LineEnding, disk_hash: Option<Hash32>) -> Self {
-        let internal = LineEnding::to_internal(text);
         Self {
-            managed_ref_counts: scan_managed_asset_references(&internal),
-            store: StringTextStore::new(internal),
+            managed_ref_counts: scan_managed_asset_references(text),
+            store: StringTextStore::new(text.to_owned()),
             generation: Generation::initial(),
             saved_generation: Generation::initial(),
             base_disk_hash: disk_hash,
@@ -321,7 +323,7 @@ impl DocumentState {
             .generation
             .checked_next()
             .ok_or(DocumentError::GenerationExhausted)?;
-        self.store.replace_all(LineEnding::to_internal(text));
+        self.store.replace_all(text.to_owned());
         self.managed_ref_counts = scan_managed_asset_references(self.store.as_str());
         self.line_ending = line_ending;
         self.undo.clear();
@@ -343,7 +345,7 @@ impl DocumentState {
             .generation
             .checked_next()
             .ok_or(DocumentError::GenerationExhausted)?;
-        self.store.replace_all(LineEnding::to_internal(text));
+        self.store.replace_all(text.to_owned());
         self.managed_ref_counts = scan_managed_asset_references(self.store.as_str());
         self.line_ending = line_ending;
         self.undo.clear();
@@ -853,7 +855,7 @@ mod tests {
 
     #[test]
     fn snapshot_includes_line_ending_and_remains_immutable() {
-        let mut doc = DocumentState::loaded("a\r\nb", LineEnding::Crlf, None);
+        let mut doc = DocumentState::loaded("a\nb", LineEnding::Crlf, None);
         let snapshot = doc.snapshot();
         let edit = request(
             &doc,
@@ -874,7 +876,7 @@ mod tests {
     fn reconciliation_is_the_only_external_replacement_gate() {
         let mut doc = DocumentState::loaded("local", LineEnding::Lf, None);
         let generation = doc
-            .replace_from_reconciliation("external\r\ntext", LineEnding::Crlf, hash(7))
+            .replace_from_reconciliation("external\ntext", LineEnding::Crlf, hash(7))
             .unwrap();
         assert_eq!(doc.text(), "external\ntext");
         assert_eq!(doc.generation(), generation);

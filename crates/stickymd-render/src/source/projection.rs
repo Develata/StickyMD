@@ -9,11 +9,13 @@ use cosmic_text::{
     Align, Attrs, AttrsList, Buffer, BufferLine, Family, FontSystem,
     LineEnding as BufferLineEnding, Metrics, Scroll, Shaping, SwashCache, Wrap,
 };
+use std::borrow::Cow;
 use std::ops::Range;
 use stickymd_core::{DocumentSnapshot, Generation, Selection, TextDelta};
 use thiserror::Error;
 
 use super::fonts::{FontSelection, segment_script_runs};
+use super::lines;
 
 const FONT_SIZE_DIP: f32 = 16.0;
 const LINE_HEIGHT_DIP: f32 = 24.8;
@@ -66,6 +68,9 @@ pub struct SourceProjection {
     pub(super) canonical: String,
     pub(super) generation: Generation,
     pub(super) line_starts: Vec<usize>,
+    /// How many characters of `canonical` the layout shows a stand-in for (`lines`); with none,
+    /// offsets in a layout line are offsets in the note's line.
+    pub(super) separators: usize,
     pub(super) width_px: u32,
     pub(super) height_px: u32,
     pub(super) scale_factor: f32,
@@ -109,6 +114,7 @@ impl SourceProjection {
             canonical: String::new(),
             generation: Generation::initial(),
             line_starts: vec![0],
+            separators: 0,
             width_px,
             height_px,
             scale_factor: scale.max(0.5),
@@ -166,6 +172,8 @@ impl SourceProjection {
         delta: &TextDelta,
     ) -> Result<(), SourceProjectionError> {
         self.apply_delta_to_lines(generation, delta)?;
+        self.separators = self.separators + lines::separators(delta.inserted())
+            - lines::separators(delta.deleted());
         self.clamp_scroll_to_end();
         Ok(())
     }
@@ -217,21 +225,14 @@ impl SourceProjection {
         }
 
         let Some(buffer_line) = self.buffer.lines.get(line) else {
-            // cosmic-text may omit a synthetic empty line after a trailing
-            // newline. The canonical delta is still valid, but it cannot be
-            // applied to a line that has no current layout representation.
             return Err(SourceProjectionError::ResyncRequired);
         };
-        let local_range = (range.start - line_start)..(range.end - line_start);
-        if local_range.end > buffer_line.text().len() {
-            return Err(SourceProjectionError::DeltaMismatch);
-        }
-        let mut updated_line = String::with_capacity(
-            buffer_line.text().len() - local_range.len() + delta.inserted().len(),
-        );
-        updated_line.push_str(&buffer_line.text()[..local_range.start]);
-        updated_line.push_str(delta.inserted());
-        updated_line.push_str(&buffer_line.text()[local_range.end..]);
+        let updated_line = [
+            &self.canonical[line_start..range.start],
+            delta.inserted(),
+            &self.canonical[range.end..line_end],
+        ]
+        .concat();
         let attrs = attrs_for_line(&updated_line, &self.fonts);
         let ending = buffer_line.ending();
 
@@ -260,7 +261,7 @@ impl SourceProjection {
         let Some(buffer_line) = self.buffer.lines.get_mut(line) else {
             return Err(SourceProjectionError::DeltaMismatch);
         };
-        buffer_line.set_text(updated_line, ending, attrs);
+        buffer_line.set_text(lines::shown(&updated_line), ending, attrs);
         buffer_line.set_align(Some(Align::Left));
         self.buffer.line_layout(&mut self.font_system, line);
         self.show_from(self.buffer.scroll());
@@ -350,7 +351,7 @@ impl SourceProjection {
         updated_block.push_str(delta.inserted());
         updated_block.push_str(&self.canonical[range.end..affected_end]);
 
-        let parts = updated_block.split('\n').collect::<Vec<_>>();
+        let parts = lines::source_lines(&updated_block).collect::<Vec<_>>();
         let new_line_count = parts.len();
         let old_logical_count = end_line - start_line + 1;
         let mut replacement_starts = Vec::with_capacity(new_line_count);
@@ -442,14 +443,7 @@ impl SourceProjection {
             } else {
                 BufferLineEnding::Lf
             };
-            let mut line = BufferLine::new(
-                text,
-                ending,
-                attrs_for_line(text, &self.fonts),
-                Shaping::Advanced,
-            );
-            line.set_align(Some(Align::Left));
-            line
+            buffer_line(text, ending, &self.fonts)
         });
 
         self.buffer
@@ -513,9 +507,40 @@ impl SourceProjection {
         self.canonical.push_str(&snapshot.text);
         self.generation = snapshot.generation;
         self.line_starts = line_starts(&self.canonical);
+        self.separators = lines::separators(&self.canonical);
         self.configure_buffer();
 
-        set_source_buffer_text(&mut self.buffer, &self.canonical, &self.fonts);
+        // As `set_rich_text` did, a rebuild reuses the lines it replaces: cosmic-text looks for a
+        // line to reshape before every layout, and finds a reused one at the top at once, but
+        // walks the whole note when all of them are new.
+        let mut built = std::mem::take(&mut self.buffer.lines);
+        // Marks the buffer's text as replaced and scrolls to its start.
+        self.buffer
+            .set_text("", &Attrs::new(), Shaping::Advanced, None);
+        let count = self.line_starts.len();
+        built.truncate(count);
+        built.reserve(count - built.len());
+        for (index, text) in lines::source_lines(&self.canonical).enumerate() {
+            let ending = if index + 1 == count {
+                BufferLineEnding::None
+            } else {
+                BufferLineEnding::Lf
+            };
+            match built.get_mut(index) {
+                Some(line) => {
+                    let attrs = attrs_for_line(text, &self.fonts);
+                    line.reset_new(
+                        lines::shown(text).into_owned(),
+                        ending,
+                        attrs,
+                        Shaping::Advanced,
+                    );
+                    line.set_align(Some(Align::Left));
+                }
+                None => built.push(buffer_line(text, ending, &self.fonts)),
+            }
+        }
+        self.buffer.lines = built;
     }
 
     fn configure_buffer(&mut self) {
@@ -536,8 +561,12 @@ pub(super) fn scaled_metrics(scale: f32) -> Metrics {
 }
 
 fn line_starts(text: &str) -> Vec<usize> {
-    std::iter::once(0)
-        .chain(text.match_indices('\n').map(|(index, _)| index + 1))
+    lines::source_lines(text)
+        .scan(0, |next, line| {
+            let start = *next;
+            *next += line.len() + 1;
+            Some(start)
+        })
         .collect()
 }
 
@@ -560,61 +589,41 @@ fn source_default_attrs(fonts: &FontSelection) -> Attrs<'static> {
     })
 }
 
+/// The layout line of one line of the note, `text`, without its LF.
+fn buffer_line(text: &str, ending: BufferLineEnding, fonts: &FontSelection) -> BufferLine {
+    let mut line = BufferLine::new(
+        lines::shown(text),
+        ending,
+        attrs_for_line(text, fonts),
+        Shaping::Advanced,
+    );
+    line.set_align(Some(Align::Left));
+    line
+}
+
+/// The attributes of `lines::shown(text)`.
 fn attrs_for_line(text: &str, fonts: &FontSelection) -> AttrsList {
     let default = source_default_attrs(fonts);
     let mut attrs = AttrsList::new(&default);
-    for run in segment_script_runs(text) {
+    let shown = lines::shown(text);
+    for run in segment_script_runs(&shown) {
         let run_attrs = Attrs::new().family(Family::Name(fonts.family_for(run.class)));
-        attrs.add_span(run.range, &run_attrs);
+        // Most lines are all of the default family, and a span costs every such line an allocation.
+        if run_attrs != default {
+            attrs.add_span(run.range, &run_attrs);
+        }
+    }
+    if let Cow::Owned(_) = shown {
+        lines::space_stand_ins(text, &mut attrs, &default);
     }
     attrs
 }
 
-fn set_source_buffer_text(buffer: &mut Buffer, text: &str, fonts: &FontSelection) {
-    let default = source_default_attrs(fonts);
-    let runs = segment_script_runs(text);
-    buffer.set_rich_text(
-        runs.iter().map(|run| {
-            (
-                &text[run.range.clone()],
-                Attrs::new().family(Family::Name(fonts.family_for(run.class))),
-            )
-        }),
-        &default,
-        Shaping::Advanced,
-        Some(Align::Left),
-    );
-    if text.ends_with('\n')
-        && !buffer
-            .lines
-            .last()
-            .is_some_and(|line| line.text().is_empty() && line.ending() == BufferLineEnding::None)
-    {
-        let mut trailing = BufferLine::new(
-            "",
-            BufferLineEnding::None,
-            attrs_for_line("", fonts),
-            Shaping::Advanced,
-        );
-        trailing.set_align(Some(Align::Left));
-        buffer.lines.push(trailing);
-    } else if let Some(last) = buffer.lines.last_mut() {
-        last.set_ending(BufferLineEnding::None);
-    }
-    if buffer.lines.is_empty() {
-        let mut empty = BufferLine::new(
-            "",
-            BufferLineEnding::None,
-            attrs_for_line("", fonts),
-            Shaping::Advanced,
-        );
-        empty.set_align(Some(Align::Left));
-        buffer.lines.push(empty);
-    }
-}
-
 #[cfg(test)]
 mod initialization_tests;
+
+#[cfg(test)]
+mod separator_tests;
 
 #[cfg(test)]
 mod startup_tests;

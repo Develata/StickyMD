@@ -24,8 +24,7 @@ use stickymd_app::flow::{PublishVerdict, guarded_publish_verdict};
 use stickymd_app::ports::{
     AssetPasteCompletion, AssetPasteFailure, AssetPasteRequest, AssetReconcileReport,
     AssetSyncRequest, ConfigStorage, ExportCompletion, ExportRequest, ExportSink, FailureKind,
-    ManagedAssetStore, NoteStorage, PersistMode, PersistRequest, PersistResult, PreserveOutcome,
-    StorageFailure,
+    ManagedAssetStore, NoteStorage, PersistRequest, PersistResult, PreserveOutcome, StorageFailure,
 };
 use stickymd_core::{
     ExternalFileState, LoadedDocument, ManagedAssetLocation, PreserveExpectation, hash_bytes,
@@ -112,14 +111,12 @@ impl NoteStorage for PortableDiskPorts {
             .map_err(|error| failed("create", &self.note_dir, error))?;
         let bytes = LoadedDocument::encode_runtime(&request.text, request.line_ending);
         fs::write(&temporary, &bytes).map_err(|error| failed("write", &temporary, error))?;
-        if let PersistMode::Guarded { expected } = request.mode {
-            let observed = observe_note(&target)?;
-            if guarded_publish_verdict(&observed, expected) == PublishVerdict::Conflict {
-                return Ok(PersistResult::Conflict {
-                    generation: request.generation,
-                    observed,
-                });
-            }
+        let observed = observe_note(&target)?;
+        if guarded_publish_verdict(&observed, request.mode) == PublishVerdict::Conflict {
+            return Ok(PersistResult::Conflict {
+                generation: request.generation,
+                observed,
+            });
         }
         fs::rename(&temporary, &target).map_err(|error| failed("publish", &target, error))?;
         Ok(PersistResult::Saved {
@@ -237,6 +234,7 @@ pub fn unique_temp_dir(label: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use stickymd_app::ports::PersistMode;
     use stickymd_core::{Generation, LineEnding};
 
     use super::*;
@@ -311,5 +309,65 @@ mod tests {
         assert_eq!(moved.len(), 1);
         assert!(moved[0].starts_with("note.invalid-"), "{moved:?}");
         fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod body_cr_tests {
+    use stickymd_app::ports::PersistMode;
+    use stickymd_core::{
+        CursorSnapshot, DocumentState, EditKind, EditMeta, EditRequest, Generation,
+    };
+
+    use super::*;
+
+    fn load(disk: &mut PortableDiskPorts) -> DocumentState {
+        let ExternalFileState::Present(fact) = disk.observe().unwrap() else {
+            panic!("the note is there");
+        };
+        DocumentState::loaded(&fact.text, fact.line_ending, Some(fact.fingerprint))
+    }
+
+    /// A CR that is part of the text, before a line break of a file written with LF, is still
+    /// there after the note is edited, saved and loaded again.
+    #[test]
+    fn a_body_cr_in_an_lf_file_survives_an_edit_and_a_reload() {
+        let root = std::env::temp_dir().join(format!(
+            "stickymd-body-cr-{}-{}",
+            std::process::id(),
+            Generation::initial().value()
+        ));
+        let mut disk = PortableDiskPorts::new(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(disk.note_file(), b"a\r\r\nb\nc\nd").unwrap();
+
+        let mut document = load(&mut disk);
+        let end = document.text().len();
+        document
+            .edit(EditRequest::new(
+                document.generation(),
+                end..end,
+                "!",
+                CursorSnapshot::caret(end),
+                CursorSnapshot::caret(end + 1),
+                EditMeta::new(EditKind::Typing, 1),
+            ))
+            .unwrap();
+        let snapshot = document.snapshot();
+        let saved = disk
+            .persist(&PersistRequest {
+                generation: snapshot.generation,
+                text: snapshot.text,
+                line_ending: snapshot.line_ending,
+                mode: PersistMode::Guarded {
+                    expected: Some(hash_bytes(b"a\r\r\nb\nc\nd")),
+                },
+            })
+            .unwrap();
+        let reloaded = load(&mut disk);
+        fs::remove_dir_all(&root).unwrap();
+
+        assert!(matches!(saved, PersistResult::Saved { .. }));
+        assert_eq!(reloaded.text(), "a\r\nb\nc\nd!");
     }
 }

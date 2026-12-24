@@ -225,11 +225,17 @@ impl<'a, C: ClipboardPort> AssetIo<'a, C> {
         let mut steps = Vec::new();
         let matched_request = self.assets.sync_request_id == Some(request_id);
         let quit_request = self.assets.quit_sync_request_id == Some(request_id);
+        // Syncs are answered in the order submitted, so a later receipt first means the quit's
+        // request was replaced in the worker's mailbox and will never be answered.
+        let quit_replaced = self
+            .assets
+            .quit_sync_request_id
+            .is_some_and(|quit| request_id > quit);
         if matched_request {
             self.assets.sync_in_flight = false;
             self.assets.sync_request_id = None;
         }
-        if quit_request {
+        if quit_request || quit_replaced {
             self.assets.quit_sync_request_id = None;
         }
         let succeeded = result.is_ok();
@@ -259,6 +265,9 @@ impl<'a, C: ClipboardPort> AssetIo<'a, C> {
         }
         if quit_request {
             steps.push(AssetStep::QuitBarrier { succeeded });
+        } else if quit_replaced {
+            // The final cleanup is left to the next startup, which runs it anyway.
+            steps.push(AssetStep::QuitBarrier { succeeded: false });
         } else if matched_request {
             steps.push(AssetStep::PasteSettled);
         }

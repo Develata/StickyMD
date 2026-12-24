@@ -4,6 +4,7 @@
 
 mod fonts;
 mod geometry;
+mod lines;
 mod paint;
 mod projection;
 mod rendering;
