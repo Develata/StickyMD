@@ -63,6 +63,8 @@ pub(crate) struct Options {
     pub(crate) selection: Selection,
     pub(crate) ci: bool,
     pub(crate) ci_shard: Option<CiShard>,
+    /// The performance shard leaves governance to the tests shard of the same CI run.
+    pub(crate) governance_in_tests_shard: bool,
     pub(crate) performance: bool,
     pub(crate) runtime: bool,
     pub(crate) resources: bool,
@@ -99,6 +101,7 @@ impl Options {
             selection,
             ci: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             performance: false,
             runtime: false,
             resources: false,
@@ -122,6 +125,7 @@ impl Options {
                             .ok_or_else(|| "`--ci-shard` requires a value".to_owned())?,
                     )?);
                 }
+                "--governance-in-tests-shard" => options.governance_in_tests_shard = true,
                 "--performance" => options.performance = true,
                 "--runtime" => options.runtime = true,
                 "--resources" => options.resources = true,
@@ -163,6 +167,11 @@ impl Options {
             && (!options.ci || !matches!(options.selection, Selection::All))
         {
             return Err("`--ci-shard` requires `all --ci`".to_owned());
+        }
+        if options.governance_in_tests_shard && options.ci_shard != Some(CiShard::Performance) {
+            return Err(
+                "`--governance-in-tests-shard` requires `--ci-shard=performance`".to_owned(),
+            );
         }
         if options.resource_module.is_some()
             && (!options.resources
@@ -273,7 +282,7 @@ impl Options {
     }
 
     pub(crate) const fn usage() -> &'static str {
-        "usage: stickymd-smoke phase <00..19|11-b> [--performance|--runtime|--resources [--resource-module=<source-preview|math|images|window|zoom>] [--resource-resume [--resource-plan] [--resource-failure-first]]|--release|--package] [--json] [--evidence-file=<path>]\n       stickymd-smoke all [--ci [--ci-shard=<tests|performance>]|--performance|--runtime|--resources [--resource-module=<source-preview|math|images|window|zoom>]|--release|--package] [--json] [--evidence-file=<path>]\n       stickymd-smoke modules list | modules run <module[,module...]|all> [--mode=tests|performance|all] [--plan]\n       stickymd-smoke contract-probe\n       stickymd-smoke package-path --directory <directory>\n       stickymd-smoke dev-check [--plan] [--mode=tests|performance|all]\n       stickymd-smoke timings --input <json-or-log> [--input <path> ...] [--json]\n       stickymd-smoke startup-details --trace <v2-path> --details <sidecar-path> [--json]\n       stickymd-smoke phase-entry[-plan] <00..19|11-b|all> [--Parameter=value]\n       stickymd-smoke release <workspace-version|verify-promoted|verify-package|verify-workflow|verify-attachments|verify-release-set|verify-remote-state|platform-inputs|verify-reuse|macos-verify-package|macos-verify-artifact|macos-promote|macos-candidate|macos-source-tests|macos-ready> [options]; see tools/stickymd-smoke/README.md
+        "usage: stickymd-smoke phase <00..19|11-b> [--performance|--runtime|--resources [--resource-module=<source-preview|math|images|window|zoom>] [--resource-resume [--resource-plan] [--resource-failure-first]]|--release|--package] [--json] [--evidence-file=<path>]\n       stickymd-smoke all [--ci [--ci-shard=<tests|performance> [--governance-in-tests-shard]]|--performance|--runtime|--resources [--resource-module=<source-preview|math|images|window|zoom>]|--release|--package] [--json] [--evidence-file=<path>]\n       stickymd-smoke modules list | modules run <module[,module...]|all> [--mode=tests|performance|all] [--plan]\n       stickymd-smoke contract-probe\n       stickymd-smoke package-path --directory <directory>\n       stickymd-smoke dev-check [--plan] [--mode=tests|performance|all]\n       stickymd-smoke timings --input <json-or-log> [--input <path> ...] [--json]\n       stickymd-smoke startup-details --trace <v2-path> --details <sidecar-path> [--json]\n       stickymd-smoke phase-entry[-plan] <00..19|11-b|all> [--Parameter=value]\n       stickymd-smoke release <workspace-version|verify-promoted|verify-package|verify-workflow|verify-attachments|verify-release-set|verify-remote-state|platform-inputs|verify-reuse|macos-verify-package|macos-verify-artifact|macos-promote|macos-candidate|macos-source-tests|macos-ready> [options]; see tools/stickymd-smoke/README.md
        (building release bytes: stickymd-package; see tools/stickymd-package/README.md)"
     }
 }

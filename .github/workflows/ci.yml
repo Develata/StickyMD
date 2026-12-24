@@ -161,11 +161,13 @@ jobs:
           CI_FULL: ${{ matrix.full }}
           CI_MODULE: ${{ matrix.module }}
           CI_MODE: ${{ matrix.mode }}
+          CI_SHARD_ARGS: ${{ toJSON(matrix.shard_args) }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
           $log = Join-Path $env:RUNNER_TEMP 'headless.log'
           if ($env:CI_FULL -eq 'true') {
-            & cargo run --quiet -p stickymd-smoke --locked -- all --ci "--ci-shard=$env:CI_MODE" --json 2>&1 | Tee-Object -FilePath $log
+            $shard = @($env:CI_SHARD_ARGS | ConvertFrom-Json -ErrorAction Stop)
+            & cargo run --quiet -p stickymd-smoke --locked -- all --ci "--ci-shard=$env:CI_MODE" --json @shard 2>&1 | Tee-Object -FilePath $log
           } else {
             & cargo run --quiet -p stickymd-smoke --locked -- modules run $env:CI_MODULE "--mode=$env:CI_MODE" 2>&1 | Tee-Object -FilePath $log
           }

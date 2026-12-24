@@ -134,7 +134,9 @@ This development filter is never set by CI or by the durable full-matrix receipt
 
 `-Ci` runs every headless check, including the Release performance entry
 points. Stable hard thresholds may fail CI; machine-specific measurements are
-diagnostic only. `-Performance` reruns the same measurements explicitly on a
+diagnostic only. The full CI matrix runs the governance task in its tests shard
+only, by passing `--governance-in-tests-shard` to the performance shard; a shard
+run without that option keeps the check. `-Performance` reruns the same measurements explicitly on a
 local machine. `-Runtime` creates native windows and remains local-only. The
 CLI rejects combining either explicit local mode with `-Ci`.
 

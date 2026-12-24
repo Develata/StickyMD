@@ -93,6 +93,32 @@ fn ci_shards_are_explicit_and_require_the_all_ci_contract() {
     let performance = Options::parse(args(&["all", "--ci", "--ci-shard=performance"]))
         .expect("performance CI shard");
     assert_eq!(performance.ci_shard, Some(CiShard::Performance));
+    assert!(!performance.governance_in_tests_shard);
+    let parse = |arguments: &[&str]| {
+        Options::parse(arguments.iter().map(|argument| (*argument).to_owned()))
+    };
+    assert!(
+        parse(&[
+            "all",
+            "--ci",
+            "--ci-shard=performance",
+            "--governance-in-tests-shard"
+        ])
+        .unwrap()
+        .governance_in_tests_shard
+    );
+    for rejected in [
+        &["all", "--ci", "--governance-in-tests-shard"][..],
+        &[
+            "all",
+            "--ci",
+            "--ci-shard=tests",
+            "--governance-in-tests-shard",
+        ],
+        &["phase", "00", "--governance-in-tests-shard"],
+    ] {
+        assert!(parse(rejected).is_err(), "{rejected:?}");
+    }
     assert!(
         Options::parse(args(&["all", "--ci-shard=tests"]))
             .expect_err("shard without CI")

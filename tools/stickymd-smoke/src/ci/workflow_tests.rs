@@ -91,7 +91,13 @@ fn ci_workflow_wires_all_selected_lanes_and_fails_closed_at_the_aggregate_gate()
     let headless = job(&workflow, "windows-headless");
     assert!(headless.contains("matrix: ${{ fromJSON(needs.plan.outputs.windows_matrix) }}"));
     assert!(headless.contains("fail-fast: false"));
-    assert!(headless.contains("-- all --ci \"--ci-shard=$env:CI_MODE\" --json"));
+    assert!(headless.contains("-- all --ci \"--ci-shard=$env:CI_MODE\" --json @shard 2>&1"));
+    // Which shard leaves governance out is the Rust projection's choice; the step forwards it.
+    assert!(headless.contains("CI_SHARD_ARGS: ${{ toJSON(matrix.shard_args) }}"));
+    assert!(
+        headless.contains("$shard = @($env:CI_SHARD_ARGS | ConvertFrom-Json -ErrorAction Stop)")
+    );
+    assert!(!workflow.contains("--governance-in-tests-shard"));
     assert!(headless.contains("-- modules run $env:CI_MODULE \"--mode=$env:CI_MODE\""));
     assert!(headless.contains("exit $LASTEXITCODE"));
     assert!(headless.contains("$PSNativeCommandUseErrorActionPreference = $false"));

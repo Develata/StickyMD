@@ -910,7 +910,10 @@ fn run_runtime(
 
 fn build_plan(options: &Options) -> Result<Vec<Task>, String> {
     let mut tasks = Vec::new();
-    push_unique(&mut tasks, governance());
+    // Only CI, which schedules the tests shard beside this one, leaves it out.
+    if !options.governance_in_tests_shard {
+        push_unique(&mut tasks, governance());
+    }
     if options.performance || options.runtime || options.resources {
         push_unique(&mut tasks, qualification_environment());
     }
@@ -1844,6 +1847,7 @@ mod tests {
                 selection: Selection::All,
                 ci: true,
                 ci_shard: None,
+                governance_in_tests_shard: false,
                 performance: false,
                 runtime: false,
                 resources: false,
@@ -1908,6 +1912,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -1957,6 +1962,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -1991,6 +1997,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2043,6 +2050,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2063,6 +2071,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2082,6 +2091,25 @@ mod tests {
             .chain(performance.iter())
             .map(super::Task::id)
             .collect();
+        assert_eq!(union, full);
+        // CI leaves governance to the tests shard; a shard run on its own keeps it.
+        let governance = |plan: &[super::Task]| plan.contains(&super::Task::Governance);
+        assert!(governance(&tests) && governance(&performance));
+        let in_ci = build_plan(&Options {
+            governance_in_tests_shard: true,
+            ..options(Some(CiShard::Performance))
+        })
+        .expect("performance shard beside the tests shard");
+        assert!(!governance(&in_ci));
+        assert_eq!(
+            in_ci,
+            performance
+                .iter()
+                .filter(|task| **task != super::Task::Governance)
+                .cloned()
+                .collect::<Vec<_>>()
+        );
+        let union: BTreeSet<_> = tests.iter().chain(&in_ci).map(super::Task::id).collect();
         assert_eq!(union, full);
         assert!(tests.iter().any(|task| task.id() == TaskId::WorkspaceTests));
         assert!(!tests.iter().any(|task| {
@@ -2126,6 +2154,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: Some(ResourceModule::Window),
             resource_resume: false,
             resource_plan: false,
@@ -2153,6 +2182,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2173,6 +2203,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2241,6 +2272,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2315,6 +2347,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2366,6 +2399,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2433,6 +2467,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2484,6 +2519,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2526,6 +2562,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2550,6 +2587,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2574,6 +2612,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2597,6 +2636,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2620,6 +2660,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2654,6 +2695,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2691,6 +2733,7 @@ mod tests {
             package: true,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2725,6 +2768,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
