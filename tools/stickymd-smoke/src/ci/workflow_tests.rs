@@ -72,6 +72,7 @@ fn ci_workflow_wires_all_selected_lanes_and_fails_closed_at_the_aggregate_gate()
     assert!(mac.contains("@($env:CI_MAC_LINT_ARGS | ConvertFrom-Json -ErrorAction Stop)"));
     assert!(mac.contains("@($env:CI_MAC_TEST_ARGS | ConvertFrom-Json -ErrorAction Stop)"));
     assert!(!mac.contains("continue-on-error"));
+    assert!(mac.contains("cargo run --quiet -p stickymd-smoke --locked -- phase 00 --json"));
     for package in ["stickymd-mac", "stickymd-posix"] {
         assert!(
             !mac.contains(package),

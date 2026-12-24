@@ -253,6 +253,9 @@ jobs:
           $arguments = @($env:CI_MAC_TEST_ARGS | ConvertFrom-Json -ErrorAction Stop)
           & cargo @arguments
           exit $LASTEXITCODE
+      # The product boundary check builds the macOS release closure only on macOS.
+      - name: Governance on macOS
+        run: cargo run --quiet -p stickymd-smoke --locked -- phase 00 --json
 
   result:
     name: CI result
