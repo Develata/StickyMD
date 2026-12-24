@@ -51,9 +51,10 @@ impl<H: Host> DesktopShell<H> {
         }
     }
 
-    /// Drops the note's composition, a held one too: the input it would be written by is gone.
+    /// Drops the note's composition, a held one too: a key cancelled it, or the input it would be
+    /// written by is gone.
     pub(super) fn drop_composition(&mut self) {
-        self.app.editor.cancel_preedit();
+        self.with_session(|app, _, out| app.cancel_composition(out));
         self.sync_preedit();
     }
 

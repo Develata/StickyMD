@@ -13,7 +13,7 @@ use winit::keyboard::{KeyCode, ModifiersState};
 
 use super::headless_tests::{HeadlessApp, TestClock, clocked_fixture_with};
 use super::keyboard_owner_tests::{
-    compose_in_note as compose, in_view, note, plain, press_key, shown,
+    commit_in_note, compose_in_note as compose, in_view, note, plain, press_key, shown,
 };
 use crate::input::Keymap;
 use crate::scroll::ScrollPane;
@@ -560,7 +560,8 @@ fn enter_in_a_numbered_list_renumbers_nothing_below() {
     assert_eq!(note(&app), "1. a\n2. \n2. b\n3. c");
 }
 
-/// A composition keeps every editing key: none of them changes the note, the caret or the view.
+/// A composition keeps every editing key: none of them changes the note, the caret or the view,
+/// also when the caret was scrolled out of it.
 #[test]
 fn a_composition_keeps_the_editing_keys() {
     let text = format!("- item one\n{}", "line\n".repeat(200));
@@ -578,18 +579,33 @@ fn a_composition_keeps_the_editing_keys() {
         (NONE, KeyCode::PageUp),
         (SHIFT, KeyCode::PageDown),
         (NONE, KeyCode::ArrowDown),
+        (NONE, KeyCode::ArrowUp),
+        (NONE, KeyCode::ArrowLeft),
+        (SHIFT, KeyCode::ArrowRight),
         (NONE, KeyCode::Home),
+        (NONE, KeyCode::End),
+        (CTRL, KeyCode::Home),
+        (CTRL, KeyCode::End),
         (CTRL, KeyCode::KeyA),
     ] {
         let mut app = drawn(in_view(&text, ViewMode::Source));
         app.app.editor.selection = Selection::caret(6);
         compose(&mut app);
+        app.scroll_pane_by(ScrollPane::Source, 1_500.0);
         let view = app.projection.as_ref().unwrap().scroll();
+        assert!(view.line > 10);
         press_key(&mut app, modifiers, code, None);
         assert_eq!(note(&app), text, "{code:?}");
         assert_eq!(app.app.editor.selection, Selection::caret(6), "{code:?}");
         assert_eq!(app.projection.as_ref().unwrap().scroll(), view, "{code:?}");
         assert!(app.app.editor.is_composing(), "{code:?}");
+        commit_in_note(&mut app, "你");
+        assert_eq!(
+            note(&app),
+            format!("- item你 one\n{}", "line\n".repeat(200))
+        );
+        app.dispatch(stickymd_app::instruction::AppIntent::Undo);
+        assert_eq!(note(&app), text, "{code:?}");
     }
 }
 

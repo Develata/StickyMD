@@ -41,6 +41,8 @@ impl<H: Host> DesktopShell<H> {
                 self.undo_or_cancel(false);
                 return;
             }
+            // A composition keeps every other key: nothing moves, the viewport neither.
+            _ if self.app.editor.is_composing() => return,
             Some(KeyCommand::DocumentBoundary { end }) => {
                 self.app.editor.move_document_boundary(text_len, end, shift);
                 self.after_presentation_change();
@@ -133,36 +135,32 @@ impl<H: Host> DesktopShell<H> {
                 return;
             }
             Some(KeyCode::Enter) | Some(KeyCode::NumpadEnter) => {
-                if !self.app.editor.is_composing() {
-                    self.dispatch(AppIntent::InsertNewline {
-                        expected_generation: generation,
-                        selection: self.app.editor.selection,
-                        timestamp_ms,
-                    });
-                }
+                self.dispatch(AppIntent::InsertNewline {
+                    expected_generation: generation,
+                    selection: self.app.editor.selection,
+                    timestamp_ms,
+                });
                 return;
             }
             Some(KeyCode::Tab) => {
-                if !self.app.editor.is_composing() {
-                    let selection = self.app.editor.selection;
-                    self.dispatch(if shift || selection.anchor != selection.active {
-                        AppIntent::ShiftLines {
-                            expected_generation: generation,
-                            selection,
-                            shift: if shift {
-                                LineShift::Outdent
-                            } else {
-                                LineShift::Indent
-                            },
-                            timestamp_ms,
-                        }
-                    } else {
-                        // Not typing: Tab is an undo step of its own.
-                        self.app
-                            .editor
-                            .insert(generation, INDENT, EditKind::Other, timestamp_ms)
-                    });
-                }
+                let selection = self.app.editor.selection;
+                self.dispatch(if shift || selection.anchor != selection.active {
+                    AppIntent::ShiftLines {
+                        expected_generation: generation,
+                        selection,
+                        shift: if shift {
+                            LineShift::Outdent
+                        } else {
+                            LineShift::Indent
+                        },
+                        timestamp_ms,
+                    }
+                } else {
+                    // Not typing: Tab is an undo step of its own.
+                    self.app
+                        .editor
+                        .insert(generation, INDENT, EditKind::Other, timestamp_ms)
+                });
                 return;
             }
             _ => {}
@@ -208,7 +206,7 @@ impl<H: Host> DesktopShell<H> {
                 selection: self.app.editor.selection,
             }),
             ClipboardAlias::Cut => {
-                self.app.editor.cancel_preedit();
+                self.drop_composition();
                 self.dispatch(AppIntent::CutSelection {
                     expected_generation: generation,
                     selection: self.app.editor.selection,
@@ -216,7 +214,7 @@ impl<H: Host> DesktopShell<H> {
                 });
             }
             ClipboardAlias::Paste => {
-                self.app.editor.cancel_preedit();
+                self.drop_composition();
                 self.dispatch(AppIntent::PasteClipboard {
                     expected_generation: generation,
                     selection: self.app.editor.selection,
@@ -228,7 +226,7 @@ impl<H: Host> DesktopShell<H> {
 
     fn undo_or_cancel(&mut self, undo: bool) {
         if self.app.editor.is_composing() {
-            self.app.editor.cancel_preedit();
+            self.drop_composition();
             self.after_presentation_change();
         } else {
             self.dispatch(if undo {
@@ -243,9 +241,6 @@ impl<H: Host> DesktopShell<H> {
     /// the caret keeps its place in it. With no page left to turn the caret goes to the end of the
     /// document on that side (plan 07 #common-editing).
     fn move_page(&mut self, down: bool, extend: bool) {
-        if self.app.editor.is_composing() {
-            return;
-        }
         let Some(pane) = self.view_geometry().and_then(|geometry| geometry.source) else {
             return;
         };
@@ -275,9 +270,6 @@ impl<H: Host> DesktopShell<H> {
     }
 
     fn move_vertical(&mut self, direction: i32, extend: bool) {
-        if self.app.editor.is_composing() {
-            return;
-        }
         let Some(projection) = &self.projection else {
             return;
         };

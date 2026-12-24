@@ -46,6 +46,9 @@ All notable changes are recorded here.
 - Text composed over a selection replaces only what was selected when the composition began, and nothing once the note
   changed outside. Before, a reload, the `$` button, Select All or a drag still held during the composition could make it
   replace other text, even the whole note.
+- Cancelling a composition with Esc, undo, redo, cut or paste, or by hiding the note, also ends it in the input method;
+  before, text it still committed could replace what was selected by then. The caret keys, Select All and a held drag no
+  longer scroll the source view during a composition.
 
 ## 0.3.0 - 2026-12-20
 

@@ -9,16 +9,17 @@ use std::time::{Duration, Instant};
 
 use stickymd_app::config::ViewMode;
 use stickymd_app::flow::window::state::WindowEffect;
-use stickymd_app::instruction::PreviewIntent;
+use stickymd_app::instruction::{AppIntent, PreviewIntent};
 use stickymd_app::ports::{PreviewCompletion, PreviewViewport};
 use stickymd_render::preview::PreviewPipeline;
 use stickymd_render::source::SourceProjection;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
-use winit::event::{ElementState, MouseButton};
+use winit::event::{ElementState, Ime, MouseButton};
 
 use crate::geometry::PaneRect;
 use crate::scroll::{ScrollPane, autoscroll_pixels, overshoot};
 use crate::shell::headless_tests::{HeadlessApp, TestClock, clocked_fixture_with};
+use crate::shell::keyboard_owner_tests::{commit_in_note, compose_in_note};
 use crate::testing::HostCall;
 
 const VIEW: PhysicalSize<u32> = PhysicalSize::new(800, 300);
@@ -709,4 +710,63 @@ fn split_sync_moves_the_peer_and_the_ticks_still_stop() {
         );
         assert!(app.preview_dragging || app.app.editor.dragging_selection);
     }
+}
+
+/// A composition over a held Source drag: no tick scrolls either pane or wakes the loop. When it
+/// ends the drag goes on, until the release.
+#[test]
+fn a_source_drag_rests_while_the_note_composes() {
+    let (mut app, clock) = split();
+    app.app
+        .config
+        .update(|config| config.split_scroll_sync = true)
+        .unwrap();
+    let text = app.app.coordinator.view().text.to_owned();
+    let rect = rect(&app, ScrollPane::Source);
+    press(&mut app, at(rect, 20.0, f64::from(rect.y) + 10.0));
+    move_to(&mut app, at(rect, 40.0, f64::from(rect.y) + 40.0));
+    let selected = selection(&app, ScrollPane::Source);
+    assert_ne!(selected.0, selected.1);
+    compose_in_note(&mut app);
+    move_to(&mut app, at(rect, 40.0, f64::from(VIEW.height) + 60.0));
+    let shown = PANES.map(|pane| offset(&mut app, pane));
+    for tick in 1..=6 {
+        pass(&mut app, &clock, ScrollPane::Source, tick * 16);
+        assert_eq!(
+            PANES.map(|pane| offset(&mut app, pane)),
+            shown,
+            "tick {tick}"
+        );
+        assert_eq!(app.drag_autoscroll_wake_ms(), None, "tick {tick}");
+    }
+    assert_eq!(selection(&app, ScrollPane::Source), selected);
+    // The composition is cancelled by the input method: the still pointer scrolls again.
+    app.handle_ime(Ime::Preedit(String::new(), None));
+    assert!(app.drag_autoscroll_wake_ms().is_some());
+    pass(&mut app, &clock, ScrollPane::Source, 7 * 16);
+    assert!(offset(&mut app, ScrollPane::Source) > shown[0]);
+    assert!(selection(&app, ScrollPane::Source).1 > selected.1);
+    // The next one is committed, and the release ends the drag.
+    compose_in_note(&mut app);
+    commit_in_note(&mut app, "你");
+    let committed = app.app.editor.selection;
+    assert!(committed.is_collapsed());
+    app.handle_mouse_button(ElementState::Released, MouseButton::Left);
+    assert!(!dragging(&app, ScrollPane::Source));
+    assert_eq!(app.drag_autoscroll_wake_ms(), None);
+    app.dispatch(AppIntent::Undo);
+    assert_eq!(app.app.coordinator.view().text, text);
+}
+
+/// A drag in Preview goes on over the composition its press holds.
+#[test]
+fn a_preview_drag_scrolls_over_a_held_composition() {
+    let (mut app, clock) = split();
+    compose_in_note(&mut app);
+    let rect = rect(&app, ScrollPane::Preview);
+    press(&mut app, at(rect, 20.0, f64::from(rect.y) + 10.0));
+    assert!(app.app.editor.holds_composition());
+    move_to(&mut app, at(rect, 40.0, f64::from(VIEW.height) + 60.0));
+    pass(&mut app, &clock, ScrollPane::Preview, 16);
+    assert!(offset(&mut app, ScrollPane::Preview) > 0.0);
 }

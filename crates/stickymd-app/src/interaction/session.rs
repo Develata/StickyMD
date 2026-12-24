@@ -34,6 +34,13 @@ pub enum ImeSignal {
     Commit(String),
 }
 
+impl ImeSignal {
+    /// A composition is going on: an empty preedit ends one.
+    fn composes(&self) -> bool {
+        matches!(self, Self::Preedit { text, .. } if !text.is_empty())
+    }
+}
+
 /// Whose the note's composition is (plan 07 #composition-kept).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum CompositionOwner {
@@ -107,23 +114,41 @@ impl EditorSession {
         }
     }
 
+    /// Whether `signal` is about a composition the input method still has. The first one of the
+    /// next composition gives it back what the app took.
+    fn heeds(&mut self, signal: &ImeSignal) -> bool {
+        match self.composition_owner {
+            CompositionOwner::InputMethod => true,
+            CompositionOwner::Note => false,
+            CompositionOwner::Ended => {
+                if signal.composes() || *signal == ImeSignal::Enabled {
+                    self.composition_owner = CompositionOwner::InputMethod;
+                }
+                !matches!(signal, ImeSignal::Commit(_))
+            }
+        }
+    }
+
+    /// `signal` came while the note takes no input. `true` when it goes on with the composition
+    /// shown in the note, which the app then has to cancel; one it ends just goes.
+    pub(crate) fn refuse_ime(&mut self, signal: &ImeSignal) -> bool {
+        if !self.heeds(signal) || !self.is_composing() {
+            return false;
+        }
+        if !signal.composes() {
+            self.ime = ImeCompositionState::Enabled;
+        }
+        signal.composes()
+    }
+
     pub fn handle_ime(
         &mut self,
         signal: ImeSignal,
         generation: Generation,
         timestamp_ms: u64,
     ) -> Option<AppIntent> {
-        match self.composition_owner {
-            CompositionOwner::InputMethod => {}
-            CompositionOwner::Note => return None,
-            CompositionOwner::Ended => match &signal {
-                ImeSignal::Enabled => self.composition_owner = CompositionOwner::InputMethod,
-                ImeSignal::Preedit { text, .. } if !text.is_empty() => {
-                    self.composition_owner = CompositionOwner::InputMethod;
-                }
-                ImeSignal::Commit(_) => return None,
-                ImeSignal::Preedit { .. } | ImeSignal::Disabled => {}
-            },
+        if !self.heeds(&signal) {
+            return None;
         }
         match signal {
             ImeSignal::Enabled => {
@@ -365,7 +390,7 @@ impl EditorSession {
     }
 
     /// The input method no longer owns the composition; its text stays shown until
-    /// `take_composition` or `cancel_preedit`. `true` when the input method has to be told.
+    /// `take_composition`. `true` when the input method has to be told.
     pub(crate) fn hold_composition(&mut self) -> bool {
         let taken_over =
             self.is_composing() && self.composition_owner == CompositionOwner::InputMethod;
@@ -390,27 +415,6 @@ impl EditorSession {
             ImeCompositionState::Preediting { text, .. } => Some((text, self.selection)),
             ImeCompositionState::Inactive | ImeCompositionState::Enabled => None,
         }
-    }
-
-    /// Drops the composition while it is the input method's, whose events the note does not take
-    /// now. A held one is out of the input method's reach and stays.
-    pub fn cancel_input_method_preedit(&mut self) {
-        if !self.holds_composition() {
-            self.cancel_preedit();
-        }
-    }
-
-    /// Drops the composition, a held one too.
-    pub fn cancel_preedit(&mut self) {
-        if self.holds_composition() {
-            self.composition_owner = CompositionOwner::Ended;
-        }
-        self.ime = match self.ime {
-            ImeCompositionState::Inactive => ImeCompositionState::Inactive,
-            ImeCompositionState::Enabled | ImeCompositionState::Preediting { .. } => {
-                ImeCompositionState::Enabled
-            }
-        };
     }
 
     /// The text changed. A word or line drag resumes from the new caret; a composition commits
@@ -553,8 +557,8 @@ mod tests {
         assert!(session.hold_composition());
         assert!(!session.hold_composition(), "the input method is told once");
         for signal in sent() {
+            assert!(!session.refuse_ime(&signal));
             assert_eq!(session.handle_ime(signal, generation, 1), None);
-            session.cancel_input_method_preedit();
             assert!(session.is_composing());
         }
         assert_eq!(
@@ -562,10 +566,6 @@ mod tests {
             Some(("ni".to_owned(), Selection::new(2, 5)))
         );
         assert_eq!(session.take_composition(), None);
-        // Dropped instead of taken, it leaves the same guard behind.
-        session.handle_ime(preedit("ni"), generation, 2);
-        session.hold_composition();
-        session.cancel_preedit();
         assert!(!session.is_composing());
         for signal in sent().into_iter().take(2) {
             assert_eq!(session.handle_ime(signal, generation, 3), None);
@@ -574,10 +574,14 @@ mod tests {
         session.handle_ime(ImeSignal::Enabled, generation, 3);
         let next = session.handle_ime(ImeSignal::Commit("好".to_owned()), generation, 3);
         assert!(next.is_some());
-        // The input method's own composition does go.
+        // Refused, the input method's own composition goes when it ends and is reported when it
+        // goes on.
         session.handle_ime(preedit("hao"), generation, 4);
-        session.cancel_input_method_preedit();
+        assert!(session.refuse_ime(&preedit("haob")));
+        assert!(session.is_composing());
+        assert!(!session.refuse_ime(&preedit("")));
         assert!(!session.is_composing());
+        assert!(!session.refuse_ime(&preedit("b")), "never shown");
     }
 
     #[test]

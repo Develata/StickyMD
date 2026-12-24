@@ -15,7 +15,7 @@ use winit::keyboard::{KeyCode, ModifiersState};
 
 use super::common_editing_tests::{clocked, drawn, over, press_at, release, split_with_preview};
 use super::headless_tests::{HeadlessApp, offer_recovery, receipt_fixture, saves};
-use super::keyboard_owner_tests::{in_view, note, plain, press_key, shown};
+use super::keyboard_owner_tests::{commit_in_note, in_view, note, plain, press_key, shown};
 use crate::testing::HostCall;
 
 const COMPOSED: &str = "ni'hao";
@@ -400,23 +400,109 @@ fn a_frozen_note_takes_no_composition() {
     assert!(app.projection.as_ref().unwrap().preedit().is_none());
 }
 
-/// Esc, undo and the cut key end a composition as before: nothing of it stays.
+/// Every way the app itself drops a composition: nothing of it stays, the input method is told
+/// once, and what it still commits is written nowhere, whatever is selected by then. The next
+/// composition is written, with or without a new `Enabled`, and one undo takes it back.
 #[test]
-fn what_cancels_a_composition_still_does() {
-    for (modifiers, code) in [
-        (ModifiersState::empty(), KeyCode::Escape),
-        (ModifiersState::CONTROL, KeyCode::KeyZ),
-        (ModifiersState::CONTROL, KeyCode::KeyX),
-    ] {
-        let mut app = composing("one two", Selection::caret(4));
-        press_key(&mut app, modifiers, code, None);
-        assert_eq!(note(&app), "one two", "{code:?}");
-        assert!(!app.app.editor.is_composing(), "{code:?}");
-        assert_eq!(discards(&app), 0, "{code:?}");
-        // The input method was told nothing, so what it commits is no echo.
-        app.handle_ime(Ime::Commit("你".into()));
-        assert_eq!(note(&app), "one 你two", "{code:?}");
+fn a_dropped_composition_is_written_nowhere_and_the_next_one_is() {
+    type Drop = fn(&mut HeadlessApp);
+    let drops: [(&str, Drop, &str); 7] = [
+        (
+            "Esc",
+            |app| press_key(app, ModifiersState::empty(), KeyCode::Escape, None),
+            "one two three",
+        ),
+        ("undo", undo, "one two three"),
+        (
+            "redo",
+            |app| press_key(app, ModifiersState::CONTROL, KeyCode::KeyY, None),
+            "one two three",
+        ),
+        (
+            "cut",
+            |app| press_key(app, ModifiersState::CONTROL, KeyCode::KeyX, None),
+            "one  three",
+        ),
+        (
+            "paste",
+            |app| press_key(app, ModifiersState::CONTROL, KeyCode::KeyV, None),
+            "one two three",
+        ),
+        (
+            "collapse",
+            |app| app.apply_window_effect(WindowEffect::CancelImePreedit),
+            "one two three",
+        ),
+        (
+            "a cancelled quit",
+            |app| {
+                app.apply_window_effect(WindowEffect::SetEditorInputEnabled(false));
+                app.apply_window_effect(WindowEffect::SetEditorInputEnabled(true));
+            },
+            "one two three",
+        ),
+    ];
+    for (name, drop, left) in drops {
+        for enabled in [true, false] {
+            let mut app = composing("one two three", Selection::new(4, 7));
+            drop(&mut app);
+            assert_eq!(note(&app), left, "{name}");
+            assert!(!app.app.editor.is_composing(), "{name}");
+            press_key(&mut app, ModifiersState::CONTROL, KeyCode::KeyA, None);
+            commit_in_note(&mut app, "你");
+            assert_eq!(note(&app), left, "{name}: the late commit");
+            assert_eq!(discards(&app), 1, "{name}");
+            if enabled {
+                app.handle_ime(Ime::Enabled);
+            }
+            app.handle_ime(Ime::Preedit("hao".into(), Some((3, 3))));
+            assert!(app.app.editor.is_composing(), "{name}");
+            commit_in_note(&mut app, "好");
+            assert_eq!(note(&app), "好", "{name}: the next one");
+            app.dispatch(AppIntent::Undo);
+            assert_eq!(note(&app), left, "{name}");
+        }
     }
+}
+
+/// The input method's own end of a composition is no news to it.
+#[test]
+fn a_composition_the_input_method_ends_is_not_discarded() {
+    for ended in [Ime::Preedit(String::new(), None), Ime::Disabled] {
+        for frozen in [false, true] {
+            let mut app = composing("one two", Selection::caret(4));
+            app.shell_input_enabled = !frozen;
+            app.handle_ime(ended.clone());
+            assert!(!app.app.editor.is_composing());
+            assert!(app.projection.as_ref().unwrap().preedit().is_none());
+            assert_eq!(discards(&app), 0, "{ended:?}");
+            for code in [KeyCode::Escape, KeyCode::KeyZ] {
+                press_key(&mut app, ModifiersState::CONTROL, code, None);
+            }
+            assert_eq!(discards(&app), 0, "{ended:?}");
+        }
+    }
+}
+
+/// A composition that goes on while the note takes no input is dropped, and its commit stays out
+/// also once the note takes input again. One that began meanwhile is the user's next.
+#[test]
+fn a_composition_refused_by_a_frozen_note_is_not_written_later() {
+    let mut app = composing("one two", Selection::caret(4));
+    app.shell_input_enabled = false;
+    app.handle_ime(Ime::Preedit("nih".into(), Some((3, 3))));
+    assert!(!app.app.editor.is_composing());
+    assert_eq!(discards(&app), 1);
+    app.shell_input_enabled = true;
+    commit_in_note(&mut app, "你");
+    assert_eq!(note(&app), "one two");
+    app.shell_input_enabled = false;
+    app.handle_ime(Ime::Enabled);
+    app.handle_ime(Ime::Preedit("h".into(), Some((1, 1))));
+    assert_eq!(discards(&app), 1, "the note never showed it");
+    app.shell_input_enabled = true;
+    commit_in_note(&mut app, "好");
+    assert_eq!(note(&app), "one 好two");
 }
 
 /// Presses that do not leave the note leave the composition alone.

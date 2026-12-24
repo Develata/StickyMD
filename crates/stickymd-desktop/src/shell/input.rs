@@ -30,14 +30,6 @@ impl<H: Host> DesktopShell<H> {
         if self.handle_opacity_ime(&event) || self.handle_search_ime(&event) {
             return;
         }
-        if !self
-            .app
-            .mutation_allowed(self.preview_focused, self.shell_input_enabled)
-        {
-            self.app.editor.cancel_input_method_preedit();
-            self.sync_preedit();
-            return;
-        }
         #[cfg(debug_assertions)]
         match &event {
             Ime::Enabled => eprintln!("IME Enabled"),
@@ -60,6 +52,14 @@ impl<H: Host> DesktopShell<H> {
             },
             Ime::Commit(text) => ImeSignal::Commit(text),
         };
+        if !self
+            .app
+            .mutation_allowed(self.preview_focused, self.shell_input_enabled)
+        {
+            self.with_session(|app, _, out| app.refuse_ime(&signal, out));
+            self.sync_preedit();
+            return;
+        }
         let generation = self.app.coordinator().view().generation;
         let intent = self
             .app

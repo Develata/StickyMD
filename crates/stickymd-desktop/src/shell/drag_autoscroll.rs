@@ -37,6 +37,12 @@ impl<H: Host> DesktopShell<H> {
         }
     }
 
+    /// A composition keeps the selection a Source drag would extend, so the drag rests and its
+    /// ticks wait for the end of it (plan 07 #ime-semantics).
+    fn drag_rests(&self) -> bool {
+        self.app.editor.dragging_selection && self.app.editor.is_composing()
+    }
+
     /// The drag's pane and how far the pointer is past its top (negative) or bottom (positive).
     fn drag_overshoot(&self) -> Option<(ScrollPane, f64)> {
         let pane = self.selection_drag_pane()?;
@@ -107,6 +113,9 @@ impl<H: Host> DesktopShell<H> {
             self.end_selection_drags();
             return;
         }
+        if self.drag_rests() {
+            return;
+        }
         let Some((pane, overshoot)) = self.drag_overshoot().filter(|(_, o)| *o != 0.0) else {
             self.drag_autoscroll = None;
             return;
@@ -149,9 +158,11 @@ impl<H: Host> DesktopShell<H> {
         }
     }
 
-    /// The session time of the next tick, while one is due.
+    /// The session time of the next tick, while one is due. A drag that rests wakes nothing.
     pub(super) fn drag_autoscroll_wake_ms(&self) -> Option<u64> {
-        self.drag_autoscroll.map(AutoscrollClock::wake_ms)
+        self.drag_autoscroll
+            .filter(|_| !self.drag_rests())
+            .map(AutoscrollClock::wake_ms)
     }
 
     /// Ends both selection drags and their ticks, keeping both selections. A Preview press that
