@@ -217,12 +217,12 @@ const SECTIONS: &[(&str, usize, &str)] = &[
     (
         "plan09:tray",
         7,
-        "d8a03600e857186b8e674e0cd07f32a250b9cfedde02e98e2a37594e1d8268ab",
+        "3e9f5ea86b36069ce4906a3466e060cc0c1ae08290765d4d0496b59e835d4740",
     ),
     (
         "plan09:document",
         34,
-        "0f55e9dba1a20ed30dad5314ea2a1949a592aafc920de7e8686d1894a1312c26",
+        "1575ac9ee5182993ae77a124e7f0c24e94a8256c451176b9570884ce736a73eb",
     ),
 ];
 
