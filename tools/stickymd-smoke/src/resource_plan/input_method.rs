@@ -110,6 +110,7 @@ mod tests {
             let blocked = refusal(current).unwrap();
             assert!(blocked.starts_with("ENVIRONMENT_BLOCKED"));
             assert!(blocked.contains(caveat(current).unwrap()));
+            assert!(blocked.contains("Turn it off"));
         }
     }
 

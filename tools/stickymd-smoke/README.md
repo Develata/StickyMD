@@ -175,9 +175,9 @@ shortened and padded cases are both refused, and so are receipts of an earlier p
 process that takes text, so its memory is measured too. Before the formal entry below, select the UK
 or US keyboard or Microsoft Pinyin, and turn off the Windows setting "Let me use a different input
 method for each app window" (Settings, Time & language, Typing, Advanced keyboard settings): with
-it on, the tool cannot tell what the product uses. Otherwise each group stops with
+it on, the tool cannot tell what the product uses. Otherwise the command stops with
 `ENVIRONMENT_BLOCKED` before it samples. The tool changes neither. Do not change them during the run
-either: that fails the measurement. Diagnostics run whatever they are. Every group result records
+either: a change seen at the next check fails the measurement. Diagnostics run whatever they are. Every group result records
 both as `input_method`, where `per_window: true` marks the rest as unreliable, and every sample the
 number of modules the product has loaded. An ignored, console-only probe shows what the tool reads
 next to what the product loads:

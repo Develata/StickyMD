@@ -179,13 +179,19 @@ Windows 上的读取、逐次复核、拒绝并入与正式入口的拒绝都只
 
 ### 待办：Windows 复测（只测改动的部分）
 
-先退出 StickyMD，独占桌面，用含本次改动的干净 checkout。第 1 至 3 步在合入 `main` 之前做，第 4 步在开始正式的资源资格化之前做。
+先退出 StickyMD，独占桌面，用含本次改动的干净 checkout。第 1 至 4 步在合入 `main` 之前做，第 5 步在开始正式的资源资格化之前做。
 
 1. `cargo test -p stickymd-smoke --locked` 与 `cargo build --release --locked -p stickymd-win` 都以 0 退出。
 2. 关掉“为每个应用窗口使用不同的输入法”，选英式英文，运行一次 `native_input_method_probe`（先设 `STICKYMD_SMOKE_PROBE_REPOSITORY`）。
    须为 `accepted=true`，名称为 `UK keyboard`，`per_window` 为 `false`。出现提示时不切输入法，只打开该设置：须出现 `switched`，且 `per_window` 为 `true`。
-3. 保持该设置打开，设 `STICKYMD_SMOKE_RESOURCE_CASE=source`，运行
+3. 保持该设置打开，设 `STICKYMD_SMOKE_RESOURCE_CASE=source`，运行（约四分钟）
    `cargo run -p stickymd-smoke --locked -- phase 14 --resources --resource-module=source-preview --json --evidence-file=target/input-method/per-window.json`。
-   诊断须照常测完，控制台出现 `RESOURCE_INPUT_METHOD_UNRELIABLE`，结果的 `input_method` 中 `per_window` 为 `true`。之后清除该环境变量，恢复原设置。
-4. 有 Promoted Candidate 时，分别在微信输入法下（设置关闭）与设置打开时发起正式的 `phase 14 --resources`：两次都须在采样前报告 `ENVIRONMENT_BLOCKED`、
+   诊断须照常测完，控制台出现 `RESOURCE_INPUT_METHOD_UNRELIABLE`，结果的 `input_method` 中 `per_window` 为 `true`。
+4. 关掉该设置，把输出改为 `target/input-method/changed.json`，再运行一次第 3 步的命令；第一行 `resource sample mode=source run=1` 出现后打开该设置，
+   不要让别的窗口挡住便签。命令须在这个 CPU 窗口结束时以非零退出，错误为 `the input method is not the one this resource group started with`；
+   结果为 `FAILED`，保留这一份样本，`input_method` 仍是开始时的（`per_window` 为 `false`）。之后清除该环境变量，恢复原设置。
+5. 有 Promoted Candidate 时，分别在微信输入法下（设置关闭）与设置打开时发起正式的 `phase 14 --resources`：两次都须在采样前报告 `ENVIRONMENT_BLOCKED`、
    非零退出，五类账本的字节不变。
+
+**独立审查。** 一名全新的 Opus 审查者只读审查 `391be51`（不是跨模型审查，没有在 Windows 上运行）：没有阻断项，1 项应修与 4 项小问题。应修的是上面的步骤原本不触发测量途中的复核，已加第 4 步。
+小问题改了三项（两处措辞，拒绝文字补了断言）；保留的一项是正式入口调用拒绝判断的那一处没有自动测试，只由第 5 步核对。漏掉它时，登记前的收据校验仍会拒绝，但那时已经采样。
