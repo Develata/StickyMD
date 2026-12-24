@@ -326,6 +326,27 @@ mod tests {
         }
     }
 
+    /// A contract document alone runs the tool's lint and tests in the smoke job and nothing on
+    /// macOS.
+    #[test]
+    fn a_contract_only_change_plans_no_macos_job() {
+        let paths = vec!["docs/plan/11_testing_and_release.md".to_owned()];
+        let plan = json(
+            &"a".repeat(40),
+            Some(&"b".repeat(40)),
+            false,
+            &super::super::selection::select(&paths),
+        );
+        for fragment in [
+            "\"contract\":true",
+            "\"modules\":[]",
+            "\"mac_needed\":false",
+            "\"mac_lint_args\":[\"clippy\",\"-p\",\"stickymd-posix\",\"-p\",\"stickymd-mac\",\"--all-targets\",\"--locked\",\"--\",\"-D\",\"warnings\"]",
+        ] {
+            assert!(plan.contains(fragment), "{fragment}: {plan}");
+        }
+    }
+
     #[test]
     fn linux_smoke_lane_is_selected_only_for_tooling_changes() {
         for (path, needed) in [

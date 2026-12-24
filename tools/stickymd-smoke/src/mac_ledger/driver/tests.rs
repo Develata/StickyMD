@@ -8,7 +8,8 @@ mod built {
     use std::path::Path;
     use stickymd_package::temporary::TemporaryDirectory;
 
-    const FILES: [&str; 8] = [
+    const FILES: [&str; 9] = [
+        ".cargo/config",
         "Cargo.toml",
         "Cargo.lock",
         "rust-toolchain.toml",
@@ -69,6 +70,7 @@ mod built {
             "Cargo.toml",
             "Cargo.lock",
             "rust-toolchain.toml",
+            ".cargo/config",
             "tools/stickymd-smoke/Cargo.toml",
             "tools/stickymd-smoke/src/main.rs",
         ] {
