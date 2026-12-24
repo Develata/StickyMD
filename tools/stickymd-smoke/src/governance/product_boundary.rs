@@ -16,6 +16,7 @@ use crate::release::platform::Platform;
 use crate::release::platform_inputs::is_input;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use stickymd_package::test_sources::is_test_only;
 
 /// One platform's pinned release build, as the check repeats it.
 pub(super) struct Build {
@@ -28,6 +29,9 @@ pub(super) struct Build {
     pub(super) shipped: &'static str,
     /// The workspace members the pinned selection compiles outside the shipped closure.
     pub(super) outside: &'static [&'static str],
+    /// The member outside the closure whose release build the module evidence depends on: it may
+    /// compile no file named as holding only tests either.
+    pub(super) verifier: Option<&'static str>,
     /// The file that runs the pinned build and its one `cargo build` line, trimmed.
     pub(super) command: (&'static str, &'static str),
     /// Where, under the build directory, Cargo puts the units for this platform's target: a host
@@ -47,6 +51,7 @@ pub(super) const WINDOWS: Build = Build {
         "stickymd-posix",
         "stickymd-smoke",
     ],
+    verifier: Some("stickymd-smoke"),
     command: (
         ".github/workflows/release.yml",
         "run: cargo build --workspace --release --locked",
@@ -60,6 +65,7 @@ pub(super) const MACOS: Build = Build {
     selection: &["-p", "stickymd-mac", "--target", "aarch64-apple-darwin"],
     shipped: "stickymd-mac",
     outside: &[],
+    verifier: None,
     command: (
         BUILD_APP,
         "clean cargo build -p stickymd-mac --release --locked --target \"$target\" --target-dir \"$repo/target\"",
@@ -135,8 +141,47 @@ pub(super) fn verify(root: &Path) -> Result<(), String> {
     let Some(build) = host_build(root)? else {
         return Ok(());
     };
-    let files = compiled_files(root, build)?;
-    check_files(&files, &index, build.platform)
+    let compiled = compiled_files(root, build)?;
+    check_compiled(&compiled, &index, build.platform)
+}
+
+/// The files the repeated build read: those of the shipped closure, and those of the verifier.
+#[derive(Debug)]
+struct Compiled {
+    product: Vec<String>,
+    verifier: Vec<String>,
+}
+
+fn check_compiled(compiled: &Compiled, index: &Index, platform: Platform) -> Result<(), String> {
+    check_files(&compiled.product, index, platform)?;
+    check_no_test_sources(&compiled.product)?;
+    check_no_test_sources(&compiled.verifier)
+}
+
+/// The module ledger and the macOS fingerprint leave out files named as holding only tests
+/// (`stickymd_package::test_sources`); this holds that name rule to what rustc read.
+fn check_no_test_sources(files: &[String]) -> Result<(), String> {
+    match files.iter().find(|file| is_test_only(&lexical(file))) {
+        Some(file) => Err(format!(
+            "a release build compiles {file}, which its name says holds only tests; rename it, since the module ledger and the macOS fingerprint leave such files out"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// `path` with its `.` and `..` components resolved by name, as `include_str!` paths need.
+fn lexical(path: &str) -> String {
+    let mut parts = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    parts.join("/")
 }
 
 fn read_text(root: &Path, relative: &str) -> Result<String, String> {
@@ -373,7 +418,7 @@ fn scope(metadata: &Value, build: &Build) -> Result<Scope, String> {
 
 /// Repeats `build` afresh in a new private directory and returns the files the closure's units
 /// registered.
-fn compiled_files(root: &Path, build: &Build) -> Result<Vec<String>, String> {
+fn compiled_files(root: &Path, build: &Build) -> Result<Compiled, String> {
     let scope = scope(&cargo_metadata(root, build.triple)?, build)?;
     let directory = stickymd_package::temporary::TemporaryDirectory::new("product-boundary")?;
     let files = files_in(root, build, &scope, directory.path())?;
@@ -386,7 +431,7 @@ fn files_in(
     build: &Build,
     scope: &Scope,
     directory: &Path,
-) -> Result<Vec<String>, String> {
+) -> Result<Compiled, String> {
     let output = compiled::cargo()
         .current_dir(root)
         .env("CARGO_BUILD_BUILD_DIR", directory.join("build"))
@@ -419,6 +464,7 @@ fn files_in(
         .collect();
     let mut seen = BTreeSet::new();
     let mut units = Vec::new();
+    let mut verifier_units = Vec::new();
     for line in stdout.lines() {
         let message = json::parse(line)
             .map_err(|e| format!("`cargo check` wrote a line that is not JSON: {e}"))?;
@@ -431,14 +477,15 @@ fn files_in(
         let Some(name) = names.get(package) else {
             continue;
         };
-        if !scope.closure.contains(package) {
-            if build.outside.contains(name) {
-                continue;
-            }
+        let shipped = scope.closure.contains(package);
+        if !shipped && !build.outside.contains(name) {
             return Err(format!(
                 "`cargo check` compiled {name}, which is neither in {}'s closure nor listed outside it",
                 build.shipped
             ));
+        }
+        if !shipped && build.verifier != Some(*name) {
+            continue;
         }
         let target = message.field("target")?;
         let kinds = target.field("kind")?.array()?;
@@ -448,6 +495,10 @@ fn files_in(
             compiled::lib_or_bin(kinds)
                 .ok_or_else(|| format!("`cargo check` built an unexpected unit of {name}"))?
         };
+        if !shipped {
+            verifier_units.push((kind, *name, message));
+            continue;
+        }
         let unit = Unit {
             package: package.to_owned(),
             kind,
@@ -496,7 +547,21 @@ fn files_in(
             .map_err(|e| format!("the {} `{}` of {name}: {e}", unit.kind, unit.name))?;
         files.extend(paths);
     }
-    Ok(files.into_iter().collect())
+    let mut verifier = BTreeSet::new();
+    for (kind, name, message) in &verifier_units {
+        let paths =
+            dep_info(message, kind, &deps).map_err(|e| format!("the {kind} of {name}: {e}"))?;
+        verifier.extend(paths);
+    }
+    if let Some(name) = build.verifier
+        && verifier.is_empty()
+    {
+        return Err(format!("`cargo check` reported no dep-info of {name}"));
+    }
+    Ok(Compiled {
+        product: files.into_iter().collect(),
+        verifier: verifier.into_iter().collect(),
+    })
 }
 
 /// A dep-info belongs to its unit only if it registers the unit's own entry file.

@@ -175,3 +175,22 @@ fn a_fixture_does_not_write_into_the_repository_the_environment_names() {
         "git init wrote into the named directory"
     );
 }
+
+/// Test-only files are not compiled into the app; files that only support tests may be.
+#[test]
+fn a_test_only_file_is_not_an_app_input() {
+    for path in [
+        "crates/stickymd-app/src/session/tests.rs",
+        "apps/stickymd-mac/src/platform/menu_tests.rs",
+        "crates/stickymd-render/tests/phase6_math.rs",
+    ] {
+        assert!(!super::is_input(path), "{path}");
+    }
+    for path in [
+        "crates/stickymd-desktop/src/testing.rs",
+        "crates/stickymd-desktop/src/shell/shell_pins/hover.txt",
+        "crates/stickymd-render/tests/fixtures/rendering-stress.md",
+    ] {
+        assert!(super::is_input(path), "{path}");
+    }
+}

@@ -273,7 +273,7 @@ C 与 D 在同一候选 SHA 收口：`ApplicationHandler` 依赖 `AppSession`，
 - **产品输入指纹**：`stickymd-package app-inputs` 在仓库根目录对能进入 `build-app.sh` 所建 app 的全部 tracked 文件计算，与功能模块指纹共用同一算法，
   根 `Cargo.toml` 与 `Cargo.lock` 的发布版本同样规范化。指纹写进 bundle，所以计算它的代码在打包 crate 中，是两个平台的构建输入（#platform-artifact-reuse）；
   `mac-ledger` 与 `mac-gui` 读取与比对它时调用同一实现。除列为不能进入 app 的目录与文件（Windows 宿主、`tools/`、`docs/`、`.github/`、`experiments/`、
-  根 `tests/`、`assets/`、`dist/`、根目录的说明文档与 `deny.toml`）外，任何文件都是输入；新文件只会导致重跑，不会导致误复用。
+  根 `tests/`、`assets/`、`dist/`、根目录的说明文档与 `deny.toml`，以及只含测试的文件（#module-success-ledger，USER 批准 2026-12-25））外，任何文件都是输入；新文件只会导致重跑，不会导致误复用。
 - **构建身份**：指纹最后接上目标 `aarch64-apple-darwin`、`--release --locked`、`cargo -V`、`rustc -vV`、`xcode-select -p`、SDK 路径与版本、
   `clang --version`、`ld -v`。
 - **干净的构建环境**：`build-app.sh` 在仓库根目录、以只含 `HOME` 与固定 `PATH`（先系统目录，链接驱动因此是系统的 `cc`，再接调用者 `cargo` 所在目录）的环境
@@ -1239,6 +1239,12 @@ lock 与 manifest 版本不一致、lock 未被跟踪），两份文件都回退
 tests 的身份仍覆盖这些代码；各证据写入方共用的人工存储保留路径与锁不在此列，仍是全部功能模块的输入）；
 其中由 governance 检查或打包读取的文件继续由 CI 选择与 exact-byte 门覆盖。`docs/plan/`、`docs/acceptance-cases/`
 除上述状态单元格外，仍因跨域约束对全部功能模块保守传播。
+
+只含测试的文件（实现规则）指 `apps/`、`crates/`、`tools/` 下名为 `tests.rs` 或 `*_tests.rs` 的 Rust 文件，以及
+crate 的 `tests/` 目录中的 Rust 文件（其下 `fixtures/` 除外）；行内 `#[cfg(test)]`、`shell_pins/`、测试支撑模块与
+fixture 不在其内。它们只是执行它们的模块的输入：Runtime、Performance；`stickymd-app` 的测试另属 G4；
+`image_cache_saturation.rs` 另属资源模块；macOS 产品输入指纹不含它们。名称规则由编译器的记录核对：产品检查
+（#platform-artifact-reuse）重复发布构建时，发布闭包与 Windows 上验证工具的 dep-info 登记了这样的文件即失败。
 
 成功记录存放在克隆级共享存储 `<git common dir>/stickymd/qualification-ledger/`，同一克隆的所有 linked
 worktree（包括每次发版新建的隔离 worktree）解析到同一位置；git 不可用时 fail closed，不退回私有存储。

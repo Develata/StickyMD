@@ -7,6 +7,9 @@ use std::path::Path;
 use super::path_identity::matches_receipt;
 use crate::cli::ResourceModule;
 
+/// The package whose window tests G4 runs against its exact candidate.
+pub(crate) const G4_TESTED_PACKAGE: &str = "stickymd-app";
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum ModuleId {
     Runtime,

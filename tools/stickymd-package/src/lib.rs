@@ -37,4 +37,5 @@ pub mod sbom_preparation;
 pub mod sbom_workflow;
 pub mod syft;
 pub mod temporary;
+pub mod test_sources;
 pub mod windows;

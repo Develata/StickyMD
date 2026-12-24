@@ -8,6 +8,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::ModuleId;
 use crate::cli::ResourceModule;
+use crate::qualification::module_registry::G4_TESTED_PACKAGE;
+use stickymd_package::test_sources::is_test_only;
 
 mod stream;
 pub(in crate::qualification) use stream::Batch;
@@ -180,10 +182,31 @@ fn path_domains(path: &str) -> u64 {
     if is_non_behavior_document(path) || is_judgement_projection(path) || is_manual_only(path) {
         return 0;
     }
+    if is_test_only(path) {
+        return test_domains(path);
+    }
     if path.starts_with("docs/plan/") || path.starts_with("docs/acceptance-cases/") {
         return ALL_MODULES;
     }
     product_domains(path).unwrap_or_else(|| harness_domains(path))
+}
+
+/// A file holding only tests is an input of the modules that execute it, not of those that run
+/// the built product: the workspace tests (Runtime, Performance), the window tests G4 runs and
+/// the saturation test behind the "saturated" claim of the resource modules.
+fn test_domains(path: &str) -> u64 {
+    let mut domains = RUNTIME_HARNESS | PERFORMANCE_HARNESS;
+    if path
+        .strip_prefix("crates/")
+        .and_then(|rest| rest.strip_prefix(G4_TESTED_PACKAGE))
+        .is_some_and(|rest| rest.starts_with('/'))
+    {
+        domains |= G4_HARNESS;
+    }
+    if path == "crates/stickymd-desktop/tests/image_cache_saturation.rs" {
+        domains |= RESOURCES_HARNESS;
+    }
+    domains
 }
 
 /// The directories of hosts that are not part of the Windows qualified artifact. The functional
@@ -224,6 +247,7 @@ fn is_global_input(path: &str) -> bool {
             | "docs/plan/11_testing_and_release.md"
             | "docs/acceptance-cases/phase-14.md"
             | "tools/stickymd-smoke/src/acceptance_table.rs"
+            | "tools/stickymd-package/src/test_sources.rs"
             | "tools/stickymd-smoke/src/qualification/module_evidence.rs"
             | "tools/stickymd-smoke/src/qualification/module_registry.rs"
             | "tools/stickymd-smoke/src/qualification/module_ledger.rs"
@@ -367,54 +391,28 @@ const EVERY_SESSION: &[&str] = &[
     "crates/stickymd-desktop/src/search/",
     "crates/stickymd-desktop/src/shell/caret_runtime.rs",
     "crates/stickymd-desktop/src/shell/drag_autoscroll.rs",
-    "crates/stickymd-desktop/src/shell/drag_autoscroll/tests.rs",
     "crates/stickymd-desktop/src/shell/escape.rs",
     "crates/stickymd-desktop/src/shell/export_runtime.rs",
-    "crates/stickymd-desktop/src/shell/feature_seam_tests.rs",
-    "crates/stickymd-desktop/src/shell/formula_hint_tests.rs",
-    "crates/stickymd-desktop/src/shell/frozen_note_tests.rs",
     "crates/stickymd-desktop/src/shell/guards.rs",
     "crates/stickymd-desktop/src/shell/handler.rs",
-    "crates/stickymd-desktop/src/shell/headless_tests.rs",
-    "crates/stickymd-desktop/src/shell/hidden_frames_tests.rs",
-    "crates/stickymd-desktop/src/shell/host_presenter_tests.rs",
-    "crates/stickymd-desktop/src/shell/hot_path_tests.rs",
     "crates/stickymd-desktop/src/shell/input.rs",
-    "crates/stickymd-desktop/src/shell/keyboard_owner_tests.rs",
-    "crates/stickymd-desktop/src/shell/common_editing_tests.rs",
     "crates/stickymd-desktop/src/shell/composition.rs",
-    "crates/stickymd-desktop/src/shell/composition_tests.rs",
     "crates/stickymd-desktop/src/shell/lifecycle.rs",
-    "crates/stickymd-desktop/src/shell/lifecycle/runtime_tests.rs",
     "crates/stickymd-desktop/src/shell/mod.rs",
     "crates/stickymd-desktop/src/shell/note_keys.rs",
-    "crates/stickymd-desktop/src/shell/notice_bar_tests.rs",
     "crates/stickymd-desktop/src/shell/notice_runtime.rs",
     "crates/stickymd-desktop/src/shell/opacity_field.rs",
     "crates/stickymd-desktop/src/shell/persistence_runtime.rs",
-    "crates/stickymd-desktop/src/shell/phase15_failure_tests.rs",
-    "crates/stickymd-desktop/src/shell/phase15_host_tests.rs",
-    "crates/stickymd-desktop/src/shell/phase15_receipt_tests.rs",
-    "crates/stickymd-desktop/src/shell/phase15_session_tests.rs",
-    "crates/stickymd-desktop/src/shell/phase15_worker_receipt_tests.rs",
     "crates/stickymd-desktop/src/shell/pointer.rs",
     "crates/stickymd-desktop/src/shell/presentation.rs",
     "crates/stickymd-desktop/src/shell/preview_copy_rail.rs",
-    "crates/stickymd-desktop/src/shell/preview_copy_rail_tests.rs",
-    "crates/stickymd-desktop/src/shell/preview_copy_tests.rs",
     "crates/stickymd-desktop/src/shell/preview_horizontal.rs",
-    "crates/stickymd-desktop/src/shell/preview_horizontal/tests.rs",
     "crates/stickymd-desktop/src/shell/preview_input.rs",
     "crates/stickymd-desktop/src/shell/preview_runtime.rs",
-    "crates/stickymd-desktop/src/shell/preview_runtime/runtime_tests.rs",
     "crates/stickymd-desktop/src/shell/reading_position.rs",
-    "crates/stickymd-desktop/src/shell/reading_position/tests.rs",
-    "crates/stickymd-desktop/src/shell/receipt_tests.rs",
     "crates/stickymd-desktop/src/shell/render.rs",
     "crates/stickymd-desktop/src/shell/scroll_application.rs",
-    "crates/stickymd-desktop/src/shell/scroll_application/tests.rs",
     "crates/stickymd-desktop/src/shell/scroll_runtime.rs",
-    "crates/stickymd-desktop/src/shell/scroll_runtime/tests.rs",
     "crates/stickymd-desktop/src/shell/search_controller.rs",
     "crates/stickymd-desktop/src/shell/shell_effects.rs",
     "crates/stickymd-desktop/src/shell/shell_pins/hover.txt",
@@ -425,16 +423,12 @@ const EVERY_SESSION: &[&str] = &[
     "crates/stickymd-desktop/src/shell/shell_pins/scrollbars.txt",
     "crates/stickymd-desktop/src/shell/shell_pins/search.txt",
     "crates/stickymd-desktop/src/shell/shell_pins/toolbar.txt",
-    "crates/stickymd-desktop/src/shell/shell_pins_tests.rs",
     "crates/stickymd-desktop/src/shell/startup.rs",
-    "crates/stickymd-desktop/src/shell/startup_tests.rs",
     "crates/stickymd-desktop/src/shell/stopped_startup.rs",
     "crates/stickymd-desktop/src/shell/storage_conformance.rs",
-    "crates/stickymd-desktop/src/shell/system_theme_tests.rs",
     "crates/stickymd-desktop/src/shell/title.rs",
     "crates/stickymd-desktop/src/shell/window_geometry_runtime.rs",
     "crates/stickymd-desktop/src/shell/window_interaction.rs",
-    "crates/stickymd-desktop/src/shell/window_interaction/runtime_tests.rs",
     "crates/stickymd-desktop/src/shell/window_runtime.rs",
     "crates/stickymd-desktop/src/testing.rs",
     "crates/stickymd-desktop/src/testing/",
@@ -583,6 +577,7 @@ pub(crate) fn verify_product_classification(root: &Path) -> Result<(), String> {
         .filter(|path| {
             product_domains(path).is_some()
                 && path_domains(path) != 0
+                && !is_test_only(path)
                 && classified_product_domains(path).is_none()
         })
         .collect::<Vec<_>>();

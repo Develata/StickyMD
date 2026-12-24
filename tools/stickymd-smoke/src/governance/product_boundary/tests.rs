@@ -102,13 +102,14 @@ const PROBE: Build = Build {
     selection: &["--workspace"],
     shipped: "ship",
     outside: &["aside"],
+    verifier: None,
     command: ("", ""),
     deps: "release/deps",
 };
 
 /// The probe's files, or the reason the compilation or the files are refused.
 fn check(root: &Path, build: &Build) -> Result<Vec<String>, String> {
-    let files = compiled_files(root, build)?;
+    let compiled = compiled_files(root, build)?;
     // The scratch repository's own index, whatever the caller's Git environment.
     let output = scratch_git(root)
         .args(["ls-files", "-z", "--cached", "--stage"])
@@ -116,8 +117,58 @@ fn check(root: &Path, build: &Build) -> Result<Vec<String>, String> {
         .unwrap();
     assert!(output.status.success());
     let index = super::super::package_boundary::parse_index(&output.stdout)?;
-    check_files(&files, &index, build.platform)?;
-    Ok(files)
+    check_compiled(&compiled, &index, build.platform)?;
+    Ok(compiled.product)
+}
+
+/// Neither the product nor the verifier may compile a file named as holding only tests, also
+/// when an `include_str!` path reaches it through `..`; a test module behind `cfg(test)` is not
+/// compiled and passes.
+#[test]
+fn a_release_build_that_compiles_a_test_file_is_refused() {
+    let verified = Build {
+        verifier: Some("aside"),
+        ..PROBE
+    };
+    let gated = probe_with(
+        &[
+            (
+                "crates/base/src/lib.rs",
+                "#[cfg(test)]\nmod tests;\npub fn f() {}\n",
+            ),
+            ("crates/base/src/tests.rs", "\n"),
+        ],
+        &[],
+    );
+    check(gated.path(), &verified).unwrap();
+    gated.close().unwrap();
+    for (changes, named) in [
+        (
+            [
+                ("crates/base/src/lib.rs", "mod size_tests;\npub fn f() {}\n"),
+                ("crates/base/src/size_tests.rs", "\n"),
+            ],
+            "crates/base/src/size_tests.rs",
+        ),
+        (
+            [
+                (
+                    "tools/aside/src/main.rs",
+                    "const T: &str = include_str!(\"../src/../tests/t.rs\");\nfn main() {\n    let _ = T;\n}\n",
+                ),
+                ("tools/aside/tests/t.rs", "\n"),
+            ],
+            "tests/t.rs",
+        ),
+    ] {
+        let directory = probe_with(&changes, &[]);
+        let error = check(directory.path(), &verified).unwrap_err();
+        assert!(
+            error.contains("holds only tests") && error.contains(named),
+            "{error}"
+        );
+        directory.close().unwrap();
+    }
 }
 
 #[test]

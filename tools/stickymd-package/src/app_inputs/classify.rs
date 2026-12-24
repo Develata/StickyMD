@@ -4,6 +4,8 @@
 //!
 //! plan_ref: docs/plan/11_testing_and_release.md#phase-16-macos-host
 
+use crate::test_sources::is_test_only;
+
 /// Directories nothing of which is compiled, linked or copied into the macOS app.
 const OUTSIDE: &[&str] = &[
     // The Windows host. Cargo resolves `-p stickymd-mac` without it; a dependency change it
@@ -36,5 +38,7 @@ const OUTSIDE_FILES: &[&str] = &[
 ];
 
 pub fn is_input(path: &str) -> bool {
-    !OUTSIDE.iter().any(|directory| path.starts_with(directory)) && !OUTSIDE_FILES.contains(&path)
+    !OUTSIDE.iter().any(|directory| path.starts_with(directory))
+        && !OUTSIDE_FILES.contains(&path)
+        && !is_test_only(path)
 }

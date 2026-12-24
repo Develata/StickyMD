@@ -836,12 +836,47 @@ fn every_session_shared_desktop_code_invalidates_every_module() {
     }
 }
 
+/// A file holding only tests reaches the modules that execute it and no other; a file that only
+/// supports tests stays a product input of every module.
+#[test]
+fn a_test_only_file_is_an_input_of_the_modules_that_execute_it() {
+    use super::{G4_HARNESS, PERFORMANCE_HARNESS, RESOURCES_HARNESS, RUNTIME_HARNESS};
+    let workspace = RUNTIME_HARNESS | PERFORMANCE_HARNESS;
+    for (path, domains) in [
+        ("crates/stickymd-core/tests/property.rs", workspace),
+        (
+            "crates/stickymd-desktop/src/shell/startup_tests.rs",
+            workspace,
+        ),
+        (
+            "tools/stickymd-smoke/src/governance/product_boundary/tests.rs",
+            workspace,
+        ),
+        (
+            "crates/stickymd-app/src/session/tests.rs",
+            workspace | G4_HARNESS,
+        ),
+        (
+            "crates/stickymd-desktop/tests/image_cache_saturation.rs",
+            workspace | RESOURCES_HARNESS,
+        ),
+    ] {
+        assert_eq!(path_domains(path), domains, "{path}");
+    }
+    for module in crate::qualification::module_registry::modules() {
+        assert_ne!(
+            path_domains("crates/stickymd-desktop/src/testing.rs") & super::domains(module),
+            0,
+            "{module:?}"
+        );
+    }
+}
+
 /// The application session and the rules it applies run in every event of every session.
 #[test]
 fn every_session_application_session_invalidates_every_module() {
     for path in [
         "crates/stickymd-app/src/interaction/rules.rs",
-        "crates/stickymd-app/src/interaction/rules/tests.rs",
         "crates/stickymd-app/src/session/mod.rs",
         "crates/stickymd-app/src/session/assets.rs",
         "crates/stickymd-app/src/session/clock.rs",
@@ -850,7 +885,6 @@ fn every_session_application_session_invalidates_every_module() {
         "crates/stickymd-app/src/session/events.rs",
         "crates/stickymd-app/src/session/io.rs",
         "crates/stickymd-app/src/session/note.rs",
-        "crates/stickymd-app/src/session/tests.rs",
         "crates/stickymd-app/src/session/turns.rs",
         "crates/stickymd-app/src/session/window.rs",
     ] {

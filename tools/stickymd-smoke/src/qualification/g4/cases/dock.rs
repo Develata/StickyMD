@@ -9,12 +9,13 @@ use std::time::Duration;
 use super::super::super::exact_desktop::{
     Checks, run_cargo_test, seed_note, start_until_editor_ready, wait_for_config, wait_until,
 };
+use super::super::super::module_registry::G4_TESTED_PACKAGE;
 
 pub(super) fn g4_02(repository: &Path, program: &Path, checks: &mut Checks) -> Result<(), String> {
     // Virtual-time reducer and pure geometry are the authority for exact
     // 24/25 DIP, 100/500/700 ms, IME/focus, and Pin invariants. The copied
     // candidate below proves those transitions reach the real HWND.
-    run_cargo_test(repository, "stickymd-app", "flow::window")?;
+    run_cargo_test(repository, G4_TESTED_PACKAGE, "flow::window")?;
 
     seed_note(program, "G4 docking integration\n")?;
     let mut child = start_until_editor_ready(&program.join("StickyMD.exe"))?;
