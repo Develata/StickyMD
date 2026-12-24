@@ -433,7 +433,7 @@ C 与 D 在同一候选 SHA 收口：`ApplicationHandler` 依赖 `AppSession`，
 - **验收：** 见 `docs/acceptance-cases/phase-18.md`；自动化由 Rust CLI 持有，`tools/smoke/phase-18.ps1` 是稳定入口。与 Phase 16 一样，Phase 18 不进入
   Windows 的全阶段 readiness，只在点名时判定。
 - **每版的 macOS 发布证据**（候选收据、虚拟机运行、R03、下载路径、USER waiver）记在该版的候选报告与 ignored `dist/evidence/` 下，不写进验收矩阵：
-  `docs/acceptance-cases/` 下的任何改动都会使 Windows 全部资格化模块的收据失效（#module-success-ledger）。矩阵只记录 Phase 18 实现本身的验收。
+  `docs/acceptance-cases/` 下除状态单元格以外的任何改动都会使 Windows 全部资格化模块的收据失效（#module-success-ledger）。矩阵只记录 Phase 18 实现本身的验收。
 
 | 里程碑 | 交付 | 出口 |
 | --- | --- | --- |
@@ -737,6 +737,10 @@ AGENT PASS       仅限 Phase 16 矩阵：两名 agent 依同一身份下同一�
 NOT TESTED       人工项或 Agent 行尚未完成，或只有一次性/不可重复记录
 BLOCKED          自动化或人工验证已知失败，或环境阻止执行
 ```
+
+状态单元格只含状态词，之后可附指向 `docs/report/` 下报告的 Markdown 链接（目标为 `../report/<名>.md`，链接文字不超过
+40 个字符）。运行结果写入 `docs/report/`，矩阵只改状态与链接（USER 批准 2026-12-25）。`MANUAL PASS` 须在
+Evidence 单元格引用 `receipt:`，或在状态后附报告链接，使记录结果时不必改动 Evidence（实现规则）。
 
 禁止使用模糊的 `PASS`、`CONDITIONAL` 或模块存在来代替验收证据。一次性终端命令、
 未提交脚本、主观观察、旧 commit 收据均不能把人工项从 `NOT TESTED` 提升为 PASS。
@@ -1189,7 +1193,7 @@ macOS 集合与 Windows 完全分开：独立的 workflow、run、checksum 文�
     Source Freeze 上原样重新 Promote 得到同一 receipt，按其摘要绑定的人工观察日志仍可用。
   - 沿用时另写 `dist/evidence/release-reuse-<platform>.json`：平台、S、R、两侧指纹与算法版本，以及（Windows）candidate receipt 的摘要。
 - **沿用后：** 沿用只保留发布字节与候选身份。模块证据按当前 Qualification Module Fingerprint 判定，人工观察按当前人工上下文判定，
-  exact-byte 门按当前规则在同一份字节上重跑。例如只改验收矩阵的提交：两侧产物都可以沿用，但 Windows 全部模块的收据失效（#module-success-ledger）。
+  exact-byte 门按当前规则在同一份字节上重跑。例如改动验收矩阵定义（状态单元格以外内容）的提交：两侧产物都可以沿用，但 Windows 全部模块的收据失效（#module-success-ledger）。
   沿用时模块证据记下的运行提交（Runtime、Performance 的 `commit`，G3–G5 的 `harness_commit`）是 R 而不是 S：它等于 S 或能按同一判定沿用 S，
   就与该候选对应。readiness 还要求沿用记录在 S≠R 时存在、在 S=R 时不存在，且与 Promote 会写出的字节相同。
 - **来源证明：** 发布说明为每个平台写明构建来源提交、run 与 attempt。晋升 workflow 签发的证明来自它自己的运行（OIDC 中的 workflow ref 与 SHA），
@@ -1217,7 +1221,9 @@ core），以及任何编辑或偏好变化之后的持久化（autosave、自�
 决定 evidence 能否被接受的规则（模块 evidence 合同、注册表、账本与记录格式）属于全局输入；只展示或汇总
 已有判定的工具代码（状态报告与 release readiness 汇总）不是任何功能模块的输入，由工具自身测试与 CI 覆盖。
 
-功能模块指纹（v2）对两类文件做发布版本规范化，其余输入仍逐字节参与：根 `Cargo.toml` 去掉
+功能模块指纹（v3）对两类文件做发布版本规范化；验收文档中，受限语法接受的矩阵行若 Status 单元格为词表值
+（可附 `docs/report/` 链接），该单元格不参与（USER 批准 2026-12-25；正文、其他表格、其他单元格、不合词表的
+状态单元格与不合受限语法的整个文件逐字节参与，实现规则）。其余输入仍逐字节参与。版本规范化的两类文件：根 `Cargo.toml` 去掉
 `[workspace.package]` 唯一的 `version` 行；`Cargo.lock` 去掉 workspace member（由 `[workspace].members`
 与各 member 的 `[package].name` 白名单确定，且 member 必须 `version.workspace = true`）对应、无 `source`、
 版本等于 workspace version 的 `version` 行。根 manifest、全部 member manifest 与被跟踪的 `Cargo.lock` 在
@@ -1232,7 +1238,7 @@ lock 与 manifest 版本不一致、lock 未被跟踪），两份文件都回退
 与 readiness 人工汇总）和 `tools/manual/` 指南，不是任何功能模块执行或读取的输入，不使功能模块失效（workspace
 tests 的身份仍覆盖这些代码；各证据写入方共用的人工存储保留路径与锁不在此列，仍是全部功能模块的输入）；
 其中由 governance 检查或打包读取的文件继续由 CI 选择与 exact-byte 门覆盖。`docs/plan/`、`docs/acceptance-cases/`
-因跨域约束仍对全部功能模块保守传播。
+除上述状态单元格外，仍因跨域约束对全部功能模块保守传播。
 
 成功记录存放在克隆级共享存储 `<git common dir>/stickymd/qualification-ledger/`，同一克隆的所有 linked
 worktree（包括每次发版新建的隔离 worktree）解析到同一位置；git 不可用时 fail closed，不退回私有存储。

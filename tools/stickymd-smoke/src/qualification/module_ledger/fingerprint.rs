@@ -223,6 +223,7 @@ fn is_global_input(path: &str) -> bool {
             | "tools/stickymd-smoke/Cargo.toml"
             | "docs/plan/11_testing_and_release.md"
             | "docs/acceptance-cases/phase-14.md"
+            | "tools/stickymd-smoke/src/acceptance_table.rs"
             | "tools/stickymd-smoke/src/qualification/module_evidence.rs"
             | "tools/stickymd-smoke/src/qualification/module_registry.rs"
             | "tools/stickymd-smoke/src/qualification/module_ledger.rs"

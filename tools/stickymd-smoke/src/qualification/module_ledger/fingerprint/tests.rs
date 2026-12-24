@@ -497,6 +497,44 @@ fn module_planning_profile() {
     }
 }
 
+/// The wiring of the projection: a recorded status leaves every module digest equal and still
+/// changes the raw workspace identity; a change of the evidence changes the module digests.
+#[test]
+fn an_acceptance_status_is_not_a_module_input() {
+    let root = fixture();
+    let path = root.join("docs/acceptance-cases/phase-12.md");
+    let write = |evidence: &str, status: &str| {
+        let text = format!(
+            "| ID | Requirement | Mode | Evidence | Status |\n| --- | --- | --- | --- | --- |\n| P12-M001 | act | Manual | {evidence} | {status} |\n"
+        );
+        fs::write(&path, text).unwrap();
+    };
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    write("seen", "NOT TESTED");
+    assert!(
+        crate::git_environment::git(&root)
+            .args(["add", "."])
+            .status()
+            .expect("git add")
+            .success()
+    );
+    let modules = crate::qualification::module_registry::modules().collect::<Vec<_>>();
+    let digests = || {
+        let inputs = super::PlanningInputs::read(&root).unwrap();
+        inputs.calculate_many(&root, &modules).unwrap().digests
+    };
+    let workspace = || super::workspace_inputs(&root, b"settings").unwrap();
+    let (before, raw) = (digests(), workspace());
+    write("seen", "BLOCKED [run](../report/run.md)");
+    assert_eq!(before, digests());
+    assert_ne!(raw, workspace());
+    write("seen twice", "NOT TESTED");
+    for (module, (old, new)) in modules.iter().zip(before.iter().zip(digests())) {
+        assert_ne!(old, &new, "{module:?}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn batched_fingerprints_preserve_v1_bytes_with_bounded_shared_reads() {
     let root = fixture();
@@ -548,10 +586,11 @@ fn legacy_digest(
     use std::io::Write;
     let path = super::temporary_path().unwrap();
     let mut output = fs::File::create_new(&path).unwrap();
-    // Module digests moved to v2 (version normalization); these fixtures contain no
-    // Cargo manifests, so only the header differs from the original serializer.
+    // Module digests are v3 (release version and acceptance status projected out); these
+    // fixtures contain no Cargo manifest or matrix, so only the header differs from the
+    // original serializer.
     let header: &[u8] = if module.is_some() {
-        b"StickyMD qualification module fingerprint v2\0"
+        b"StickyMD qualification module fingerprint v3\0"
     } else {
         b"StickyMD qualification module fingerprint v1\0"
     };

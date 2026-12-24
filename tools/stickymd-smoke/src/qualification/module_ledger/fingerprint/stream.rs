@@ -1,7 +1,8 @@
-//! Bounded streaming of shared inputs into independent v1 fingerprint digests.
+//! Bounded streaming of shared inputs into independent fingerprint digests.
 //! plan_ref: docs/plan/11_testing_and_release.md#shared-headless-prerequisite
 
 use super::{ModuleId, domains, path_domains, temporary_path};
+use crate::acceptance_table;
 use crate::qualification::receipt;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
@@ -38,13 +39,14 @@ impl Target {
                 "workspace-tests",
             ),
             Self::Module(module) => (
-                b"StickyMD qualification module fingerprint v2\0",
+                b"StickyMD qualification module fingerprint v3\0",
                 module.as_str(),
             ),
         }
     }
 
-    /// Release-version normalization applies to every target but the raw workspace identity.
+    /// The projections (release version, acceptance status) apply to every target but the raw
+    /// workspace identity.
     const fn normalized(self) -> bool {
         !matches!(self, Self::Workspace)
     }
@@ -102,7 +104,7 @@ impl Stream {
             target,
             writer: Some(BufWriter::with_capacity(64 * 1024, file)),
         };
-        // v2 module and macOS app digests apply release-version normalization; the
+        // v3 module digests project the release version and the acceptance status out; the
         // workspace-tests identity keeps the v1 raw-byte serialization.
         let (header, name) = target.header();
         let writer = stream.writer();
@@ -156,16 +158,23 @@ fn write_inputs(
             continue;
         }
         let path = root.join(relative.replace('/', std::path::MAIN_SEPARATOR_STR));
-        if let Some(normalizer) = normalizer.as_ref()
-            && VersionNormalizer::applies_to(relative)
-        {
-            // Two small manifests: read once, give module streams the normalized form.
+        let version = normalizer
+            .as_ref()
+            .filter(|_| VersionNormalizer::applies_to(relative));
+        if version.is_some() || is_acceptance_document(relative) {
+            // Two manifests and the matrices: read once, give module streams the projection.
             let raw =
                 fs::read(&path).map_err(|e| format!("cannot read module input {relative}: {e}"))?;
-            let normalized = normalizer.normalize(relative, &raw);
+            let projected = match version {
+                Some(normalizer) => normalizer.normalize(relative, &raw).into_owned(),
+                None => std::str::from_utf8(&raw)
+                    .ok()
+                    .and_then(acceptance_table::definition)
+                    .map_or_else(|| raw.clone(), String::into_bytes),
+            };
             for stream in streams.iter_mut().filter(|s| s.includes(input_domains)) {
                 let content: &[u8] = if stream.target.normalized() {
-                    &normalized
+                    &projected
                 } else {
                     &raw
                 };
@@ -232,6 +241,10 @@ impl Write for Fanout<'_> {
         }
         Ok(())
     }
+}
+
+fn is_acceptance_document(path: &str) -> bool {
+    path.starts_with("docs/acceptance-cases/") && path.ends_with(".md")
 }
 
 fn io_error(error: io::Error) -> String {
