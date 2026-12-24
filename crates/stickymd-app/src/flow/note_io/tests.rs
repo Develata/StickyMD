@@ -740,3 +740,61 @@ fn an_overwrite_is_only_submitted_for_the_conflict_it_was_chosen_on() {
         }
     }
 }
+/// Line endings are normalised once, at the load boundary: a lone `\r` before CRLF is content
+/// (plan 05 #text-encoding-newlines) and is still there in the document and on disk.
+#[test]
+fn a_lone_cr_before_crlf_survives_every_way_a_file_enters_the_document() {
+    let bytes = b"a\r\r\nb";
+    let outside = || {
+        LoadedDocument::from_durable_bytes(bytes, stickymd_core::LineEnding::Crlf)
+            .unwrap()
+            .into_external_fact()
+    };
+    let kept = |note: &Note| {
+        assert_eq!(note.editor.view().text, "a\r\nb");
+        assert_eq!(
+            LoadedDocument::encode_runtime(
+                note.editor.view().text,
+                note.editor.snapshot().line_ending
+            ),
+            bytes
+        );
+    };
+
+    let startup = Note {
+        editor: EditorCoordinator::new(
+            crate::flow::note_startup::document_from_fact(outside()),
+            NoClipboard,
+        ),
+        persistence: PersistenceCoordinator::default(),
+        recovery: RecoveryCoordinator::new(None, None),
+    };
+    kept(&startup);
+
+    let mut reload = Note::new("start");
+    let receipt = observed(&reload, ExternalFileState::Present(outside()));
+    let _ = reload.io().on_receipt(receipt, 0);
+    kept(&reload);
+
+    let mut conflict = Note::new("start");
+    conflict.type_letter();
+    let receipt = observed(&conflict, ExternalFileState::Present(outside()));
+    let _ = conflict.io().on_receipt(receipt, 0);
+    let _ = conflict.io().resolve(true).unwrap();
+    kept(&conflict);
+
+    let mut restored = Note::new("disk");
+    restored.offer_recovery(None);
+    restored.recovery = RecoveryCoordinator::new(
+        Some(RecoveryCandidate {
+            canonical: Some(loaded("disk")),
+            temporary: LoadedDocument::from_durable_bytes(bytes, stickymd_core::LineEnding::Crlf)
+                .unwrap(),
+            temporary_is_newer: true,
+            new_note: stickymd_core::LineEnding::Crlf,
+        }),
+        None,
+    );
+    let _ = restored.io().resolve(true).unwrap();
+    kept(&restored);
+}

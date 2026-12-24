@@ -49,6 +49,7 @@ All notable changes are recorded here.
   undo history, or all of it.
 - Quitting no longer waits forever when the note was reloaded from an outside change just as the program was tidying
   images.
+- A lone carriage return just before a line break stays in the note when the file is loaded; it used to be dropped.
 
 ## 0.3.0 - 2026-12-20
 
