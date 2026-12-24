@@ -70,8 +70,19 @@ impl Note {
         self.root.join(TEMPORARY_NAME)
     }
 
+    /// A save based on what is at the path now.
+    fn request(&self, text: &str) -> PersistRequest {
+        PersistRequest {
+            generation: Generation::initial(),
+            text: Arc::from(text),
+            line_ending: LineEnding::Lf,
+            mode: PersistMode::expecting(&self.files.observe().unwrap()),
+        }
+    }
+
     fn save(&mut self, text: &str) {
-        let result = self.files.persist(&request(text)).unwrap();
+        let request = self.request(text);
+        let result = self.files.persist(&request).unwrap();
         assert!(matches!(result, PersistResult::Saved { .. }), "{result:?}");
         assert_eq!(fs::read_to_string(self.path()).unwrap(), text);
     }
@@ -84,15 +95,6 @@ impl Drop for Note {
             .arg(&self.root)
             .output();
         let _ = fs::remove_dir_all(&self.root);
-    }
-}
-
-fn request(text: &str) -> PersistRequest {
-    PersistRequest {
-        generation: Generation::initial(),
-        text: Arc::from(text),
-        line_ending: LineEnding::Lf,
-        mode: PersistMode::ForceOverwrite,
     }
 }
 
@@ -183,9 +185,10 @@ fn a_stale_temporary_does_not_lend_its_access_to_the_new_text() {
     );
     let stale = fs::metadata(note.temporary()).unwrap().ino();
     let temporary = note.temporary();
+    let request = note.request("new");
     note.files
         .persist_with(
-            &request("new"),
+            &request,
             |_| {
                 assert_ne!(fs::metadata(&temporary).unwrap().ino(), stale);
                 assert_eq!(mode(&temporary), 0o600);
@@ -204,7 +207,8 @@ fn a_stale_temporary_does_not_lend_its_access_to_the_new_text() {
 fn a_refused_save_does_not_block_the_saves_after_it() {
     let mut note = Note::new("meta-deny-delete", Some("old"));
     run("/bin/chmod", &["+a", "everyone deny delete"], &note.path());
-    note.files.persist(&request("refused")).unwrap_err();
+    let refused = note.request("refused");
+    note.files.persist(&refused).unwrap_err();
     assert_eq!(fs::read_to_string(note.path()).unwrap(), "old");
     run("/bin/chmod", &["-N"], &note.path());
     note.save("new");
