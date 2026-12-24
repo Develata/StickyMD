@@ -37,11 +37,11 @@ pub fn open_target(
             let Some(file) = file else {
                 return Ok(());
             };
-            note_dir
-                .join(file)
-                .as_os_str()
-                .encode_wide()
-                .collect::<Vec<_>>()
+            let path = note_dir.join(file);
+            match path.to_str().and_then(ordinary_path) {
+                Some(ordinary) => ordinary.encode_utf16().collect(),
+                None => path.as_os_str().encode_wide().collect::<Vec<_>>(),
+            }
         }
         LinkKind::Http | LinkKind::Https | LinkKind::Mailto | LinkKind::File => {
             destination.encode_utf16().collect::<Vec<_>>()
@@ -69,6 +69,40 @@ pub fn open_target(
     }
 }
 
+/// The form without `\\?\` of a path on a drive, when it names the same file: Windows reads an
+/// ordinary path only up to `MAX_PATH`, drops trailing dots and spaces from its names and takes
+/// device names for devices. Whether `ShellExecuteW` accepts the prefixed form is not verified,
+/// so it gets that one only where no ordinary form exists.
+fn ordinary_path(path: &str) -> Option<&str> {
+    const MAX_PATH: usize = 260;
+    let ordinary = path.strip_prefix(r"\\?\")?;
+    let on_a_drive =
+        matches!(ordinary.as_bytes(), [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic());
+    let same = |name: &str| !name.ends_with(['.', ' ']) && !name.contains('/') && !is_device(name);
+    (on_a_drive
+        && ordinary.encode_utf16().count() < MAX_PATH
+        && ordinary[3..].split('\\').all(same))
+    .then_some(ordinary)
+}
+
+/// Whether Windows takes this name for a device, whatever its extension.
+fn is_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end_matches(' ');
+    let upper = stem.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || upper
+        .strip_prefix("COM")
+        .or_else(|| upper.strip_prefix("LPT"))
+        .is_some_and(|number| {
+            matches!(
+                number,
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,6 +117,40 @@ mod tests {
             ),
             Err(ShellOpenError::BlockedScheme)
         ));
+    }
+
+    #[test]
+    fn a_verbatim_drive_path_loses_its_prefix_only_when_it_stays_the_same_file() {
+        assert_eq!(
+            ordinary_path(r"\\?\C:\notes\a b.pdf"),
+            Some(r"C:\notes\a b.pdf")
+        );
+        let long = format!(r"\\?\C:\{}", "a".repeat(260));
+        for kept in [
+            r"C:\notes\a.pdf",
+            r"\\?\UNC\server\share\a.pdf",
+            r"\\?\C:\notes\a.",
+            r"\\?\C:\notes \a.pdf",
+            r"\\?\C:\notes\NUL.txt",
+            r"\\?\C:\notes\com1",
+            long.as_str(),
+        ] {
+            assert_eq!(ordinary_path(kept), None, "{kept}");
+        }
+    }
+
+    /// `join` on a verbatim base resolves `/`, `.` and `..` itself, which the ordinary form
+    /// relies on.
+    #[test]
+    fn a_joined_relative_link_has_an_ordinary_form() {
+        let note = Path::new(r"\\?\C:\Sticky\note");
+        for (link, path) in [
+            ("sub/a b.pdf", r"C:\Sticky\note\sub\a b.pdf"),
+            ("./a.pdf", r"C:\Sticky\note\a.pdf"),
+            ("../shared/a.pdf", r"C:\Sticky\shared\a.pdf"),
+        ] {
+            assert_eq!(note.join(link).to_str().and_then(ordinary_path), Some(path));
+        }
     }
 
     #[test]
