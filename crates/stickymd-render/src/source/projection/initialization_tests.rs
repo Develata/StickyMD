@@ -18,23 +18,15 @@ fn eager_reference(snapshot: &DocumentSnapshot) -> SourceProjection {
     // Reconstruct the old default plus explicit script spans, including spans
     // now redundant with the selected Latin default. Empty lines deliberately
     // retain generic Serif here so the comparison does not follow production.
-    let runs = segment_script_runs(&snapshot.text);
-    let mut offset = 0;
     for line in &mut reference.buffer.lines {
         let mut attrs = AttrsList::new(&Attrs::new().family(Family::Serif));
-        let end = offset + line.text().len();
-        for run in &runs {
-            let start = run.range.start.max(offset);
-            let stop = run.range.end.min(end);
-            if start < stop {
-                attrs.add_span(
-                    start - offset..stop - offset,
-                    &Attrs::new().family(Family::Name(reference.fonts.family_for(run.class))),
-                );
-            }
+        for run in segment_script_runs(line.text()) {
+            attrs.add_span(
+                run.range,
+                &Attrs::new().family(Family::Name(reference.fonts.family_for(run.class))),
+            );
         }
         line.set_attrs_list(attrs);
-        offset = end + usize::from(line.ending() != BufferLineEnding::None);
     }
     reference
         .buffer
@@ -146,18 +138,18 @@ fn source_defaults_preserve_generic_fallback_when_preferred_latin_is_unavailable
             latin_family: family,
             latin_found: found,
         };
-        let mut buffer = Buffer::new_empty(scaled_metrics(1.0));
-        set_source_buffer_text(&mut buffer, "\n中 Latin\n", &fonts);
-        for line in &buffer.lines {
+        let lines =
+            ["", "中 Latin", ""].map(|text| buffer_line(text, BufferLineEnding::Lf, &fonts));
+        for line in &lines {
             assert_eq!(line.attrs_list().defaults().family, expected);
         }
         assert_eq!(attrs_for_line("", &fonts).defaults().family, expected);
         assert_eq!(
-            buffer.lines[1].attrs_list().get_span(0).family,
+            lines[1].attrs_list().get_span(0).family,
             Family::Name(fonts.cjk_family)
         );
         assert_eq!(
-            buffer.lines[1].attrs_list().get_span("中 ".len()).family,
+            lines[1].attrs_list().get_span("中 ".len()).family,
             Family::Name(family)
         );
     }

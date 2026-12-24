@@ -4,6 +4,9 @@ All notable changes are recorded here.
 
 ## Unreleased
 
+- A note holding a rare paragraph separator (U+2029, U+0085, a lone carriage return or U+001C to U+001E) no longer
+  crashes the editor or puts clicks on the wrong line. The source view shows such a character as a space; the note and
+  the copied text keep it.
 - A new note follows the system's light or dark theme; before, it started in Light. A theme already saved in `config.toml`
   is kept.
 - Windows: switching from a saved Light or Dark theme to System follows the system at once; before, it did so only after a

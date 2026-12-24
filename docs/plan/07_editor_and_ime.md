@@ -5,7 +5,7 @@
 - `Layer`: Capability
 - `Status`: Approved Contract
 - `Version`: 0.5.0
-- `Last Review`: 2026-12-22
+- `Last Review`: 2026-12-25
 - `Scope`: Source 编辑器职责、IME preedit/commit 语义、字体 run、undo 分组、RichEdit fallback 治理
 
 ---
@@ -62,6 +62,24 @@
 - Source 基准字号 16 DIP、基准行高 1.55；统一乘以全局 Content Zoom（50–300%）。
   不提供独立 Source 字号、行高或字体配置。
 - caret、selection、IME preedit 必须明显可见。
+
+<a id="source-separators"></a>
+### 行与段落分隔符（USER 批准 2026-12-25）
+
+USER 批准的规则：
+
+- cosmic-text 除 `\n` 外还把 `\r`（U+000D）、U+001C、U+001D、U+001E、U+0085、U+2029 当作段落结束（全部 bidi class B 字符）。
+  Source 把这样的分隔符显示成一个空白：占一个 caret 停靠点，caret 能越过它，它能被删除。
+- 正文、保存的文件与复制出的文字保留原字符。
+
+实现规则：
+
+- Source 只以 `\n` 分行。布局缓冲的行与 `DocumentSnapshot` 按 `\n` 切出的行一一对应；整篇重建与增量编辑由同一个切行函数构造缓冲行。
+- 占位字符统一为 U+200B（零宽空格），另加 0.3 em 的字宽。它与各分隔符一样在两侧都断开字素；普通空格与不换行空格会同后面的组合音标
+  合成一个字素。单字节字符里没有可靠的不可见占位，所以缓冲偏移与正文偏移可能不同，只经一处映射换算。
+- `\n` 之前的 `\r` 单独停靠：方向键与删除键不把这一对当作一个字素。
+- 组字内容与应用自绘的单行输入框、提示框按同一规则显示，避免其中的分隔符与从右到左文字混合时使 cosmic-text 断言失败。
+- Preview 的分行由 Comrak 决定，不受本节约束。
 
 <a id="semantic-math-delimiter-conversion"></a>
 ### AI 数学分隔符语义转换
@@ -324,6 +342,7 @@
 | Emoji/特殊字符 | 系统 fallback | 系统 emoji/CJK fallback |
 
 - 按字符脚本分段形成多个 run；Markdown 标点跟随相邻正文 run。
+- Source 逐行分段：行首的空白、数字与标点跟随本行第一个有脚本的字符，整行没有时用 Latin。整篇重建与增量编辑结果相同（#source-separators）。
 - 示例：`这是 Rust 的 trait 示例` → 仿宋 / Times / 仿宋 / Times / 仿宋。
 
 ---
