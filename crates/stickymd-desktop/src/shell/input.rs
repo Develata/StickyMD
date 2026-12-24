@@ -34,7 +34,7 @@ impl<H: Host> DesktopShell<H> {
             .app
             .mutation_allowed(self.preview_focused, self.shell_input_enabled)
         {
-            self.app.editor.cancel_preedit();
+            self.app.editor.cancel_input_method_preedit();
             self.sync_preedit();
             return;
         }

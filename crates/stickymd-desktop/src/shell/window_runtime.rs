@@ -224,8 +224,7 @@ impl<H: Host> DesktopShell<H> {
                 });
             }
             WindowEffect::CancelImePreedit => {
-                self.app.editor.cancel_preedit();
-                self.sync_preedit();
+                self.drop_composition();
             }
             WindowEffect::SetImeAllowed(allowed) => {
                 if allowed {
@@ -243,6 +242,8 @@ impl<H: Host> DesktopShell<H> {
                     self.copy_rail.press = None;
                     // Nor does a selection drag: input that comes back finds no button held.
                     self.end_selection_drags();
+                    // A quit that is cancelled brings the input back, but no composition.
+                    self.drop_composition();
                     if self.controls.opacity_input_focused {
                         // Hiding or quitting takes the keyboard from the field, which commits it
                         // (plan 09) before the hide clears the popup or the quit flushes config.

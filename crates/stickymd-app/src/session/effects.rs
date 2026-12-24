@@ -32,6 +32,8 @@ pub enum ShellEffect {
     },
     /// Update the selection presentation without revealing its active end.
     SelectionChanged,
+    /// The input method gives up the composition it holds. Comes before the IME is turned off.
+    DiscardComposition,
     /// Whoever takes the keyboard may have changed: the IME follows it.
     KeyboardOwnerChanged,
     /// The note's pane takes the keyboard from Preview.

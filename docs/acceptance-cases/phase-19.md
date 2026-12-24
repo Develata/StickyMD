@@ -18,8 +18,8 @@
 | P19-T01 | 没有选区时 Tab 在 caret 处插入 4 个空格；有选区时触及的每个非空行行首加 4 个空格，Tab 不替换选中的文字 | Automated | `crates/stickymd-desktop/src/shell/keyboard_owner_tests.rs:190` `tab_shifts_selected_lines_and_inserts_spaces_at_a_caret`；`crates/stickymd-app/src/line_shift.rs:123` `indent_shifts_every_touched_line_and_keeps_the_same_characters_selected` | AUTOMATED PASS |
 | P19-T02 | Shift+Tab 从触及的每行行首去掉一个 Tab 或最多 4 个空格；没有可去的就什么也不做 | Automated | `crates/stickymd-app/src/line_shift.rs:155` `outdent_removes_a_tab_or_up_to_four_spaces_and_keeps_ends_on_their_line`；`crates/stickymd-app/src/line_shift.rs:169` `nothing_to_shift_is_no_edit` | AUTOMATED PASS |
 | P19-T03 | 选区末端恰在行首时不触及该行；两端随所在文字移动，恰在行首的端点留在行首 | Automated | `crates/stickymd-app/src/line_shift.rs:139` `a_selection_that_ends_at_a_line_start_leaves_that_line_alone` | AUTOMATED PASS |
-| P19-T04 | 一次缩进是一个 generation、一个 undo entry，撤销恢复原选区；没有选区的 Tab 不与之前的输入合并 | Automated | `crates/stickymd-app/src/flow/editor.rs:1354` `shifting_lines_is_one_undo_step_that_restores_the_selection`；`crates/stickymd-desktop/src/shell/keyboard_owner_tests.rs:257` `undoing_tab_keeps_the_text_typed_before_it` | AUTOMATED PASS |
-| P19-T05 | 没有可撤销或可重做的内容时什么也不做，也不提示 | Automated | `crates/stickymd-app/src/flow/editor.rs:1345` `undo_and_redo_with_no_history_do_nothing_and_report_nothing`；`crates/stickymd-app/src/session/decision_tests.rs:1089` `undo_and_redo_without_history_ask_nothing_of_the_shell` | AUTOMATED PASS |
+| P19-T04 | 一次缩进是一个 generation、一个 undo entry，撤销恢复原选区；没有选区的 Tab 不与之前的输入合并 | Automated | `crates/stickymd-app/src/flow/editor.rs:1360` `shifting_lines_is_one_undo_step_that_restores_the_selection`；`crates/stickymd-desktop/src/shell/keyboard_owner_tests.rs:257` `undoing_tab_keeps_the_text_typed_before_it` | AUTOMATED PASS |
+| P19-T05 | 没有可撤销或可重做的内容时什么也不做，也不提示 | Automated | `crates/stickymd-app/src/flow/editor.rs:1351` `undo_and_redo_with_no_history_do_nothing_and_report_nothing`；`crates/stickymd-app/src/session/decision_tests.rs:1089` `undo_and_redo_without_history_ask_nothing_of_the_shell` | AUTOMATED PASS |
 | P19-T06 | 连续的 Backspace 或 Delete 合并为一个 undo entry；撤销后 caret 回到删除之前的位置，恢复的文字不被选中；原有选区则恢复选区 | Automated | `crates/stickymd-desktop/src/shell/feature_seam_tests.rs:254` `deleted_characters_come_back_together_and_unselected` | AUTOMATED PASS |
 | P19-T07 | 按词删除：没有选区时删到按词移动的目标，两者相同则什么也不做；有选区时只删选区；每次一个 generation、一个独立的 undo entry | Automated | `crates/stickymd-desktop/src/shell/common_editing_tests.rs:211` `word_keys_move_extend_and_delete`；`crates/stickymd-desktop/src/shell/common_editing_tests.rs:236` `word_delete_preserves_graphemes_and_undo_restores_them`；`crates/stickymd-desktop/src/shell/common_editing_tests.rs:246` `word_backspace_from_inside_a_new_grapheme_deletes_that_grapheme` | AUTOMATED PASS |
 | P19-T08 | 回车续列表：插入换行、同样的缩进与下一个标记；无序照抄，有序加一（到 999999999 不再加），任务项续为未勾选；有选区时只是换行 | Automated | `crates/stickymd-render/src/list_continuation.rs:200` `enter_in_an_item_starts_the_next_one`；`crates/stickymd-desktop/src/shell/common_editing_tests.rs:295` `enter_continues_a_list_and_leaves_it_from_an_empty_item` | AUTOMATED PASS |
@@ -31,7 +31,7 @@
 
 ## S 选区与 caret
 
-- 契约：`07` #common-editing、#source-editor。
+- 契约：`07` #common-editing、#composition-kept、#source-editor。
 
 | ID | Requirement | Mode | Evidence | Status |
 | --- | --- | --- | --- | --- |
@@ -41,7 +41,7 @@
 | P19-S04 | 加 Shift 延伸选区；有选区而不按 Shift 时，从选区的活动端移动 | Automated | `crates/stickymd-desktop/src/shell/common_editing_tests.rs:211` `word_keys_move_extend_and_delete`；`crates/stickymd-desktop/src/shell/common_editing_tests.rs:470` `a_word_step_leaves_a_selection_from_its_active_end` | AUTOMATED PASS |
 | P19-S05 | 双击选中指针处的词，空白处选中该段空白；三击选中整个逻辑行，含换行符；只在 Source 正文 | Automated | `crates/stickymd-desktop/src/shell/common_editing_tests.rs:95` `two_presses_select_the_word_and_three_the_line`；`crates/stickymd-render/src/source/geometry/hit_visible_tests.rs:96` `the_character_under_the_pointer_covers_both_its_halves`；`crates/stickymd-desktop/src/shell/common_editing_tests.rs:489` `a_double_press_takes_blanks_and_leaves_the_note_alone_in_preview` | AUTOMATED PASS |
 | P19-S06 | 间隔不超过 500 ms、两轴距离都不超过 3 DIP 才算连击；第四次按下从单击算起 | Automated | `crates/stickymd-desktop/src/input/clicks.rs:67` `presses_count_to_three_while_they_are_quick_and_near`；`crates/stickymd-desktop/src/shell/common_editing_tests.rs:95` `two_presses_select_the_word_and_three_the_line` | AUTOMATED PASS |
-| P19-S07 | 带 Shift 的按下不计入连击；别处按下、其他鼠标键、失焦、改变大小或 DPI 都重新算起；结束组字的按下只算单击 | Automated | `crates/stickymd-desktop/src/shell/common_editing_tests.rs:162` `anything_between_two_presses_starts_them_over`；`crates/stickymd-desktop/src/shell/common_editing_tests.rs:201` `a_press_that_ends_a_composition_is_no_double_press`；`crates/stickymd-desktop/src/shell/common_editing_tests.rs:95` `two_presses_select_the_word_and_three_the_line` | AUTOMATED PASS |
+| P19-S07 | 带 Shift 的按下不计入连击；别处按下、其他鼠标键、失焦、改变大小或 DPI 都重新算起；结束组字的按下只算单击（文字去留见 P19-S15） | Automated | `crates/stickymd-desktop/src/shell/common_editing_tests.rs:162` `anything_between_two_presses_starts_them_over`；`crates/stickymd-desktop/src/shell/common_editing_tests.rs:201` `a_press_that_ends_a_composition_is_no_double_press`；`crates/stickymd-desktop/src/shell/common_editing_tests.rs:95` `two_presses_select_the_word_and_three_the_line` | AUTOMATED PASS |
 | P19-S08 | 按住拖动按选中的词或行向两侧延伸，始终包含起点；指针微动不缩小选区 | Automated | `crates/stickymd-desktop/src/shell/common_editing_tests.rs:124` `a_drag_from_a_double_press_extends_by_words`；`crates/stickymd-desktop/src/shell/common_editing_tests.rs:510` `a_drag_from_a_triple_press_extends_by_lines` | AUTOMATED PASS |
 | P19-S09 | PageUp / PageDown 把视口与 caret 一起移动窗格高的 90%，caret 保持横坐标，加 Shift 延伸；没有可翻时到文首或文末 | Automated | `crates/stickymd-desktop/src/shell/common_editing_tests.rs:318` `page_keys_move_the_view_and_the_caret`；`crates/stickymd-desktop/src/shell/common_editing_tests.rs:347` `a_page_is_nine_tenths_and_split_follows_a_caret_out_of_view` | AUTOMATED PASS |
 | P19-S10 | caret 不在屏上时先露出 caret 再翻页，两步都带动 Split 同步 | Automated | `crates/stickymd-desktop/src/shell/common_editing_tests.rs:535` `a_page_starts_at_a_caret_that_is_out_of_view`；`crates/stickymd-desktop/src/shell/common_editing_tests.rs:347` `a_page_is_nine_tenths_and_split_follows_a_caret_out_of_view` | AUTOMATED PASS |
@@ -49,6 +49,9 @@
 | P19-S12 | 滚动位置不越过末端，全文放得下时第一行可见；编辑、外部重载变短、窗口变高、Split 同步之后都是 | Automated | `crates/stickymd-render/src/source/scrollbar.rs:254` `the_viewport_stays_inside_a_document_that_got_shorter`；`crates/stickymd-render/src/source/projection.rs:1290` `a_reload_of_one_paragraph_leaves_no_space_below_it`；`crates/stickymd-render/src/source/geometry/preedit_tests.rs:210` `an_anchor_in_a_note_that_fits_scrolls_nothing`；`crates/stickymd-desktop/src/shell/reading_position/tests.rs:1164` `a_shorter_note_or_a_taller_window_shows_no_space_past_the_end`；`crates/stickymd-desktop/src/shell/scroll_application/tests.rs:192` `split_sync_keeps_the_end_room_and_the_source_within_its_end` | AUTOMATED PASS |
 | P19-S13 | 编辑后进入视口的行立即可见，不留空白 | Automated | `crates/stickymd-render/src/source/projection.rs:1170` `a_deletion_leaves_no_blank_screen_below_it` | AUTOMATED PASS |
 | P19-S14 | 编辑范围含视口顶行时顶行不变；顶行被删掉时取编辑留下的最后一行；顶行是折行的长行时也不越过它 | Automated | `crates/stickymd-render/src/source/projection.rs:1199` `an_edit_around_the_viewport_keeps_its_top_line`；`crates/stickymd-render/src/source/projection.rs:1220` `an_edit_of_a_wrapped_top_line_does_not_run_past_it`；`crates/stickymd-render/src/source/projection.rs:1096` `line_structure_delta_keeps_the_same_scrolled_content_visible` | AUTOMATED PASS |
+| P19-S15 | 组字中按下 Source 正文：显示的文字原样写在组字处，一个 generation、一个 undo entry；选区照常被替换，撤销恢复；caret 落在所按的字符上，按在组字文字上或它右侧空白处也是；文字与选区内容相同时选区也结束 | Automated | `crates/stickymd-desktop/src/shell/composition_tests.rs:473` `a_composition_of_the_very_text_it_replaces_ends_the_selection`；`crates/stickymd-desktop/src/shell/composition_tests.rs:96` `a_press_on_the_note_keeps_the_composition_where_it_was`；`crates/stickymd-desktop/src/shell/composition_tests.rs:118` `a_press_beside_the_composition_goes_to_its_near_side`；`crates/stickymd-desktop/src/shell/composition_tests.rs:158` `a_composition_over_a_selection_replaces_it` | AUTOMATED PASS |
+| P19-S16 | 结束组字的按下在指针移动达到拖动阈值前不拖出选区；带 Shift 时从新文字末尾延伸 | Automated | `crates/stickymd-desktop/src/shell/composition_tests.rs:177` `the_press_is_a_click_until_the_pointer_really_moves` | AUTOMATED PASS |
+| P19-S17 | 组字中按下 Preview：松开后才写入，拖选、链接与复制侧条照常；按住被失焦、改变大小、切换视图打断时写入，被 Esc、撤销、重做、剪切、粘贴、隐藏、退出打断时丢弃 | Automated | `crates/stickymd-desktop/src/shell/composition_tests.rs:530` `the_keys_that_cancel_a_composition_drop_a_held_one`；`crates/stickymd-desktop/src/shell/composition_tests.rs:244` `a_press_on_preview_selects_first_and_keeps_the_text_on_release`；`crates/stickymd-desktop/src/shell/composition_tests.rs:274` `a_link_pressed_during_a_composition_opens`；`crates/stickymd-desktop/src/shell/composition_tests.rs:291` `a_copy_rail_pressed_during_a_composition_keeps_the_text`；`crates/stickymd-desktop/src/shell/composition_tests.rs:311` `a_press_on_preview_cut_short_keeps_or_drops_the_text` | AUTOMATED PASS |
 
 ## F 查找与键盘归属
 
@@ -65,7 +68,7 @@
 | P19-F07 | 键盘归正文时，编辑后重新扫描，不移动选区 | Automated | `crates/stickymd-desktop/src/shell/keyboard_owner_tests.rs:302` `typing_in_the_note_rescans_and_moves_no_selection` | AUTOMATED PASS |
 | P19-F08 | 正文组字中不把键盘交给面板，给出诊断；Search 字段组字中按下正文被忽略 | Automated | `crates/stickymd-desktop/src/shell/keyboard_owner_tests.rs:162` `a_composition_keeps_the_keyboard`；`crates/stickymd-app/src/session/decision_tests.rs:562` `a_composition_refuses_opening_search` | AUTOMATED PASS |
 | P19-F09 | 当前字段只在键盘归面板时画自己的 caret 与聚焦底色，此时源码 caret 不闪；归正文时反之 | Automated | `crates/stickymd-desktop/src/search/layout_paint.rs:777` `the_field_shows_the_keyboard_and_the_mark`；`crates/stickymd-desktop/src/shell/keyboard_owner_tests.rs:100` `a_press_on_the_note_gives_it_the_keyboard_and_the_panel_stays_open` | AUTOMATED PASS |
-| P19-F10 | 全部替换：撤销恢复用户当时的选区；替换后 caret 落在原选区末端对应处，重做也是 | Automated | `crates/stickymd-app/src/flow/editor.rs:1284` `phase14_literal_replace_all_is_one_generation_and_one_undo_step`；`crates/stickymd-desktop/src/shell/keyboard_owner_tests.rs:238` `replace_all_from_the_keyboard_leaves_a_caret` | AUTOMATED PASS |
+| P19-F10 | 全部替换：撤销恢复用户当时的选区；替换后 caret 落在原选区末端对应处，重做也是 | Automated | `crates/stickymd-app/src/flow/editor.rs:1290` `phase14_literal_replace_all_is_one_generation_and_one_undo_step`；`crates/stickymd-desktop/src/shell/keyboard_owner_tests.rs:238` `replace_all_from_the_keyboard_leaves_a_caret` | AUTOMATED PASS |
 
 ## V 阅读位置与分栏跟随
 
@@ -93,7 +96,7 @@
 
 | ID | Requirement | Mode | Evidence | Status |
 | --- | --- | --- | --- | --- |
-| P19-P01 | ↑ / ↓ 滚动 48 px，PageUp / PageDown 与 Shift+Space / Space 滚动一屏，Home / End 与平台组合键到文首或文末；带其他修饰键时不滚动 | Automated | `crates/stickymd-desktop/src/shell/common_editing_tests.rs:441` `keys_scroll_the_preview`；`crates/stickymd-desktop/src/shell/preview_input.rs:301` `bare_scroll_keys_scroll_and_chords_do_not`；`crates/stickymd-desktop/src/input/keymap.rs:390` `the_cmd_table_follows_macos_conventions` | AUTOMATED PASS |
+| P19-P01 | ↑ / ↓ 滚动 48 px，PageUp / PageDown 与 Shift+Space / Space 滚动一屏，Home / End 与平台组合键到文首或文末；带其他修饰键时不滚动 | Automated | `crates/stickymd-desktop/src/shell/common_editing_tests.rs:441` `keys_scroll_the_preview`；`crates/stickymd-desktop/src/shell/preview_input.rs:313` `bare_scroll_keys_scroll_and_chords_do_not`；`crates/stickymd-desktop/src/input/keymap.rs:390` `the_cmd_table_follows_macos_conventions` | AUTOMATED PASS |
 | P19-P02 | 键盘滚动走既有的窗格滚动路径，末端与 Split 同步照旧；不改变 Preview 选区 | Automated | `crates/stickymd-desktop/src/shell/common_editing_tests.rs:441` `keys_scroll_the_preview`；`crates/stickymd-desktop/src/shell/common_editing_tests.rs:597` `keys_that_scroll_the_preview_keep_its_selection` | AUTOMATED PASS |
 | P19-P03 | 指针在失败的公式上时，窗口内公式旁立即显示原因，离开即消失；同一公式内移动不重绘 | Automated | `crates/stickymd-desktop/src/shell/formula_hint_tests.rs:52` `a_failed_formula_shows_its_reason_while_the_pointer_is_on_it` | AUTOMATED PASS |
 | P19-P04 | 提示框优先在公式下方，放不下时在上方，不超出 Preview 窗格；超宽折行，最多三行 | Automated | `crates/stickymd-desktop/src/preview/formula_hint.rs:153` `the_box_sits_beside_its_formula_and_inside_the_pane`；`crates/stickymd-desktop/src/preview/formula_hint.rs:117` `a_long_reason_stays_in_the_pane_and_in_three_lines` | AUTOMATED PASS |
@@ -112,12 +115,12 @@
 | P19-Z02 | 收起与未聚焦的 hover 展开状态不接受编辑 | Automated | `crates/stickymd-app/src/flow/window/reducer.rs:1938` `collapsed_and_unfocused_hover_reveal_never_accept_editor_mutation` | AUTOMATED PASS |
 | P19-Z03 | 冻结时被拒绝的剪切不写剪贴板，被拒绝的粘贴不读剪贴板 | Automated | `crates/stickymd-app/src/session/decision_tests.rs:1115` `a_frozen_note_touches_no_clipboard` | AUTOMATED PASS |
 | P19-Z04 | 恢复与外部冲突的选择（F6、F7 与提示条按钮）不受冻结限制 | Automated | `crates/stickymd-app/src/session/decision_tests.rs:1146` `a_recovery_choice_is_taken_while_the_note_is_frozen`；`crates/stickymd-app/src/session/notice_tests.rs:437` `a_conflict_is_resolved_while_the_note_is_frozen`；`crates/stickymd-desktop/src/shell/notice_bar_tests.rs:129` `a_button_of_the_bar_gives_its_choice`；`crates/stickymd-desktop/src/shell/keyboard_owner_tests.rs:411` `an_unbound_modifier_keeps_esc_and_the_choices` | AUTOMATED PASS |
-| P19-Z05 | 退出时图片清理与配置两步完成后都重新核对正文，仍需保存则回到保存步，不带着未保存的正文退出 | Automated | `crates/stickymd-app/src/flow/window/reducer.rs:1266` `a_note_unsaved_at_the_image_barrier_is_saved_before_the_configuration`；`crates/stickymd-app/src/flow/window/reducer.rs:1243` `a_note_unsaved_at_the_config_barrier_is_saved_before_the_exit`；`crates/stickymd-app/src/session/tests.rs:395` `a_note_owed_at_the_last_barrier_is_written_once_more`；`crates/stickymd-app/src/flow/persistence.rs:433` `a_save_begun_after_the_file_went_missing_discharges_the_recreate` | AUTOMATED PASS |
+| P19-Z05 | 退出时图片清理与配置两步完成后都重新核对正文，仍需保存则回到保存步，不带着未保存的正文退出 | Automated | `crates/stickymd-app/src/flow/window/reducer.rs:1266` `a_note_unsaved_at_the_image_barrier_is_saved_before_the_configuration`；`crates/stickymd-app/src/flow/window/reducer.rs:1243` `a_note_unsaved_at_the_config_barrier_is_saved_before_the_exit`；`crates/stickymd-app/src/session/tests.rs:396` `a_note_owed_at_the_last_barrier_is_written_once_more`；`crates/stickymd-app/src/flow/persistence.rs:433` `a_save_begun_after_the_file_went_missing_discharges_the_recreate` | AUTOMATED PASS |
 | P19-Z06 | 退出期间放弃的隐藏（被拒绝或保存失败）不恢复输入 | Automated | `crates/stickymd-app/src/flow/window/show_receipt_tests.rs:651` `a_hide_rejected_during_a_quit_gives_no_input_back`；`crates/stickymd-app/src/flow/window/show_receipt_tests.rs:667` `a_hide_save_failed_during_a_quit_gives_no_input_back` | AUTOMATED PASS |
 
 ## X 功能之间的相互影响
 
-- 契约：`07` #source-find-replace、#ime-semantics、#common-editing；`06` #reading-position、#split-scroll-sync。
+- 契约：`07` #source-find-replace、#ime-semantics、#composition-kept、#common-editing；`06` #reading-position、#split-scroll-sync。
 
 | ID | Requirement | Mode | Evidence | Status |
 | --- | --- | --- | --- | --- |
@@ -132,6 +135,11 @@
 | P19-X09 | 跟随 × 提示条：被提示条盖住的行不算能看到，Preview 把它滚到提示条之上 | Automated | `crates/stickymd-desktop/src/shell/reading_position/tests.rs:1095` `a_row_under_the_notice_bar_is_brought_above_it`；`crates/stickymd-desktop/src/shell/reading_position/tests.rs:938` `undo_paste_and_replace_all_follow_their_edit_caret` | AUTOMATED PASS |
 | P19-X10 | 跟随 × 外部重载、隐藏：外部重载不产生跟随目标；隐藏再显示后，待定目标与迟到的回执都不移动 Preview | Automated | `crates/stickymd-desktop/src/shell/reading_position/tests.rs:529` `external_reload_in_split_does_not_create_a_follow_target`；`crates/stickymd-desktop/src/shell/reading_position/tests.rs:506` `hide_and_show_discards_a_pending_alignment_even_when_the_receipt_arrives_after_show` | AUTOMATED PASS |
 | P19-X11 | 滚动 × 编辑会话：滚动模块只借用两个投影，不改正文、generation 与组字 | Automated | `crates/stickymd-desktop/src/shell/scroll_application/tests.rs:100` `pane_scroll_preserves_text_generation_selection_caret_and_preedit` | AUTOMATED PASS |
+| P19-X12 | 组字 × 输入法：离开组字时宿主只被告知一次放弃组字；迟到的 `Commit` 不写入，下一次组字正常；已保留的文字不受输入法事件影响 | Automated | `crates/stickymd-app/src/interaction/session.rs:551` `a_held_composition_is_out_of_the_input_methods_reach`；`crates/stickymd-desktop/src/shell/composition_tests.rs:201` `what_the_input_method_still_sends_is_written_nowhere`；`crates/stickymd-desktop/src/shell/composition_tests.rs:96` `a_press_on_the_note_keeps_the_composition_where_it_was` | AUTOMATED PASS |
+| P19-X13 | 组字 × 失焦、切换视图：文字写进正文，失焦时随后保存 | Automated | `crates/stickymd-desktop/src/shell/composition_tests.rs:356` `losing_the_focus_keeps_the_composition_and_saves_it`；`crates/stickymd-desktop/src/shell/composition_tests.rs:376` `a_view_change_keeps_the_composition` | AUTOMATED PASS |
+| P19-X14 | 组字 × 视口：离开组字时的写入不滚动 Source，也不带动 Preview 跟随 | Automated | `crates/stickymd-desktop/src/shell/composition_tests.rs:223` `neither_view_moves_to_what_was_written` | AUTOMATED PASS |
+| P19-X15 | 组字 × 冻结、取消：正文不接受编辑时、替换大到无法撤销时不写入，退出取消后不恢复；Esc、撤销、剪切照旧不留文字；工具栏按钮不结束组字 | Automated | `crates/stickymd-desktop/src/shell/composition_tests.rs:506` `a_composition_over_more_than_undo_holds_is_dropped`；`crates/stickymd-core/src/document.rs:634` `can_undo_replacing_says_what_the_history_then_does`；`crates/stickymd-desktop/src/shell/composition_tests.rs:559` `a_cancelled_quit_brings_no_composition_back`；`crates/stickymd-desktop/src/shell/composition_tests.rs:390` `a_frozen_note_takes_no_composition`；`crates/stickymd-desktop/src/shell/composition_tests.rs:405` `what_cancels_a_composition_still_does`；`crates/stickymd-desktop/src/shell/composition_tests.rs:424` `the_toolbar_and_a_scrollbar_leave_the_composition_alone` | AUTOMATED PASS |
+| P19-X16 | 按住 Preview × 正文改变：按住期间正文改变后，文字写在改变后的 caret 处，不替换别的内容 | Automated | `crates/stickymd-desktop/src/shell/composition_tests.rs:447` `a_change_under_a_held_composition_loses_nothing` | AUTOMATED PASS |
 
 ## R 算法与性能
 
@@ -142,7 +150,7 @@
 | P19-R01 | 整篇编辑（全选缩进、全部替换、大段粘贴、它们的撤销、`$`）只排版一屏，与笔记长度无关；5,000 行笔记排版不到 80 行 | Automated | `crates/stickymd-render/src/source/projection.rs:1262` `an_edit_of_the_whole_note_lays_out_only_what_shows` | AUTOMATED PASS |
 | P19-R02 | 列表回车的耗时不超过同一次运行中同一文档一次解析的 2 倍（普通笔记、单一长列表、标记下大量空行）；在 1 MiB 笔记开头回车不到一次解析的十分之一；不像列表项的行不解析 | Automated | `crates/stickymd-render/src/list_continuation.rs:303` `phase19_list_enter_costs_one_parse`；`crates/stickymd-render/src/list_continuation.rs:362` `the_lookahead_stops_before_the_rest_of_the_note` | AUTOMATED PASS |
 | P19-R03 | 按词操作只分析所在的无空白片段：片段增大 16 倍，耗时不超过 32 倍；在 1 MiB 普通文本中间与在 1 KiB 中耗时相近（不超过 4 倍） | Automated | `crates/stickymd-app/src/interaction/words.rs:226` `phase19_word_steps_stay_linear` | AUTOMATED PASS |
-| P19-R04 | 逐键编辑的 Source 路径（删除、换行、撤销、绘制）在 100 KiB 与 1 MiB 下不越过 `10` 的失败线 | Automated | `crates/stickymd-desktop/src/shell/mod.rs:865` `phase3_source_pipeline_release_baseline` | AUTOMATED PASS |
+| P19-R04 | 逐键编辑的 Source 路径（删除、换行、撤销、绘制）在 100 KiB 与 1 MiB 下不越过 `10` 的失败线 | Automated | `crates/stickymd-desktop/src/shell/mod.rs:881` `phase3_source_pipeline_release_baseline` | AUTOMATED PASS |
 
 ## 程序判定不了的部分
 
@@ -152,3 +160,40 @@
 - **macOS 真实应用：** 2026-12-22 在虚拟机中逐项试过常用编辑操作（见 [`coverage-matrix`](../coverage-matrix.md)）；之后的修正（焦点不移动视口、组字期间正文改变、删除一屏后的空白）只有本矩阵的测试，没有在真实应用中再试。
 - **系统双击节奏与触控板手感：** 连击条件用固定的 500 ms 与 3 DIP，不读取系统设置。
 - **观感：** 整段标记、公式提示框的颜色与对比度只判定“画了、在哪里”，不判定是否好看。
+
+### 离开组字时保留文字：真实输入法检查（Windows 已实测，macOS `NOT TESTED`）
+
+S15 至 S17、X12 至 X16 用模拟的输入法事件判定。真实输入法留下什么文字、是否听从“放弃组字”、取消时发出哪些事件，只有真实运行能回答。
+对微软拼音、微信输入法（Windows）与系统简体拼音（macOS，`mac-test` 虚拟机）各做一遍；macOS 微信输入法只装在 USER 本机，留给 USER。
+
+检查步骤（各项结果见下表）：
+
+1. 输入 `nihao` 不选词，点击 Source 别处：拼音留在原处，只有一份。记下写入的确切字符串。
+2. 接着输入并选词：新词在点击处，旧拼音不再出现；点击后直接打中文标点，标点不丢。
+3. 组字中点击、拖选 Preview，再点链接：文字留在原处，链接打开；拖选后 1 秒内复制，得到选中的内容。
+   约 1 秒后新画面到达，选中会自动取消，这是批准时接受的代价，不算缺陷。
+4. 选中文字后组字，再点击别处：选中的文字被替换，撤销一次恢复。
+5. 组字中切到别的窗口（Alt/Cmd+Tab 与点击别的窗口各一次）再回来，以及用 Ctrl/Cmd+1/2/3 与工具栏按钮切换视图：文字留在原处，只有一份。
+   Windows 上切走后点击便签回来：StickyMD 是工具窗口，Alt+Tab 切不回来。
+   若切走后文字消失，说明输入法先于失焦通知清空了组字，请记下。
+6. 组字中按 Esc：什么也不留下。
+7. 组字中按住 Preview，拖到窗口外松开；再做一次，按住时用 Alt/Cmd+Tab 切走后松开：文字写入正文，不会一直停在带下划线的状态。
+8. 组字中点击 Source，随即按 Ctrl/Cmd+F：搜索框里不出现刚才的组字文字。
+
+macOS 上若输入法不理会放弃，它的文字会作为普通按键文字到达，不受“忽略迟到的 `Commit`”保护；第 1、2 项能看出来。
+
+| 检查 | Windows 微软拼音 | Windows 微信输入法 | macOS 系统简体拼音 | macOS 微信输入法 |
+| --- | --- | --- | --- | --- |
+| 1 至 4、6 至 8 | 实测通过 | 实测通过 | `NOT TESTED` | `NOT TESTED` |
+| 5 切走再回来 | 实测通过 | 实测通过 | `NOT TESTED` | `NOT TESTED` |
+| 5 用 Ctrl/Cmd+1/2/3 切换视图 | 组字时按键不起作用，未能检验 | 实测通过 | `NOT TESTED` | `NOT TESTED` |
+| 5 用工具栏按钮切换视图 | 实测通过（3 次） | 实测通过（3 次） | `NOT TESTED` | `NOT TESTED` |
+
+**2026-12-24，脚本驱动的 Windows 实测**（不是 USER 人工通过，也不改变上面各验收行的 Mode 与 Status；依据 Windows 会话的报告，未另行核对原始数据）：
+
+- 环境：Windows 11 10.0.26300.10251，单屏 2560x1440、96 DPI；EXE 由 `0327ceee`（PR #52）构建。在同一台机器上 `cargo test -p stickymd-win --locked`：143 通过，0 失败，3 忽略。
+- 两种输入法都没有一处拼音出现两次。写入的确切字符串都是 `ni'hao`，带隔音符；撤销一次即去掉。
+- 点击后直接打逗号，得到一个全角逗号。选中 `target` 组字再点击别处，`start target end` 变成 `start ni'hao end`，撤销一次恢复。
+- 拖选 Preview，按下约 1 秒后复制，得到选中的内容。切走时文字立即写入，回来后仍只有一份。
+- 微软拼音组字时 Ctrl+1/2/3 不起作用：视图不变，组字继续，空格正常上屏，之后这些键又能用；没有丢字。不含本改动的构建（PR #51）表现相同，所以不是本改动引入的。
+- 原始数据在测试机的 `E:\gitclone\StickyMD\dist\diagnostics\2026-12-23-windows-pr51-pr52`（`i52\`），不在仓库里。第 5 项的补测（点击回来、Ctrl+1/2/3、工具栏按钮）只有屏幕输出，没有存成文件。

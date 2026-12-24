@@ -312,6 +312,7 @@ floating_x_ratio、floating_y_ratio
 | 单实例 | 本地命名 mutex / event：`Local\StickyMD.Mutex.<dir-hash>`、`Local\StickyMD.Show.<dir-hash>` |
 | 原子替换 | existing target：temp `FlushFileBuffers` 后 `ReplaceFileW(flags=0)`；new target：`MoveFileExW(WRITE_THROUGH)`；1175/1176/1177 fail closed，不做 blanket fallback |
 | 文件剪贴板 | `CF_HDROP` |
+| 放弃当前组字（`07` #composition-kept） | `ImmNotifyIME(NI_COMPOSITIONSTR, CPS_CANCEL)`；窗口没有输入上下文时什么也不做 |
 | 链接打开 | Windows Shell |
 | 系统主题变化 | 主题变化事件/注册表监听 |
 | 显示器变化 | 主窗口子类接收 `WM_DISPLAYCHANGE` 与 `WM_POWERBROADCAST`（`PBT_APMRESUMEAUTOMATIC`），转 `DisplayTopologyChanged`；系统直接发送到窗口过程，winit 的消息钩子收不到 |
@@ -340,6 +341,7 @@ USER 批准（2026-11-10，[决定报告](../report/2026-11-09-macos-platform-de
 | 单实例 | Note Root 句柄的 `flock`（`05` #program-directory-identity） |
 | 光标闪烁 | `CaretOverlay` 实现为 `CALayer` sublayer，闪烁不产生帧；普通帧由下行的 IOSurface 呈现器提交。显示时给图层挂离散的不透明度关键帧动画（亮、灭各 550 ms，无限循环），由系统合成器播放，app 不按闪烁周期唤醒；每次显示从“亮”重新开始（USER 批准 2026-11-10） |
 | 文件剪贴板 | `NSPasteboard`（`08` macOS 节） |
+| 放弃当前组字（`07` #composition-kept） | 向 winit 的视图发送 `unmarkText`，它清除标记文字并调用 `discardMarkedText`；视图没有 `inputContext` 时什么也不做 |
 | 保存对话框 | `NSSavePanel.runModal`，主线程阻塞 |
 | 链接打开 | `NSWorkspace` |
 | 系统终止 | 宿主给 winit 的 application delegate 补 `applicationShouldTerminate:`，返回 `NSTerminateLater`，走共享退出屏障：成功回 `YES`，保存失败回 `NO`。有模态窗口时 `abortModal`（导出按取消处理）并回 `NSTerminateCancel`，退出屏障在对话框退栈后运行。保存对话框弹出前须把 `preventsApplicationTerminationWhenModal` 设为 `NO`：它默认为 `YES`，此时 AppKit 不询问 delegate，请求到不了这里（USER 批准 2026-11-12，见 [RISK](../report/RISK-macos-modal-termination.md)）。注销与关机时，loginwindow 过了不可撤销点才向 UI Element 应用发这个请求，且不等回复，回 `NO` 或 `NSTerminateCancel` 都拦不住注销；随后 launchd 对仍在运行的进程发 SIGTERM，约 1 s 后发 SIGKILL（VM 注销实测；关机未测）。宿主把 SIGTERM 的处置设为忽略，改由主队列上的信号源在主线程接收，按同一路径处理（有模态窗口时先 `abortModal`，再走退出屏障），没有回复要发。SIGTERM 发起的退出期限为 5 s，约束的是没有 SIGKILL 跟进的 SIGTERM（如 `kill`）：每次退出只设一次，已有系统请求的期限时不另设，退出结束时撤销（USER 批准 2026-11-12，见 [RISK](../report/RISK-macos-logout-ui-element.md)）；屏障超时：笔记尚未安全时取消共享退出状态（系统请求另回 `NO`）；已安全时剩余的尽力项记为失败，立即退出 |

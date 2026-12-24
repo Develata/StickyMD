@@ -34,11 +34,11 @@ impl UndoEntry {
     }
 
     fn approx_bytes(&self) -> usize {
-        self.asset_effects
-            .iter()
-            .fold(self.delta.approx_bytes(), |total, effect| {
-                total.saturating_add(effect.approx_bytes())
-            })
+        entry_bytes(
+            self.delta.deleted.len(),
+            self.delta.inserted.len(),
+            &self.asset_effects,
+        )
     }
 
     fn try_absorb(&mut self, newer: &Self) -> bool {
@@ -131,6 +131,14 @@ impl UndoEntry {
             .extend(newer.asset_effects.iter().cloned());
         true
     }
+}
+
+/// What an entry takes of `MAX_UNDO_BYTES`. One that takes more is not recorded.
+pub(crate) fn entry_bytes(deleted: usize, inserted: usize, assets: &[AssetEffect]) -> usize {
+    assets.iter().fold(
+        deleted.saturating_add(inserted).saturating_add(128),
+        |total, effect| total.saturating_add(effect.approx_bytes()),
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

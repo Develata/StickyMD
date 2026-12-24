@@ -141,6 +141,12 @@ impl<C: ClipboardPort> EditorCoordinator<C> {
         }
     }
 
+    /// Whether one undo would take back replacing `selection` by `inserted`.
+    pub fn can_undo_replacing(&self, selection: Selection, inserted: &str) -> bool {
+        self.document
+            .can_undo_replacing(selection.normalized_range(), inserted)
+    }
+
     /// Reads text for transient shell inputs without exposing clipboard
     /// ownership or bypassing the execution-domain port.
     pub fn read_clipboard_text(&mut self) -> Result<Option<String>, EditorFlowError> {

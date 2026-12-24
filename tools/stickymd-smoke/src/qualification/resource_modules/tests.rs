@@ -96,14 +96,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "stickymd-resource-reuse-{}-{nonce}",
-            std::process::id()
-        ));
+        let root = crate::temp_path::unique("resource-reuse");
         fs::create_dir(&root).unwrap();
         fs::write(
             root.join("Cargo.toml"),

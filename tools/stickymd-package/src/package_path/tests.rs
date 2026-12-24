@@ -1,24 +1,19 @@
 use super::*;
-use std::time::{SystemTime, UNIX_EPOCH};
+use crate::temporary::TemporaryDirectory;
 
-struct Fixture(PathBuf);
+struct Fixture(TemporaryDirectory);
 
 impl Fixture {
     fn new() -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "stickymd-package-selection-{}-{nonce}",
-            std::process::id()
-        ));
-        fs::create_dir(&path).unwrap();
-        Self(path)
+        Self(TemporaryDirectory::new("package-selection").unwrap())
+    }
+
+    fn path(&self) -> &Path {
+        self.0.path()
     }
 
     fn repository(&self) -> (PathBuf, String) {
-        let root = self.0.join("repository with spaces");
+        let root = self.path().join("repository with spaces");
         fs::create_dir(&root).unwrap();
         fs::write(
             root.join("Cargo.toml"),
@@ -49,26 +44,19 @@ impl Fixture {
     }
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        // Only this test's exclusively-created temporary directory is owned.
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 #[test]
 fn single_package_preserves_the_helper_behavior_without_claiming_validity() {
     let fixture = Fixture::new();
-    let expected = fixture.0.join("StickyMD-old-windows-x64-portable.zip");
+    let expected = fixture.path().join("StickyMD-old-windows-x64-portable.zip");
     fs::write(&expected, "not a verified archive").unwrap();
-    fs::write(fixture.0.join("unrelated.zip"), []).unwrap();
+    fs::write(fixture.path().join("unrelated.zip"), []).unwrap();
     fs::create_dir(
         fixture
-            .0
+            .path()
             .join("StickyMD-directory-windows-x64-portable.zip"),
     )
     .unwrap();
-    assert_eq!(resolve(&fixture.0, &fixture.0).unwrap(), expected);
+    assert_eq!(resolve(fixture.path(), fixture.path()).unwrap(), expected);
 }
 
 #[test]
@@ -76,16 +64,16 @@ fn multiple_packages_select_the_current_clean_then_dirty_identity() {
     let fixture = Fixture::new();
     let (root, commit) = fixture.repository();
     let clean = fixture
-        .0
+        .path()
         .join(local_archive_name("0.1.0", &commit, false).unwrap());
     let dirty = fixture
-        .0
+        .path()
         .join(local_archive_name("0.1.0", &commit, true).unwrap());
     fs::write(&clean, []).unwrap();
     fs::write(&dirty, []).unwrap();
-    assert_eq!(resolve(&root, &fixture.0).unwrap(), clean);
+    assert_eq!(resolve(&root, fixture.path()).unwrap(), clean);
     fs::write(root.join("untracked.txt"), "dirty").unwrap();
-    assert_eq!(resolve(&root, &fixture.0).unwrap(), dirty);
+    assert_eq!(resolve(&root, fixture.path()).unwrap(), dirty);
 }
 
 #[test]
@@ -95,18 +83,18 @@ fn ambiguity_and_missing_inputs_fail_without_choosing_an_old_package() {
     for version in ["old-one", "old-two"] {
         fs::write(
             fixture
-                .0
+                .path()
                 .join(format!("StickyMD-{version}-windows-x64-portable.zip")),
             [],
         )
         .unwrap();
     }
-    let error = resolve(&root, &fixture.0).unwrap_err();
+    let error = resolve(&root, fixture.path()).unwrap_err();
     assert!(error.contains(&local_archive_name("0.1.0", &commit, false).unwrap()));
     assert!(error.contains("2 package(s)"));
-    assert!(resolve(&root, &fixture.0.join("missing")).is_err());
+    assert!(resolve(&root, &fixture.path().join("missing")).is_err());
     assert!(resolve(&root, &root).unwrap_err().contains("0 package(s)"));
-    assert!(resolve(&fixture.0, &fixture.0).is_err());
+    assert!(resolve(fixture.path(), fixture.path()).is_err());
 }
 
 #[test]
