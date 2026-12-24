@@ -177,18 +177,29 @@ fn is_shared(path: &str) -> bool {
         })
 }
 
+/// Explanatory files that no build, test or release step reads. Governance, which every plan
+/// runs, still checks their links and that required ones exist. Files that are packaged
+/// (license texts, third-party notices) or compiled in (test seed notes) do not belong here.
 fn is_documentation(path: &str) -> bool {
-    matches!(
-        path,
-        "README.md"
-            | "README.zh-CN.md"
-            | "CHANGELOG.md"
-            | "CONTRIBUTING.md"
-            | "SECURITY.md"
-            | "LICENSE"
-            | ".github/pull_request_template.md"
-    ) || (path.starts_with(".github/ISSUE_TEMPLATE/")
-        && (path.ends_with(".yml") || path.ends_with(".md")))
+    // The pictures of the READMEs.
+    (path.starts_with("assets/readme/") && (path.ends_with(".png") || path.ends_with(".gif")))
+        || matches!(
+            path,
+            "README.md"
+                | "README.en.md"
+                | "README.zh-CN.md"
+                | "docs/README.md"
+                | "docs/release-checklist.md"
+                | "experiments/phase-01/README.md"
+                | "tests/fixtures/performance/README.md"
+                | "CHANGELOG.md"
+                | "CONTRIBUTING.md"
+                | "SECURITY.md"
+                | "LICENSE"
+                | ".github/pull_request_template.md"
+        )
+        || (path.starts_with(".github/ISSUE_TEMPLATE/")
+            && (path.ends_with(".yml") || path.ends_with(".md")))
         || (path.ends_with(".md")
             && [
                 "docs/report/",
@@ -196,6 +207,8 @@ fn is_documentation(path: &str) -> bool {
                 "docs/phases/",
                 "docs/reference/",
                 "docs/release-notes/",
+                "docs/adr/",
+                "tools/manual/",
             ]
             .iter()
             .any(|prefix| path.starts_with(prefix)))
