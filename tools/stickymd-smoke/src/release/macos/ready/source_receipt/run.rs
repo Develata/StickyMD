@@ -246,7 +246,7 @@ fn record_driver(root: &Path, sha256: &str) -> Result<(), String> {
     }
     let dep_info = std::fs::read_to_string(binary.with_extension("d"))
         .map_err(|error| format!("cannot read the driver's dep-info: {error}"))?;
-    let identity = stickymd_package::app_inputs::build_identity(root, None)?;
+    let identity = stickymd_package::app_inputs::native_build_identity(root)?;
     let inputs =
         crate::mac_ledger::driver::fingerprint(root, &dep_info, &identity, &driver_command())?;
     crate::mac_ledger::driver::store(root, sha256, &inputs)
@@ -266,7 +266,7 @@ pub(in super::super) fn build_driver(root: &Path) -> Result<(), String> {
     };
     clean(&start)?;
     // Refused before the build rather than after it.
-    stickymd_package::app_inputs::build_identity(root, None)?;
+    stickymd_package::app_inputs::native_build_identity(root)?;
     let _lock = super::lock_for_run(root)?
         .ok_or("a source-test run or a readiness check holds the lock; wait for it to finish")?;
     let sha256 = driver(root).sha256?;

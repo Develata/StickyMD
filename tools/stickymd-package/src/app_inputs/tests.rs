@@ -194,3 +194,24 @@ fn a_test_only_file_is_not_an_app_input() {
         assert!(super::is_input(path), "{path}");
     }
 }
+
+/// A configuration outside the repository is part of a native build's identity, and one that
+/// reaches further is refused.
+#[test]
+fn an_outside_configuration_is_recorded_by_its_bytes() {
+    let recorded = |content: &str| {
+        let mut identity = Vec::new();
+        super::append_config(&mut identity, content).map(|()| identity)
+    };
+    assert_ne!(
+        recorded("[profile.dev]\n").unwrap(),
+        recorded("[profile.release]\n").unwrap()
+    );
+    for reaching in [
+        "include = \"other.toml\"\n",
+        "  [[include]]\n",
+        "\"include\" = []\n",
+    ] {
+        assert!(recorded(reaching).is_err(), "{reaching}");
+    }
+}

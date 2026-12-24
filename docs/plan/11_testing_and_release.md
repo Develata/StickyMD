@@ -293,7 +293,7 @@ C 与 D 在同一候选 SHA 收口：`ApplicationHandler` 依赖 `AppSession`，
 - **复用**：`plan` 只读账本，不启动被测程序，需要传入目标虚拟机运行前的 `sw_vers`。某行在账本里已有 PASS，且产品输入指纹、驱动输入指纹、镜像、系统四项与当前完全一致时，复用这次 PASS；只看最近的一次 PASS：同一身份下这一行记过任何 FAIL 或 NOT_TESTED，或有任何一次 PASS 被 USER 撤销（都不论先后）时，不复用，该行列入要运行的清单，也不回退去复用更早的 PASS。被撤销的 PASS 与 FAIL 同样处理：导入顺序和墙钟都不能证明哪次运行在撤销之后，所以重新导入同一次运行改写过字节的证据、或撤销之后才登记的较早运行，都不能恢复复用。因此同一身份下失败过或被撤销过的行，直到身份改变之前每次都重跑（I01–I03 与 R03 只看本批，在新批次重跑）；历史记录保留；这次 PASS 记录的 app 字节与当前不同时，作为审计信息列出。没有产品输入指纹的 app 或记录（指纹引入之前的）不参与复用。其余行列入要运行的 `--only` 清单。FAIL 与 NOT_TESTED 从不复用。
 - **驱动输入指纹**（实现规则）：驱动的身份是构建它的输入，不是它的字节。它覆盖该次构建的 Cargo dep-info 所列的全部本地文件
   （除去 CI 规划器），全部 `Cargo.toml`、`Cargo.lock`、`.cargo/config.toml`、`rust-toolchain.toml`，以及工具链与 Xcode 工具版本和构建命令；
-  环境变量与仓库外 Cargo 配置按产品输入指纹的规则拒绝。它只在从干净检出构建驱动时取得（`release macos-source-tests` 第 6 步，或
+  环境变量按产品输入指纹的规则拒绝；仓库外的 Cargo 配置（上级目录与 Cargo home）以内容记入，它们指向的程序按可信处理，带 `include` 的拒绝。它只在从干净检出构建驱动时取得（`release macos-source-tests` 第 6 步，或
   `mac-ledger driver`），按二进制的 SHA-256 记在 `dist/evidence/mac-gui-ledger/drivers/`。没有这条记录的驱动没有输入指纹：它的 PASS
   从不复用；但同一个二进制记下的 FAIL、NOT_TESTED 或被撤销的 PASS 照样阻止复用。二进制的 SHA-256 只用于查找与审计。
 - **人工收据**：`receipt` 按行记录 USER 的确认，绑定 app 的产品输入指纹（app 可执行文件的 SHA-256 只供审计）；没有指纹的 app 不能记收据。指纹变了，收据不再成立，`plan` 会列出待重新确认的人工行。Mode 为 `Review` 的行同样以收据记录 USER 的判定，收据与 Agent 的判定记录绑定相同的字段（同一次运行的证据摘要、行与子项、所看画面的角色与哈希、判定标准的版本、对照）；账本记录这种收据之前，`receipt` 拒绝 Review 行，Review 行不能为 `MANUAL PASS`。I01–I03 与 R03 从不沿用：收据、运行结果与判定都只代表这一批验收。批次由 `--batch` 命名：运行的批次由 `mac-gui --batch` 在运行开始时写进证据，`record` 从证据读取，不能在登记时指定（旧运行因此不能被算作新一批）；收据的批次在 `receipt` 时指定。只有本批的结果计数：同批次内的补跑可以沿用，下一批即使四项身份相同也要重做；不给批次时这四行一律待做。V05 是 Windows 回归，收据在 Windows 回归报告里，不用 `mac-ledger receipt`。发布用的收据、waiver 与下载路径记录绑定候选 receipt 的摘要，
