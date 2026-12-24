@@ -228,6 +228,7 @@ impl PreviewTextIndex {
                 .then_with(|| left.rect.x.total_cmp(&right.rect.x))
         });
         let rows = build_hit_rows(&boxes);
+        order_rows_by_x(&mut boxes, &rows);
         Self {
             document,
             boxes: boxes.into(),
@@ -443,6 +444,25 @@ fn build_hit_rows(boxes: &[PreviewTextBox]) -> Vec<HitRow> {
     rows
 }
 
+/// Puts the boxes of each row left to right, which the search within a row and the merging of its
+/// selection rectangles both rely on. Sorting by top and then x does not give that: two ways of
+/// summing one band can differ by a rounding unit, so a row is grouped with a tolerance first.
+/// Most rows are already in order and cost one scan.
+fn order_rows_by_x(boxes: &mut [PreviewTextBox], rows: &[HitRow]) {
+    for row in rows {
+        let row = &mut boxes[row.start..row.end];
+        if !row.is_sorted_by(|left, right| left.rect.x <= right.rect.x) {
+            // Unstable, so nothing is allocated; the range settles equal x.
+            row.sort_unstable_by(|left, right| {
+                left.rect
+                    .x
+                    .total_cmp(&right.rect.x)
+                    .then_with(|| left.selection_range.start.cmp(&right.selection_range.start))
+            });
+        }
+    }
+}
+
 fn ranges_intersect(left: &Range<usize>, right: &Range<usize>) -> bool {
     left.start < right.end && right.start < left.end
 }
@@ -489,6 +509,7 @@ mod tests {
     use unicode_segmentation::UnicodeSegmentation;
 
     use super::*;
+    use crate::preview::LinkKind;
 
     fn index() -> PreviewTextIndex {
         let text = "中文🙂abc";
@@ -659,6 +680,60 @@ mod tests {
         assert_eq!(rects.len(), 1);
         assert_eq!(rects[0].x, 10.0);
         assert_eq!(rects[0].width, 48.0);
+    }
+
+    /// Two boxes of one row whose tops differ by one rounding unit, the right one the higher.
+    /// Every reader of the row still sees them left to right.
+    #[test]
+    fn a_row_reads_left_to_right_despite_a_rounding_unit_between_tops() {
+        let item = |range: Range<usize>, x: f32, y: f32| PreviewTextBox {
+            selection_range: range,
+            source_range: None,
+            rect: PreviewRect {
+                x,
+                y,
+                width: 20.0,
+                height: 20.0,
+            },
+            action: Some(Arc::new(SpanAction::OpenLink {
+                kind: LinkKind::Relative,
+                destination: "a.md".into(),
+            })),
+            tooltip: Some(Arc::from("tip")),
+            atomic: false,
+            start_x: x,
+            end_x: x + 20.0,
+            hit_row: None,
+        };
+        let top = 368.0_f32;
+        let index = PreviewTextIndex::new(
+            Generation::initial(),
+            "abc".into(),
+            vec![
+                item(0..1, 10.0, top),
+                item(1..2, 30.0, top),
+                item(2..3, 50.0, top.next_down()),
+            ],
+            Vec::new(),
+        );
+        assert_eq!(index.hit_test(11.0, 378.0), 0);
+        assert_eq!(index.hit_test(31.0, 378.0), 1);
+        assert_eq!(index.hit_test(69.0, 378.0), 3);
+        let left = index.boxes()[0].rect;
+        assert_eq!(left.x, 10.0);
+        assert!(index.action_at(11.0, 378.0).is_some());
+        assert_eq!(index.tooltip_at(11.0, 378.0), Some(("tip", left)));
+        // Selecting the two ends leaves the middle unhighlighted.
+        let ends = [0..1, 2..3].map(|range| {
+            index.selection_rects(PreviewSelection {
+                anchor: range.start,
+                active: range.end,
+            })
+        });
+        assert_eq!(ends.map(|rects| rects[0].x), [10.0, 50.0]);
+        let all = index.selection_rects(index.select_all());
+        assert_eq!(all.len(), 1);
+        assert_eq!((all[0].x, all[0].width), (10.0, 60.0));
     }
 
     #[test]

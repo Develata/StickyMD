@@ -755,3 +755,48 @@ fn a_caret_in_a_failed_formula_reveals_the_whole_row() {
         shown.scroll_y()
     );
 }
+
+/// The band two ways of summing place one rounding unit apart is still one row: it reads left to
+/// right, and a click inside a formula lands on that formula. The widths and scales are ones
+/// where ordering by the exact top missed.
+#[test]
+fn a_click_on_a_formula_in_a_wrapped_paragraph_stays_on_it() {
+    let paragraph = "这是一个用来检查点击的段落其中 $x$ 与后面的文字交替出现并且会折行，".repeat(8);
+    let note =
+        format!("# 标题\n\n{paragraph}\n\n短段 $y$ 文字\n\n{paragraph}\n\n- 列表 {paragraph}\n");
+    for (width, scale) in [(383_u16, 1.25_f32), (466, 1.25), (383, 1.5)] {
+        let frame = PreviewPipeline::new()
+            .build(
+                &snapshot(&note),
+                (f32::from(width) * scale) as u32,
+                8000,
+                scale,
+                0.0,
+                PreviewSelection::default(),
+                PreviewTheme::Light,
+            )
+            .unwrap();
+        let band =
+            |item: &PreviewTextBox| item.hit_row.unwrap_or((item.rect.y, item.rect.bottom()));
+        let boxes = frame.index().boxes();
+        for row in boxes.chunk_by(|left, right| (band(right).0 - band(left).0).abs() <= 0.5) {
+            assert!(
+                row.is_sorted_by(|left, right| left.rect.x <= right.rect.x),
+                "width {width} scale {scale}: row out of order at y {}",
+                band(&row[0]).0
+            );
+        }
+        let formulas: Vec<_> = boxes.iter().filter(|item| item.atomic).collect();
+        assert!(!formulas.is_empty());
+        for item in formulas {
+            let y = (band(item).0 + band(item).1) * 0.5;
+            let hits = [1.0, item.rect.width - 1.0].map(|dx| frame.hit_test(item.rect.x + dx, y));
+            assert_eq!(
+                hits,
+                [item.selection_range.start, item.selection_range.end],
+                "width {width} scale {scale}: {:?}",
+                item.rect
+            );
+        }
+    }
+}

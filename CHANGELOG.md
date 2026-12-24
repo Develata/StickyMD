@@ -17,6 +17,8 @@ All notable changes are recorded here.
 - A note collapsed at a screen edge folds back by itself after a display change or a wake opened it; before, it stayed open.
 - A `config.toml` written by a newer version stays in place even when it holds values this version cannot read; before, such
   a file was renamed to `config.invalid-<timestamp>.toml` and replaced by the defaults.
+- A click on a formula in a wrapped Preview paragraph lands on that formula; at some widths and scales it landed on the
+  text beside it.
 - Undoing Replace All restores the selection from before it. It used to select the whole note, so the next key replaced
   everything.
 - Tab with text selected indents the selected lines instead of replacing them with spaces; Shift+Tab outdents.
