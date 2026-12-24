@@ -56,7 +56,7 @@ impl<H: Host> DesktopShell<H> {
             .app
             .mutation_allowed(self.preview_focused, self.shell_input_enabled)
         {
-            self.with_session(|app, _, out| app.refuse_ime(&signal, out));
+            self.with_session(|app, _, out| app.refuse_ime(signal, out));
             self.sync_preedit();
             return;
         }
@@ -69,6 +69,7 @@ impl<H: Host> DesktopShell<H> {
         if let Some(intent) = intent {
             self.dispatch(intent);
         } else if self.app.editor.is_composing() {
+            self.rest_source_drag();
             self.after_presentation_change();
         } else {
             // The IME going on or off, with the focus for one, is no caret movement: the viewport

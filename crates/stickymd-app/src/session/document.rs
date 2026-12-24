@@ -83,9 +83,13 @@ impl AppSession {
         self.editor.take_composition();
     }
 
-    /// An input method event while the note takes no input: nothing of it is shown or written.
-    pub fn refuse_ime(&mut self, signal: &ImeSignal, out: &mut ShellEffects) {
-        if self.editor.refuse_ime(signal) {
+    /// An input method event while the note takes no input: nothing of it is shown or written. A
+    /// composition is taken in only to be cancelled at once, whether the note showed it before or
+    /// not: none goes on unseen, to commit over what is selected once the note takes input again.
+    /// One the note holds is no longer the input method's and stays.
+    pub fn refuse_ime(&mut self, signal: ImeSignal, out: &mut ShellEffects) {
+        self.editor.take_ime(signal);
+        if !self.editor.holds_composition() {
             self.cancel_composition(out);
         }
     }

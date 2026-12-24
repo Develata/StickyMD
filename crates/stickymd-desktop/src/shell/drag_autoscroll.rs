@@ -8,6 +8,10 @@
 //! so a tick waits until the frame for the last one is shown rather than outrunning a slow frame.
 //! Ticks stop at the document's start or end, when a tick moves neither the pane nor the end.
 //!
+//! A composition keeps the selection a Source drag would extend, so the drag rests until the event
+//! pass after it ended: the input method ends it with an empty preedit before it commits, and the
+//! commit replaces the selection.
+//!
 //! plan_ref: docs/plan/09_windows_shell.md#drag-selection-autoscroll
 
 use winit::dpi::PhysicalPosition;
@@ -37,10 +41,34 @@ impl<H: Host> DesktopShell<H> {
         }
     }
 
-    /// A composition keeps the selection a Source drag would extend, so the drag rests and its
-    /// ticks wait for the end of it (plan 07 #ime-semantics).
-    fn drag_rests(&self) -> bool {
-        self.app.editor.dragging_selection && self.app.editor.is_composing()
+    /// The Source drag in progress, if any, reaches `position`.
+    pub(super) fn follow_source_drag(&mut self, position: PhysicalPosition<f64>) {
+        if self.app.editor.dragging_selection
+            && self.source_drag_rest.is_none()
+            && !self.press_still_settles(position)
+        {
+            self.extend_source_selection(position);
+            self.track_drag_autoscroll();
+        }
+    }
+
+    /// A composition began or went on: the Source drag selects, scrolls and wakes nothing.
+    pub(super) fn rest_source_drag(&mut self) {
+        if self.app.editor.dragging_selection && self.source_drag_rest.is_none() {
+            self.source_drag_rest = Some(self.cursor_position);
+            self.drag_autoscroll = None;
+        }
+    }
+
+    /// The drag goes on from now, so the rest counts for no step. It takes up the move it missed;
+    /// a pointer that kept still missed none, and following it would select the new text.
+    fn resume_source_drag(&mut self, rested_at: PhysicalPosition<f64>) {
+        self.source_drag_rest = None;
+        if self.cursor_position != rested_at {
+            self.follow_source_drag(self.cursor_position);
+        } else {
+            self.track_drag_autoscroll();
+        }
     }
 
     /// The drag's pane and how far the pointer is past its top (negative) or bottom (positive).
@@ -106,14 +134,19 @@ impl<H: Host> DesktopShell<H> {
     /// One tick at session time `now_ms`, when one is due: scrolls the drag's pane for the time
     /// since it last moved and moves the active end to the pointer again.
     pub(super) fn tick_drag_autoscroll(&mut self, now_ms: u64) {
+        if let Some(rested_at) = self.source_drag_rest {
+            if !self.window_accepts_editor_mutation() {
+                self.end_selection_drags();
+            } else if !self.app.editor.is_composing() {
+                self.resume_source_drag(rested_at);
+            }
+            return;
+        }
         let Some(elapsed) = self.drag_autoscroll.and_then(|clock| clock.due(now_ms)) else {
             return;
         };
         if !self.window_accepts_editor_mutation() {
             self.end_selection_drags();
-            return;
-        }
-        if self.drag_rests() {
             return;
         }
         let Some((pane, overshoot)) = self.drag_overshoot().filter(|(_, o)| *o != 0.0) else {
@@ -158,11 +191,9 @@ impl<H: Host> DesktopShell<H> {
         }
     }
 
-    /// The session time of the next tick, while one is due. A drag that rests wakes nothing.
+    /// The session time of the next tick, while one is due.
     pub(super) fn drag_autoscroll_wake_ms(&self) -> Option<u64> {
-        self.drag_autoscroll
-            .filter(|_| !self.drag_rests())
-            .map(AutoscrollClock::wake_ms)
+        self.drag_autoscroll.map(AutoscrollClock::wake_ms)
     }
 
     /// Ends both selection drags and their ticks, keeping both selections. A Preview press that
@@ -174,6 +205,7 @@ impl<H: Host> DesktopShell<H> {
         self.preview_press_position = None;
         self.preview_press_action = None;
         self.drag_autoscroll = None;
+        self.source_drag_rest = None;
         self.refresh_formula_hint();
     }
 }

@@ -2,7 +2,7 @@
 
 2026-12-25 组字替换的范围（USER 同意修复；在分支 `fix/composition-range`）：
 
-- **Plan：** `07` `ime-semantics`（全选与拖选 USER 批准 2026-12-25）、`composition-kept`（应用取消组字时通知输入法，待 USER 确认）；`09` `drag-selection-autoscroll`。
+- **Plan：** `07` `ime-semantics`（全选与拖选 USER 批准 2026-12-25）、`composition-kept`（应用取消组字时通知输入法、冻结期间的组字一律放弃，待 USER 确认）；`09` `drag-selection-autoscroll`。
 - **验收：** [Phase 19](acceptance-cases/phase-19.md) P19-X06、P19-X07、P19-X12、P19-X15，Automated；真实输入法 `NOT TESTED`。
 - **代码：** 组字要替换的就是 `EditorSession::selection`，不另存一份；组字期间只有正文改变能移动它（`crates/stickymd-app/src/interaction/session.rs`）。
   应用自己取消组字只有一个入口（`session/document.rs` 的 `cancel_composition`）；组字期间正文的其他键在 `note_keys.rs` 一处拦下，拖选在 `drag_autoscroll.rs` 暂停。

@@ -129,59 +129,41 @@ impl EditorSession {
         }
     }
 
-    /// `signal` came while the note takes no input. `true` when it goes on with the composition
-    /// shown in the note, which the app then has to cancel; one it ends just goes.
-    pub(crate) fn refuse_ime(&mut self, signal: &ImeSignal) -> bool {
-        if !self.heeds(signal) || !self.is_composing() {
-            return false;
-        }
-        if !signal.composes() {
-            self.ime = ImeCompositionState::Enabled;
-        }
-        signal.composes()
-    }
-
     pub fn handle_ime(
         &mut self,
         signal: ImeSignal,
         generation: Generation,
         timestamp_ms: u64,
     ) -> Option<AppIntent> {
+        let text = self.take_ime(signal)?;
+        Some(edit_intent(
+            generation,
+            self.selection,
+            text,
+            EditKind::ImeCommit,
+            timestamp_ms,
+        ))
+    }
+
+    /// Follows the input method and hands over the text it commits.
+    pub(crate) fn take_ime(&mut self, signal: ImeSignal) -> Option<String> {
         if !self.heeds(&signal) {
             return None;
         }
-        match signal {
-            ImeSignal::Enabled => {
-                self.ime = ImeCompositionState::Enabled;
-                None
-            }
-            ImeSignal::Disabled => {
-                self.ime = ImeCompositionState::Inactive;
-                None
-            }
-            ImeSignal::Preedit { text, cursor } => {
-                if text.is_empty() {
-                    self.ime = ImeCompositionState::Enabled;
-                    return None;
-                }
+        let (ime, committed) = match signal {
+            ImeSignal::Disabled => (ImeCompositionState::Inactive, None),
+            ImeSignal::Preedit { text, cursor } if !text.is_empty() => {
                 let cursor = valid_preedit_cursor(&text, cursor);
-                self.ime = ImeCompositionState::Preediting { text, cursor };
-                None
+                (ImeCompositionState::Preediting { text, cursor }, None)
             }
-            ImeSignal::Commit(text) => {
-                self.ime = ImeCompositionState::Enabled;
-                if text.is_empty() {
-                    return None;
-                }
-                Some(edit_intent(
-                    generation,
-                    self.selection,
-                    text,
-                    EditKind::ImeCommit,
-                    timestamp_ms,
-                ))
-            }
-        }
+            ImeSignal::Enabled | ImeSignal::Preedit { .. } => (ImeCompositionState::Enabled, None),
+            ImeSignal::Commit(text) => (
+                ImeCompositionState::Enabled,
+                (!text.is_empty()).then_some(text),
+            ),
+        };
+        self.ime = ime;
+        committed
     }
 
     pub fn handle_keyboard_text(
@@ -557,7 +539,6 @@ mod tests {
         assert!(session.hold_composition());
         assert!(!session.hold_composition(), "the input method is told once");
         for signal in sent() {
-            assert!(!session.refuse_ime(&signal));
             assert_eq!(session.handle_ime(signal, generation, 1), None);
             assert!(session.is_composing());
         }
@@ -574,14 +555,6 @@ mod tests {
         session.handle_ime(ImeSignal::Enabled, generation, 3);
         let next = session.handle_ime(ImeSignal::Commit("好".to_owned()), generation, 3);
         assert!(next.is_some());
-        // Refused, the input method's own composition goes when it ends and is reported when it
-        // goes on.
-        session.handle_ime(preedit("hao"), generation, 4);
-        assert!(session.refuse_ime(&preedit("haob")));
-        assert!(session.is_composing());
-        assert!(!session.refuse_ime(&preedit("")));
-        assert!(!session.is_composing());
-        assert!(!session.refuse_ime(&preedit("b")), "never shown");
     }
 
     #[test]

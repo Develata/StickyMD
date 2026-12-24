@@ -48,7 +48,9 @@ All notable changes are recorded here.
   replace other text, even the whole note.
 - Cancelling a composition with Esc, undo, redo, cut or paste, or by hiding the note, also ends it in the input method;
   before, text it still committed could replace what was selected by then. The caret keys, Select All and a held drag no
-  longer scroll the source view during a composition.
+  longer scroll the source view during a composition; the drag goes on once the text is in.
+- Text composed while the note takes no edits (images being checked, a recovery choice open) is given up; once the note took
+  edits again, it could replace what had been selected meanwhile.
 
 ## 0.3.0 - 2026-12-20
 

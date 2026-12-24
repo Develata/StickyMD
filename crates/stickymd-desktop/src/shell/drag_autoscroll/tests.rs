@@ -727,7 +727,7 @@ fn a_source_drag_rests_while_the_note_composes() {
     move_to(&mut app, at(rect, 40.0, f64::from(rect.y) + 40.0));
     let selected = selection(&app, ScrollPane::Source);
     assert_ne!(selected.0, selected.1);
-    compose_in_note(&mut app);
+    compose(&mut app);
     move_to(&mut app, at(rect, 40.0, f64::from(VIEW.height) + 60.0));
     let shown = PANES.map(|pane| offset(&mut app, pane));
     for tick in 1..=6 {
@@ -740,22 +740,148 @@ fn a_source_drag_rests_while_the_note_composes() {
         assert_eq!(app.drag_autoscroll_wake_ms(), None, "tick {tick}");
     }
     assert_eq!(selection(&app, ScrollPane::Source), selected);
-    // The composition is cancelled by the input method: the still pointer scrolls again.
+    // The input method cancels it: the still pointer selects and scrolls again.
     app.handle_ime(Ime::Preedit(String::new(), None));
-    assert!(app.drag_autoscroll_wake_ms().is_some());
     pass(&mut app, &clock, ScrollPane::Source, 7 * 16);
-    assert!(offset(&mut app, ScrollPane::Source) > shown[0]);
     assert!(selection(&app, ScrollPane::Source).1 > selected.1);
+    assert_eq!(app.drag_autoscroll_wake_ms(), Some(8 * 16));
+    pass(&mut app, &clock, ScrollPane::Source, 8 * 16);
+    assert!(offset(&mut app, ScrollPane::Source) > shown[0]);
     // The next one is committed, and the release ends the drag.
-    compose_in_note(&mut app);
+    compose(&mut app);
     commit_in_note(&mut app, "你");
-    let committed = app.app.editor.selection;
-    assert!(committed.is_collapsed());
+    assert!(app.app.editor.selection.is_collapsed());
     app.handle_mouse_button(ElementState::Released, MouseButton::Left);
     assert!(!dragging(&app, ScrollPane::Source));
+    pass(&mut app, &clock, ScrollPane::Source, 9 * 16);
     assert_eq!(app.drag_autoscroll_wake_ms(), None);
+    assert!(app.app.editor.selection.is_collapsed());
     app.dispatch(AppIntent::Undo);
     assert_eq!(app.app.coordinator.view().text, text);
+}
+
+/// A composition through the shell's own IME entry.
+fn compose(app: &mut HeadlessApp) {
+    app.handle_ime(Ime::Enabled);
+    app.handle_ime(Ime::Preedit("ni".into(), Some((2, 2))));
+    assert!(app.app.editor.is_composing());
+}
+
+/// A Source drag from the pane's first row to one further down.
+fn source_drag() -> (HeadlessApp, TestClock, PaneRect) {
+    let (mut app, clock) = split();
+    let rect = rect(&app, ScrollPane::Source);
+    press(&mut app, at(rect, 20.0, f64::from(rect.y) + 10.0));
+    move_to(&mut app, at(rect, 40.0, f64::from(rect.y) + 40.0));
+    (app, clock, rect)
+}
+
+/// The time a drag rested scrolls nothing: its first step afterwards is that of a drag that has
+/// just left the pane.
+#[test]
+fn a_rested_drag_makes_no_step_for_the_rest() {
+    let (mut plain, plain_clock, rect) = source_drag();
+    let outside = at(rect, 40.0, f64::from(VIEW.height) + 60.0);
+    let start = offset(&mut plain, ScrollPane::Source);
+    move_to(&mut plain, outside);
+    pass(&mut plain, &plain_clock, ScrollPane::Source, 16);
+    let step = offset(&mut plain, ScrollPane::Source) - start;
+    assert!(step > 0.0);
+
+    for moved_before in [true, false] {
+        let (mut app, clock, _) = source_drag();
+        if moved_before {
+            move_to(&mut app, outside);
+        }
+        compose(&mut app);
+        if !moved_before {
+            move_to(&mut app, outside);
+        }
+        let still = offset(&mut app, ScrollPane::Source);
+        pass(&mut app, &clock, ScrollPane::Source, 1_000);
+        app.handle_ime(Ime::Preedit(String::new(), None));
+        pass(&mut app, &clock, ScrollPane::Source, 1_000);
+        assert_eq!(offset(&mut app, ScrollPane::Source), still);
+        pass(&mut app, &clock, ScrollPane::Source, 1_016);
+        let first = offset(&mut app, ScrollPane::Source) - still;
+        assert!((first - step).abs() < step * 0.01, "{first} for {step}");
+    }
+}
+
+/// A pointer that came back into the pane during the composition and stopped there: the selection
+/// reaches it once the composition ends, where a further move would have put it.
+#[test]
+fn a_rested_drag_reaches_a_pointer_that_stopped_inside() {
+    let (mut app, clock, rect) = source_drag();
+    move_to(&mut app, at(rect, 40.0, f64::from(VIEW.height) + 60.0));
+    let selected = selection(&app, ScrollPane::Source);
+    compose(&mut app);
+    let inside = at(rect, 60.0, f64::from(rect.y) + 120.0);
+    move_to(&mut app, inside);
+    pass(&mut app, &clock, ScrollPane::Source, 16);
+    assert_eq!(selection(&app, ScrollPane::Source), selected);
+    app.handle_ime(Ime::Preedit(String::new(), None));
+    pass(&mut app, &clock, ScrollPane::Source, 32);
+    let reached = selection(&app, ScrollPane::Source);
+    assert_eq!(reached.0, selected.0);
+    assert!(reached.1 < selected.1, "{reached:?} from {selected:?}");
+    move_to(&mut app, inside);
+    assert_eq!(selection(&app, ScrollPane::Source), reached);
+    app.handle_mouse_button(ElementState::Released, MouseButton::Left);
+    assert_eq!(selection(&app, ScrollPane::Source), reached);
+}
+
+/// The empty preedit before a commit is not yet the end of the rest: the commit replaces what was
+/// selected when the composition began, also when a move comes between the two, and only then does
+/// the selection go on from the new text to the pointer.
+#[test]
+fn a_commit_under_a_held_drag_replaces_what_the_composition_began_over() {
+    for move_between in [true, false] {
+        let (mut app, clock, rect) = source_drag();
+        let text = app.app.coordinator.view().text.to_owned();
+        let (anchor, active) = selection(&app, ScrollPane::Source);
+        assert!(anchor < active);
+        compose(&mut app);
+        let inside = at(rect, 60.0, f64::from(rect.y) + 120.0);
+        move_to(&mut app, inside);
+        pass(&mut app, &clock, ScrollPane::Source, 16);
+        app.handle_ime(Ime::Preedit(String::new(), None));
+        if move_between {
+            move_to(&mut app, at(rect, 61.0, f64::from(rect.y) + 121.0));
+        }
+        app.handle_ime(Ime::Commit("你".into()));
+        let written = format!("{}你{}", &text[..anchor], &text[active..]);
+        assert!(
+            app.app.coordinator.view().text == written,
+            "a move between: {move_between}"
+        );
+        let end = anchor + "你".len();
+        assert_eq!(selection(&app, ScrollPane::Source), (end, end));
+        pass(&mut app, &clock, ScrollPane::Source, 32);
+        let resumed = selection(&app, ScrollPane::Source);
+        assert_eq!(resumed.0, end);
+        assert!(resumed.1 > end, "the drag goes on to the pointer");
+        app.handle_mouse_button(ElementState::Released, MouseButton::Left);
+        app.dispatch(AppIntent::Undo);
+        assert_eq!(app.app.coordinator.view().text, text);
+    }
+}
+
+/// A button held still through a composition missed no move, so the new text is not selected for
+/// the next key to replace.
+#[test]
+fn a_still_press_selects_nothing_of_the_committed_text() {
+    let (mut app, clock) = split();
+    let rect = rect(&app, ScrollPane::Source);
+    press(&mut app, at(rect, 40.0, f64::from(rect.y) + 10.0));
+    let caret = selection(&app, ScrollPane::Source).0;
+    compose(&mut app);
+    pass(&mut app, &clock, ScrollPane::Source, 16);
+    commit_in_note(&mut app, "你");
+    pass(&mut app, &clock, ScrollPane::Source, 32);
+    app.handle_mouse_button(ElementState::Released, MouseButton::Left);
+    let end = caret + "你".len();
+    assert_eq!(selection(&app, ScrollPane::Source), (end, end));
 }
 
 /// A drag in Preview goes on over the composition its press holds.
