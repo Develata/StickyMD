@@ -45,6 +45,8 @@ All notable changes are recorded here.
   land in the wrong place and replace other text.
 - After choosing to keep the local text in a conflict with the file, a later outside change is asked about again; before,
   a rare timing let a later save overwrite it without asking.
+- The `$` button keeps only the part of the note it changed for undo; in a large note one press used to take most of the
+  undo history, or all of it.
 
 ## 0.3.0 - 2026-12-20
 

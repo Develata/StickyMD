@@ -3,6 +3,7 @@
 //! plan_ref: docs/plan/03_system_architecture.md#flow-coordination
 
 use std::cell::Cell;
+use std::ops::Range;
 
 use stickymd_core::{
     AssetEffect, CursorSnapshot, DocumentError, DocumentSnapshot, DocumentState, EditKind,
@@ -476,10 +477,13 @@ impl<C: ClipboardPort> EditorCoordinator<C> {
             return Ok(AppEffect::NoOp);
         }
         let cursor_after = CursorSnapshot::new(selection_after);
+        // One delta from the first change to the last, as Replace All records it: the undo
+        // budget counts this span, not the note.
+        let (replaced, kept) = changed_span(&snapshot.text, &text);
         let request = EditRequest::new(
             expected_generation,
-            0..snapshot.text.len(),
-            text,
+            replaced,
+            &text[kept],
             CursorSnapshot::new(selection),
             cursor_after,
             EditMeta::new(EditKind::Other, timestamp_ms),
@@ -593,6 +597,30 @@ impl<C: ClipboardPort> EditorCoordinator<C> {
         }
         Ok(())
     }
+}
+
+/// The one replacement that turns `before` into `after`, without what stays the same at both
+/// ends: the range of `before` it replaces and the range of `after` it puts there.
+fn changed_span(before: &str, after: &str) -> (Range<usize>, Range<usize>) {
+    let mut start = before
+        .bytes()
+        .zip(after.bytes())
+        .take_while(|(old, new)| old == new)
+        .count();
+    while !before.is_char_boundary(start) {
+        start -= 1;
+    }
+    let mut suffix = before[start..]
+        .bytes()
+        .rev()
+        .zip(after[start..].bytes().rev())
+        .take_while(|(old, new)| old == new)
+        .count();
+    // The kept bytes are the same in both, so a boundary of one is a boundary of the other.
+    while !before.is_char_boundary(before.len() - suffix) {
+        suffix -= 1;
+    }
+    (start..before.len() - suffix, start..after.len() - suffix)
 }
 
 fn normalize_runtime_newlines(text: String) -> String {
@@ -1401,5 +1429,88 @@ mod tests {
         assert_eq!(coordinator.view().generation.value(), indented.value() + 1);
         coordinator.dispatch(AppIntent::Undo).unwrap();
         assert_eq!(coordinator.view().text, "    one\n    two\nthree");
+    }
+
+    fn press_math_button(
+        coordinator: &mut EditorCoordinator<MockClipboard>,
+        at: Selection,
+    ) -> AppEffect {
+        coordinator
+            .dispatch(AppIntent::ConvertLatexMathDelimiters {
+                expected_generation: coordinator.view().generation,
+                selection: at,
+                scope_to_selection: false,
+                timestamp_ms: 9_000,
+            })
+            .unwrap()
+    }
+
+    /// The undo budget counts what the button changed, not the note: one formula in a note
+    /// larger than half the budget keeps the steps before it.
+    #[test]
+    fn the_math_button_records_only_what_it_changed() {
+        let body = format!(
+            "{}\\(x\\)\n",
+            format!("{}\n\n", "text ".repeat(200)).repeat(2_500)
+        );
+        let mut coordinator = EditorCoordinator::new(
+            DocumentState::loaded(&body, stickymd_core::LineEnding::Lf, None),
+            MockClipboard::default(),
+        );
+        edit(&mut coordinator, "typed ");
+        let typed = coordinator.snapshot().text;
+        let selection = Selection::new(0, 5);
+        let AppEffect::DocumentChanged { delta, .. } =
+            press_math_button(&mut coordinator, selection)
+        else {
+            panic!("the formula is converted");
+        };
+        assert_eq!((delta.deleted(), delta.inserted()), ("\\(x\\)", "$x$"));
+
+        let undone = coordinator.dispatch(AppIntent::Undo).unwrap();
+        assert_eq!(coordinator.view().text, &*typed);
+        assert!(matches!(
+            undone,
+            AppEffect::DocumentChanged { selection: restored, .. } if restored == selection
+        ));
+        coordinator.dispatch(AppIntent::Undo).unwrap();
+        assert_eq!(coordinator.view().text, body);
+    }
+
+    /// Several formulas are still one generation and one undo step, on char boundaries.
+    #[test]
+    fn the_math_button_is_one_step_across_its_formulas() {
+        let body = "中\\(a\\)文\n\nplain\n\n中\\(b\\)文\n";
+        let mut coordinator = EditorCoordinator::new(
+            DocumentState::loaded(body, stickymd_core::LineEnding::Lf, None),
+            MockClipboard::default(),
+        );
+        let before = coordinator.view().generation;
+        press_math_button(&mut coordinator, Selection::caret(0));
+        assert_eq!(coordinator.view().text, "中$a$文\n\nplain\n\n中$b$文\n");
+        assert_eq!(coordinator.view().generation.value(), before.value() + 1);
+        coordinator.dispatch(AppIntent::Undo).unwrap();
+        assert_eq!(coordinator.view().text, body);
+        coordinator.dispatch(AppIntent::Redo).unwrap();
+        assert_eq!(coordinator.view().text, "中$a$文\n\nplain\n\n中$b$文\n");
+    }
+
+    #[test]
+    fn a_changed_span_never_splits_a_character() {
+        // U+3000 and U+3002 share their first two bytes, and so do U+4E00 and U+5200 their last.
+        for (before, after) in [
+            ("a\u{3000}b", "a\u{3002}b"),
+            ("a\u{4e00}b", "a\u{5200}b"),
+            ("\u{3000}\u{3002}", "\u{3002}"),
+            ("aaaa", "aa"),
+            ("aa", "aaaa"),
+            ("same", "same"),
+            ("", "x"),
+        ] {
+            let (replaced, inserted) = changed_span(before, after);
+            let mut result = before.to_owned();
+            result.replace_range(replaced, &after[inserted]);
+            assert_eq!(result, after, "{before:?}");
+        }
     }
 }
