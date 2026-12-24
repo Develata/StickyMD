@@ -29,7 +29,7 @@ use crate::platform::macos::instance::InstanceGuard;
 use crate::platform::macos::pointer_band::PointerBandWatch;
 use crate::platform::macos::shell::open_target;
 use crate::platform::macos::tray::TrayController;
-use crate::platform::macos::window::{PointerProbe, join_all_desktops};
+use crate::platform::macos::window::{PointerProbe, discard_composition, join_all_desktops};
 use crate::preview::LocalImageSource;
 use stickymd_desktop::tray::tray_icon;
 
@@ -216,6 +216,12 @@ impl Host for MacHost {
     fn acknowledge_watch(&mut self) {
         if let Some(watcher) = &self.watcher {
             watcher.acknowledge_hint();
+        }
+    }
+
+    fn discard_composition(&mut self) {
+        if let Some(window) = &self.window {
+            discard_composition(window);
         }
     }
 

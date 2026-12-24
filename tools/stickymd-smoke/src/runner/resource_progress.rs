@@ -55,7 +55,6 @@ pub(super) fn emit(
 mod tests {
     use std::fs;
     use std::path::PathBuf;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::*;
 
@@ -63,14 +62,7 @@ mod tests {
 
     impl Fixture {
         fn new() -> Self {
-            let nonce = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let root = std::env::temp_dir().join(format!(
-                "stickymd-resource-progress-{}-{nonce}",
-                std::process::id()
-            ));
+            let root = crate::temp_path::unique("resource-progress");
             fs::create_dir_all(root.join("dist/evidence/module-success")).unwrap();
             Self(root)
         }

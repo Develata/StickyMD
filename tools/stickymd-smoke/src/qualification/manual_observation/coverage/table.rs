@@ -273,7 +273,7 @@ const RUNTIME_RECEIPT: &[Owner] = &[desktop(
     "shell::preview_runtime::runtime_tests::receipt_application_rejects_every_stale_viewport_field_without_replacing_frame_or_offset",
 )];
 const RUNTIME_COMPOSITION: &[Owner] = &[desktop(
-    "shell::guards::tests::runtime_guards_read_both_compositions_and_focus_loss_cancels_them",
+    "shell::guards::tests::runtime_guards_read_both_compositions_and_focus_loss_ends_them",
 )];
 const RUNTIME_QUIT_EFFECT: &[Owner] = &[desktop(
     "shell::window_runtime::phase8_runtime_tests::runtime_every_window_effect_preserves_notice_except_failed_note_quit",

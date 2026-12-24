@@ -27,7 +27,7 @@ impl<H: Host> DesktopShell<H> {
         };
         let timestamp_ms = self.timestamp_ms();
         let shift = self.modifiers.shift_key();
-        if let Some(command) = (self.host.keymap().clipboard_alias)(code, shortcut, shift) {
+        if let Some(command) = self.clipboard_command(code, shortcut, shift) {
             self.dispatch_clipboard(command, generation, timestamp_ms);
             return;
         }
@@ -73,22 +73,10 @@ impl<H: Host> DesktopShell<H> {
             _ => {}
         }
 
-        if shortcut {
-            let clipboard = match code {
-                Some(KeyCode::KeyA) => {
-                    self.app.editor.select(Selection::new(0, text_len));
-                    self.after_presentation_change();
-                    return;
-                }
-                Some(KeyCode::KeyC) => Some(ClipboardAlias::Copy),
-                Some(KeyCode::KeyX) => Some(ClipboardAlias::Cut),
-                Some(KeyCode::KeyV) => Some(ClipboardAlias::Paste),
-                _ => None,
-            };
-            if let Some(command) = clipboard {
-                self.dispatch_clipboard(command, generation, timestamp_ms);
-                return;
-            }
+        if shortcut && code == Some(KeyCode::KeyA) {
+            self.app.editor.select(Selection::new(0, text_len));
+            self.after_presentation_change();
+            return;
         }
 
         match code {
@@ -191,6 +179,21 @@ impl<H: Host> DesktopShell<H> {
         {
             self.dispatch(intent);
         }
+    }
+
+    /// The clipboard command of a key: the desktop's own key for it, or the shortcut.
+    pub(super) fn clipboard_command(
+        &self,
+        code: Option<KeyCode>,
+        shortcut: bool,
+        shift: bool,
+    ) -> Option<ClipboardAlias> {
+        (self.host.keymap().clipboard_alias)(code, shortcut, shift).or(match code {
+            Some(KeyCode::KeyC) if shortcut => Some(ClipboardAlias::Copy),
+            Some(KeyCode::KeyX) if shortcut => Some(ClipboardAlias::Cut),
+            Some(KeyCode::KeyV) if shortcut => Some(ClipboardAlias::Paste),
+            _ => None,
+        })
     }
 
     fn dispatch_clipboard(

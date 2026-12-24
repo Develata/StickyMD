@@ -639,7 +639,7 @@ R03 与资源行的生产者改动按同一 Resolution 另开分支落地（#pha
 
 - **依据：** USER 2026-12-22 同意补齐常用操作，细则 USER 批准 2026-12-23；USER 2026-12-23 要求新功能各自独立、
   互不造成意外，并写好对应的自动化验收矩阵与优化。
-- **范围：** `07` #common-editing、#source-editor 的 Tab 与撤销、#source-find-replace 的键盘归属、查找起点与整段待替换、#macos-input；
+- **范围：** `07` #common-editing、#composition-kept、#source-editor 的 Tab 与撤销、#source-find-replace 的键盘归属、查找起点与整段待替换、#macos-input；
   `06` #reading-position、#split-scroll-sync 的打字跟随、#preview-keyboard-scroll、#math-error-hint；`09` #dock-auto-hide 与 #tray-lifecycle 的冻结正文。
 - **验收：** 见 `docs/acceptance-cases/phase-19.md`；自动化由 Rust CLI 持有，`tools/smoke/phase-19.ps1` 是稳定入口。每行都由程序断言判定，
   矩阵末尾写明程序判定不了、因此没有列成通过的部分。

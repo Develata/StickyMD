@@ -191,6 +191,10 @@ fn runtime_opacity_refuses_composition_and_routes_late_ime_to_field() {
         assert!(!app.controls.takes_keys());
         assert!(app.window_guards().ime_composing);
         app.apply_focus_change(false);
+        // The note keeps what was composed in it; the field's text never reaches it.
+        let snapshot = app.app.coordinator.snapshot();
+        let kept = if editor { "nihao" } else { "" };
+        assert_eq!(&*snapshot.text, format!("{kept}canonical text"));
         app.apply_focus_change(true);
         focus_field(&mut app);
         assert!(app.controls.takes_keys());

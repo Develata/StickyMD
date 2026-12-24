@@ -68,6 +68,7 @@ impl<H: Host> DesktopShell<H> {
             ShellEffect::PresentationChanged => self.after_presentation_change(),
             ShellEffect::ViewModeChanged { from, to } => self.lay_out_view(from, to),
             ShellEffect::SelectionChanged => self.after_caret_move(),
+            ShellEffect::DiscardComposition => self.host.discard_composition(),
             ShellEffect::KeyboardOwnerChanged => self.sync_ime_allowed(),
             ShellEffect::SourceFocused => self.preview_focused = false,
             ShellEffect::ImeAreaChanged => self.update_ime_area(),

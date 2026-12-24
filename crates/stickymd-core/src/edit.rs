@@ -126,13 +126,6 @@ impl TextDelta {
             cursor_after: self.cursor_before,
         }
     }
-
-    pub(crate) fn approx_bytes(&self) -> usize {
-        self.deleted
-            .len()
-            .saturating_add(self.inserted.len())
-            .saturating_add(128)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

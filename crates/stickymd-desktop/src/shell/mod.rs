@@ -43,6 +43,9 @@ macro_rules! press_probe {
 mod caret_runtime;
 #[cfg(test)]
 mod common_editing_tests;
+mod composition;
+#[cfg(test)]
+mod composition_tests;
 mod drag_autoscroll;
 mod escape;
 mod export_runtime;
@@ -202,6 +205,9 @@ pub struct DesktopShell<H: Host> {
     display_recovery_due: bool,
     zoom_wheel: pointer::ZoomWheelAccumulator,
     source_clicks: ClickCounter,
+    /// Where a press ended a composition, until the pointer moves as far as a drag does or the
+    /// button goes up (`composition.rs`).
+    settling_press: Option<PhysicalPosition<f64>>,
 }
 
 impl<H: Host> DesktopShell<H> {
@@ -292,6 +298,7 @@ impl<H: Host> DesktopShell<H> {
             display_recovery_due: false,
             zoom_wheel: pointer::ZoomWheelAccumulator::default(),
             source_clicks: ClickCounter::default(),
+            settling_press: None,
         };
         // Every startup warning shows; a waiting recovery shows below them in the derived layer.
         for warning in startup_warnings {
