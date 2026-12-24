@@ -43,6 +43,8 @@ All notable changes are recorded here.
 - Switching to another window and back no longer scrolls the note back to the caret.
 - Text composed with an input method while the note changes outside (a reload, the `$` button) goes in at the caret; it could
   land in the wrong place and replace other text.
+- After choosing to keep the local text in a conflict with the file, a later outside change is asked about again; before,
+  a rare timing let a later save overwrite it without asking.
 
 ## 0.3.0 - 2026-12-20
 

@@ -126,8 +126,10 @@ impl<C: ClipboardPort> NoteIo<'_, C> {
                 TemporaryCleanup::RecoveryResolved { operation },
             ));
         } else if self.persistence.keep_local_in_progress() && mode == PersistMode::ForceOverwrite {
-            self.persistence.end_keep_local();
-            self.persistence.clear_conflict();
+            // A conflict that opened after the chosen one ended is still the user's to answer.
+            if self.persistence.keep_local_covers_conflict() {
+                self.persistence.clear_conflict();
+            }
             effects.notice(Notice::KeptLocal);
         } else if manual_completed {
             effects.notice(Notice::Saved);
@@ -150,6 +152,9 @@ impl<C: ClipboardPort> NoteIo<'_, C> {
         effects.push(NoteEffect::Redraw);
     }
 
+    /// Settles "keep local" after a save receipt: a guarded save that ran in place of the forced
+    /// write hands over to it again while the chosen conflict is open. Otherwise it ends here:
+    /// acknowledging a receipt drops the pending job, so no forced write is left to wait for.
     pub(super) fn resubmit_keep_local(
         &mut self,
         completed_mode: PersistMode,
@@ -157,7 +162,7 @@ impl<C: ClipboardPort> NoteIo<'_, C> {
     ) -> bool {
         if keep_local_needs_resubmit(
             self.persistence.keep_local_in_progress(),
-            self.persistence.conflict().is_some(),
+            self.persistence.keep_local_covers_conflict(),
             completed_mode,
         ) {
             self.submit(
@@ -167,6 +172,7 @@ impl<C: ClipboardPort> NoteIo<'_, C> {
             );
             true
         } else {
+            self.persistence.end_keep_local();
             false
         }
     }
@@ -174,8 +180,8 @@ impl<C: ClipboardPort> NoteIo<'_, C> {
 
 pub(super) fn keep_local_needs_resubmit(
     keep_local_in_progress: bool,
-    conflict_present: bool,
+    chosen_conflict_open: bool,
     completed_mode: PersistMode,
 ) -> bool {
-    keep_local_in_progress && conflict_present && completed_mode != PersistMode::ForceOverwrite
+    keep_local_in_progress && chosen_conflict_open && completed_mode != PersistMode::ForceOverwrite
 }

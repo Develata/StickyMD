@@ -17,8 +17,8 @@ use crate::flow::{
 };
 use crate::instruction::AppIntent;
 use crate::ports::{
-    FailureKind, NoteReceipt, PersistMode, PersistResult, PreserveOutcome, StorageFailure,
-    TemporaryCleanup,
+    FailureKind, NoteReceipt, PersistMode, PersistRequest, PersistResult, PreserveOutcome,
+    StorageFailure, TemporaryCleanup,
 };
 
 const GUARDED: PersistMode = PersistMode::Guarded { expected: None };
@@ -538,5 +538,205 @@ fn a_stopped_worker_refuses_what_would_need_it() {
         let effects = note.io().resolve(primary).unwrap();
         assert_eq!(last_notice(effects), Some(Notice::PersistenceUnavailable));
         assert!(!note.recovery.operation_pending());
+    }
+}
+fn submitted_modes(effects: NoteEffects) -> Vec<PersistMode> {
+    effects
+        .into_iter()
+        .filter_map(|effect| match effect {
+            NoteEffect::SubmitSave(request) => Some(request.mode),
+            _ => None,
+        })
+        .collect()
+}
+
+fn conflict_receipt(note: &Note, observed: ExternalFileState) -> NoteReceipt {
+    let generation = note.generation();
+    NoteReceipt::Save {
+        generation,
+        mode: GUARDED,
+        result: Ok(PersistResult::Conflict {
+            generation,
+            observed,
+        }),
+    }
+}
+
+/// "Keep local" answers one conflict. The guarded save in flight finds the file gone, which
+/// ends that conflict; a later, unrelated one must be asked about.
+#[test]
+fn keep_local_ends_when_a_save_receipt_ends_its_conflict() {
+    let mut note = Note::new("text");
+    note.type_letter();
+    note.enter_conflict();
+    let _ = note.io().resolve(false).unwrap();
+    let receipt = conflict_receipt(&note, ExternalFileState::Missing);
+    let _ = note.io().on_receipt(receipt, 0);
+    assert!(note.persistence.conflict().is_none());
+    assert!(!note.persistence.keep_local_in_progress());
+
+    note.type_letter();
+    let receipt = conflict_receipt(&note, present("someone else's text"));
+    let effects = note.io().on_receipt(receipt, 0);
+    assert_eq!(submitted_modes(effects), []);
+    assert!(note.persistence.conflict().is_some());
+}
+
+/// The same when a watcher observation ends the conflict: the save it queues replaces the
+/// overwrite that had not started.
+#[test]
+fn keep_local_does_not_carry_over_to_the_conflict_after_an_observed_end() {
+    let mut note = Note::new("text");
+    note.type_letter();
+    note.enter_conflict();
+    let _ = note.io().resolve(false).unwrap();
+    let receipt = observed(&note, ExternalFileState::Missing);
+    assert_eq!(submitted_modes(note.io().on_receipt(receipt, 0)), [GUARDED]);
+
+    let receipt = conflict_receipt(&note, present("someone else's text"));
+    let effects = note.io().on_receipt(receipt, 0);
+    assert_eq!(submitted_modes(effects), []);
+    assert!(note.persistence.conflict().is_some());
+    assert!(!note.persistence.keep_local_in_progress());
+}
+
+/// An overwrite already running is still waited for, and settles only its own conflict.
+#[test]
+fn a_running_overwrite_leaves_a_later_conflict_open() {
+    let mut note = Note::new("text");
+    note.type_letter();
+    note.enter_conflict();
+    let _ = note.io().resolve(false).unwrap();
+    let receipt = observed(&note, ExternalFileState::Missing);
+    let _ = note.io().on_receipt(receipt, 0);
+    note.enter_conflict();
+    assert!(note.persistence.keep_local_in_progress());
+    let receipt = note.saved_receipt(PersistMode::ForceOverwrite);
+    let effects = note.io().on_receipt(receipt, 0);
+    assert!(!submitted_modes(effects).contains(&PersistMode::ForceOverwrite));
+    assert!(!note.persistence.keep_local_in_progress());
+    assert!(note.persistence.conflict().is_some());
+}
+
+/// SplitMix64 with a fixed seed: the interleavings are the same in every run.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, bound: u64) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut value = self.0;
+        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (value ^ (value >> 31)) % bound
+    }
+}
+
+fn any_state(random: &mut Random, note: &Note) -> ExternalFileState {
+    match random.below(4) {
+        0 => ExternalFileState::Missing,
+        // The content the document already knows.
+        1 => {
+            let mut known = fact("known");
+            if let Some(base) = note.editor.view().base_disk_hash {
+                known.fingerprint = base;
+            }
+            ExternalFileState::Present(known)
+        }
+        2 => ExternalFileState::InvalidUtf8 {
+            fingerprint: hash_bytes(b"\xff"),
+        },
+        _ => present("someone else's text"),
+    }
+}
+
+/// The worker's note slot (plan 05: one in flight, one latest pending) under random saves,
+/// choices, observations, receipts and failures: an overwrite is only ever submitted for the
+/// open conflict on which "keep local" was chosen, and "keep local" never outlives the saves.
+#[test]
+fn an_overwrite_is_only_submitted_for_the_conflict_it_was_chosen_on() {
+    for seed in 0..4_000 {
+        let mut random = Random(seed);
+        let mut note = Note::new("text");
+        let mut pending: Option<PersistRequest> = None;
+        let mut running: Option<PersistRequest> = None;
+        // Counts the conflicts, and remembers the one "keep local" was last chosen on.
+        let mut conflicts = 0;
+        let mut chosen = 0;
+        let mut trace = Vec::new();
+        for _ in 0..60 {
+            let conflict_before = note.persistence.conflict().is_some();
+            let keeping_before = note.persistence.keep_local_in_progress();
+            let step = random.below(9);
+            let effects = match step {
+                0 => {
+                    note.type_letter();
+                    None
+                }
+                1 => Some(note.io().submit_save(SaveTrigger::Debounce, None)),
+                2 => Some(note.io().request_save(SaveTrigger::Manual)),
+                3 => note.io().resolve(false),
+                4 => note.io().resolve(true),
+                // The worker starts the pending job.
+                5 => {
+                    if running.is_none() {
+                        running = pending.take();
+                    }
+                    None
+                }
+                6 => {
+                    let seen = any_state(&mut random, &note);
+                    let receipt = observed(&note, seen);
+                    Some(note.io().on_receipt(receipt, 0))
+                }
+                _ => running.take().map(|request| {
+                    // Acknowledging a receipt drops the pending job (`session/io.rs`).
+                    pending = None;
+                    let generation = request.generation;
+                    let result = match random.below(3) {
+                        0 => Ok(PersistResult::Saved {
+                            generation,
+                            fingerprint: hash_bytes(&generation.value().to_le_bytes()),
+                            durable_bytes: request.text.len(),
+                        }),
+                        1 => Ok(PersistResult::Conflict {
+                            generation,
+                            observed: any_state(&mut random, &note),
+                        }),
+                        _ => Err(failure()),
+                    };
+                    let receipt = NoteReceipt::Save {
+                        generation,
+                        mode: request.mode,
+                        result,
+                    };
+                    note.io().on_receipt(receipt, 0)
+                }),
+            };
+            let conflict = note.persistence.conflict().is_some();
+            if conflict && !conflict_before {
+                conflicts += 1;
+            }
+            if step == 3 && !keeping_before && note.persistence.keep_local_in_progress() {
+                chosen = conflicts;
+            }
+            for effect in effects.into_iter().flat_map(IntoIterator::into_iter) {
+                if let NoteEffect::SubmitSave(request) = effect {
+                    let overwrite = request.mode == PersistMode::ForceOverwrite;
+                    trace.push((step, overwrite));
+                    assert!(
+                        !overwrite || (conflict && chosen == conflicts),
+                        "seed {seed}: overwrite for conflict {conflicts}, chosen on {chosen}; \
+                         (step, overwrite) so far {trace:?}"
+                    );
+                    pending = Some(request);
+                }
+            }
+            assert!(
+                !note.persistence.keep_local_in_progress()
+                    || pending.is_some()
+                    || running.is_some(),
+                "seed {seed}: keep local waits for nothing"
+            );
+        }
     }
 }

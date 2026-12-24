@@ -48,6 +48,18 @@ pub struct SaveFault {
     pub text: String,
 }
 
+/// "Keep local" from the choice until its forced write is settled.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum KeepLocal {
+    #[default]
+    Idle,
+    /// The conflict it was chosen on is still the open one.
+    Chosen,
+    /// That conflict ended while the write was not settled yet. The write is still waited for,
+    /// and the choice says nothing about a conflict that opens meanwhile.
+    ConflictEnded,
+}
+
 #[derive(Debug, Default)]
 pub struct PersistenceCoordinator {
     autosave: AutosaveScheduler,
@@ -57,8 +69,7 @@ pub struct PersistenceCoordinator {
     note_save_in_flight: bool,
     required_write_in_flight: bool,
     durability_required: bool,
-    /// "Keep local" was chosen and its forced write has not finished.
-    keep_local_in_progress: bool,
+    keep_local: KeepLocal,
     /// Set by any failed save and by a stopped worker; only a later successful save clears it.
     unresolved_failure: Option<SaveFault>,
     /// The generation a manual save (Ctrl+S) asked for. The worker coalesces note writes and a
@@ -120,7 +131,7 @@ impl PersistenceCoordinator {
     /// starts.
     pub fn worker_stopped(&mut self, text: String) -> bool {
         self.worker_stopped = true;
-        self.keep_local_in_progress = false;
+        self.keep_local = KeepLocal::Idle;
         self.note_save_in_flight = false;
         self.required_write_in_flight = false;
         self.record_save_failure(SaveFaultKind::WorkerUnavailable, text)
@@ -244,19 +255,27 @@ impl PersistenceCoordinator {
 
     pub fn clear_conflict(&mut self) {
         self.conflict = None;
+        if self.keep_local == KeepLocal::Chosen {
+            self.keep_local = KeepLocal::ConflictEnded;
+        }
         self.refresh_autosave_pause();
     }
 
     pub fn begin_keep_local(&mut self) {
-        self.keep_local_in_progress = true;
+        self.keep_local = KeepLocal::Chosen;
     }
 
     pub fn end_keep_local(&mut self) {
-        self.keep_local_in_progress = false;
+        self.keep_local = KeepLocal::Idle;
     }
 
-    pub const fn keep_local_in_progress(&self) -> bool {
-        self.keep_local_in_progress
+    pub fn keep_local_in_progress(&self) -> bool {
+        self.keep_local != KeepLocal::Idle
+    }
+
+    /// Whether the open conflict is the one "keep local" was chosen on.
+    pub fn keep_local_covers_conflict(&self) -> bool {
+        self.keep_local == KeepLocal::Chosen && self.conflict.is_some()
     }
 
     pub fn set_recovery_pending(&mut self, pending: bool) {
