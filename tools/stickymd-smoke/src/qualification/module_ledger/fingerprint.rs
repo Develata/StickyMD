@@ -179,11 +179,12 @@ fn path_domains(path: &str) -> u64 {
     {
         return RESOURCES_HARNESS;
     }
-    if is_non_behavior_document(path) || is_judgement_projection(path) || is_manual_only(path) {
-        return 0;
-    }
+    // Before the exclusions below: the workspace tests execute a test file wherever it sits.
     if is_test_only(path) {
         return test_domains(path);
+    }
+    if is_non_behavior_document(path) || is_judgement_projection(path) || is_manual_only(path) {
+        return 0;
     }
     if is_ci_planner(path) {
         return RUNTIME_HARNESS | PERFORMANCE_HARNESS;

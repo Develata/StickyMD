@@ -1,6 +1,8 @@
 //! Input mutation regressions for qualification dependencies.
 
-use super::{GLOBAL, calculate, is_manual_only, path_domains};
+use super::{
+    GLOBAL, PERFORMANCE_HARNESS, RUNTIME_HARNESS, calculate, is_manual_only, path_domains,
+};
 use crate::qualification::module_registry::ModuleId;
 use std::fs;
 use stickymd_package::test_sources::is_test_only;
@@ -142,7 +144,6 @@ fn manual_acceptance_code_invalidates_no_functional_module() {
         "tools/stickymd-smoke/src/qualification/manual_observation.rs",
         "tools/stickymd-smoke/src/qualification/manual_observation/store.rs",
         "tools/stickymd-smoke/src/qualification/manual_readiness.rs",
-        "tools/stickymd-smoke/src/qualification/manual_readiness/tests.rs",
     ] {
         assert_eq!(path_domains(path), 0, "{path}");
     }
@@ -1273,4 +1274,35 @@ fn the_source_guard_sees_aliases_groups_macros_and_paths() {
             (27, r#"#[path = "guided.rs"]"#.to_owned()),
         ]
     );
+}
+
+/// Review B3: the workspace tests execute these files wherever they sit, also beside manual-only
+/// or judgement code, so none of them is an input of no module. The two macOS-only hosts compile
+/// no test on Windows.
+#[test]
+fn every_test_file_the_workspace_tests_execute_is_a_module_input() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = stickymd_package::app_inputs::tracked_files(&root).unwrap();
+    files.extend(
+        [
+            "tools/stickymd-smoke/src/qualification/manual_observation/store/tests.rs",
+            "tools/stickymd-smoke/src/qualification/manual_readiness/tests.rs",
+            "tools/stickymd-smoke/src/qualification/readiness/tests.rs",
+        ]
+        .map(str::to_owned),
+    );
+    let mut seen = 0;
+    for path in files {
+        if !is_test_only(&path) || super::is_unqualified_host(&path) {
+            continue;
+        }
+        seen += 1;
+        let domains = path_domains(&path);
+        assert_eq!(
+            domains & (RUNTIME_HARNESS | PERFORMANCE_HARNESS),
+            RUNTIME_HARNESS | PERFORMANCE_HARNESS,
+            "{path}"
+        );
+    }
+    assert!(seen > 20, "{seen}");
 }
