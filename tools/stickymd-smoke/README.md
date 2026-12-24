@@ -119,6 +119,11 @@ cargo run --quiet -p stickymd-smoke --locked -- phase-entry-plan 14 --WindowStre
 cargo run --quiet -p stickymd-smoke --locked -- phase-entry-plan all --Ci=true --CiShard=tests
 ```
 
+`contract-probe` runs one trivial Cargo command through the same execution and
+evidence path as a phase and emits an evidence document of suite `contract-probe`.
+It runs no check and is not a qualification run. The CLI process test uses it
+because on Windows running `phase 00` would repeat the governance task of the same run.
+
 `phase-entry-plan` validates through the same router and canonical CLI, then emits
 one JSON document with `status: NOT_RUN` and the mapped arguments. `phase-entry`
 executes the mapped existing command, preserving its output and exit code.

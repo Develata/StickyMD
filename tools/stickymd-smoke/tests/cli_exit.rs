@@ -357,12 +357,26 @@ fn invalid_request_returns_a_nonzero_process_exit_code() {
 
 #[test]
 fn successful_json_request_returns_zero_and_writes_one_json_document() {
+    let probe = assert_one_evidence_document(&["contract-probe"], "contract-probe");
+    // It concludes nothing about a task set or a phase.
+    assert!(!probe.contains("requested headless CI task set"));
+    assert!(!probe.contains("acceptance readiness"));
+    // The real governance run. Not on Windows: there the tests shard and the release
+    // `tools/smoke/all.ps1 -Ci` run the governance task beside this test, and repeating it here
+    // held up the shard. The macOS self-check runs no governance task and relies on this call
+    // for the whole of it.
+    #[cfg(not(windows))]
+    assert_one_evidence_document(&["phase", "00", "--json"], "phase-00");
+}
+
+/// Exit zero, exactly one evidence document on stdout, task timing on stderr.
+fn assert_one_evidence_document(arguments: &[&str], suite: &str) -> String {
     let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .and_then(std::path::Path::parent)
         .expect("automation crate is under the repository root");
     let output = Command::new(env!("CARGO_BIN_EXE_stickymd-smoke"))
-        .args(["phase", "00", "--json"])
+        .args(arguments)
         .current_dir(repository)
         .output()
         .expect("start stickymd-smoke JSON subprocess");
@@ -374,9 +388,11 @@ fn successful_json_request_returns_zero_and_writes_one_json_document() {
     let stdout = String::from_utf8(output.stdout).expect("JSON stdout is UTF-8");
     assert_eq!(stdout.lines().count(), 1);
     assert!(stdout.starts_with("{\"schema_version\":3,\"suite_version\":\"2\","));
+    assert!(stdout.contains(&format!("\"suite\":\"{suite}\"")));
     assert!(stdout.trim_end().ends_with('}'));
     assert!(stdout.contains("\"name\":\"task.execution_seconds\""));
     assert!(String::from_utf8_lossy(&output.stderr).contains("TASK_TIMING"));
+    stdout
 }
 
 #[test]

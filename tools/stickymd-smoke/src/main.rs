@@ -97,6 +97,7 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         cli::CommandLine::Smoke(options) => runner::execute(&root, &options),
+        cli::CommandLine::ContractProbe => runner::contract_probe(&root),
         cli::CommandLine::Ci(command) => ci::execute(&root, &command),
         cli::CommandLine::Development(command) => development::execute(&root, &command),
         cli::CommandLine::Timings(options) => timing_summary::execute(&options),

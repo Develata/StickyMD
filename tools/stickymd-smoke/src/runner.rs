@@ -101,6 +101,7 @@ enum TaskId {
     RuntimePhase11B,
     RuntimeZoomResources,
     UnitTestOwners,
+    ContractProbe,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -236,6 +237,24 @@ pub(crate) fn execute(root: &Path, options: &Options) -> Result<(), String> {
         );
     }
 
+    run_plan(root, options, &label, &tasks)
+}
+
+/// The evidence contract without a phase: one command that does nothing, run and reported as
+/// phase tasks are. Every phase plan starts with governance, too slow to repeat where only the
+/// process contract is under test. It has its own suite name and takes no options, so it cannot
+/// stand for a phase run.
+pub(crate) fn contract_probe(root: &Path) -> Result<(), String> {
+    let options = Options::parse(["phase", "00", "--json"].map(str::to_owned))?;
+    let probe = cargo(
+        TaskId::ContractProbe,
+        "evidence contract probe",
+        &["--version"],
+    );
+    run_plan(root, &options, "contract-probe", &[probe])
+}
+
+fn run_plan(root: &Path, options: &Options, label: &str, tasks: &[Task]) -> Result<(), String> {
     // The evidence binds the source as it was when the run started.
     let identity = evidence::SourceIdentity::capture(root);
     let mut results = Vec::with_capacity(tasks.len() + 8);
@@ -243,8 +262,8 @@ pub(crate) fn execute(root: &Path, options: &Options) -> Result<(), String> {
     let mut outcome = execute_tasks(
         root,
         options,
-        &label,
-        &tasks,
+        label,
+        tasks,
         &identity,
         &mut results,
         &mut environment,
@@ -267,7 +286,7 @@ pub(crate) fn execute(root: &Path, options: &Options) -> Result<(), String> {
     let emitted = if options.json {
         evidence::emit(
             root,
-            &label,
+            label,
             &results,
             environment.as_ref(),
             options.evidence_file.as_deref(),
@@ -480,6 +499,10 @@ fn execute_tasks(
         if is_resource_stage(task) {
             resource_progress::emit(root, label, options, results, environment.as_ref())?;
         }
+    }
+    // A probe stops here: it may not report a task set or a phase readiness it did not run.
+    if tasks.iter().any(|task| task.id() == TaskId::ContractProbe) {
+        return Ok(());
     }
     if requires_full_readiness(options)
         && let Err(error) = governance::verify_ready_status(root, options.selection)
