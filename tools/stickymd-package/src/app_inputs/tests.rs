@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::fingerprint as mac_app_inputs;
+use crate::temporary::TemporaryDirectory;
 
 const BUILD: &[u8] = b"rustc 1.97.1\nsdk 27.2\n";
 
@@ -60,7 +61,7 @@ impl Repository {
             repository.write(path, "initial");
         }
         assert!(
-            Command::new("git")
+            crate::git_environment::isolate(&mut Command::new("git"))
                 .args(["init", "--quiet"])
                 .current_dir(&repository.0)
                 .status()
@@ -138,5 +139,39 @@ fn product_sources_packaging_manifests_the_build_and_unlisted_files_change_it() 
         mac_app_inputs(repository.path(), b"rustc 1.98.0\nsdk 27.2\n").unwrap(),
         previous,
         "the build identity"
+    );
+}
+
+/// As above for this module's fixture: it must not write into a repository the environment
+/// names.
+#[test]
+fn a_fixture_does_not_write_into_the_repository_the_environment_names() {
+    const CHILD: &str = "STICKYMD_SCRATCH_APP_INPUT_FIXTURE_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        Repository::new();
+        return;
+    }
+    let outer = TemporaryDirectory::new("outer-repository").unwrap();
+    let directory = outer.path().join("git");
+    fs::create_dir(&directory).unwrap();
+    let test = concat!(
+        module_path!(),
+        "::a_fixture_does_not_write_into_the_repository_the_environment_names"
+    );
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test.split_once("::").unwrap().1])
+        .env(CHILD, "1")
+        .env("GIT_DIR", &directory)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{output:?}"
+    );
+    assert_eq!(
+        fs::read_dir(&directory).unwrap().count(),
+        0,
+        "git init wrote into the named directory"
     );
 }

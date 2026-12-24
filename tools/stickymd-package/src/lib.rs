@@ -15,6 +15,7 @@ pub mod atomic;
 pub mod checksums;
 pub mod cli;
 pub mod commands;
+pub mod git_environment;
 pub mod identity;
 pub mod integrity;
 pub mod json;

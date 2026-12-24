@@ -1,5 +1,15 @@
 use super::*;
+use crate::git_environment::{REDIRECTIONS, isolate};
 use crate::temporary::TemporaryDirectory;
+
+/// Git in the throwaway repository at `root`, whatever repository the environment names.
+fn fixture_git(root: &Path, arguments: &[&str]) -> String {
+    let mut command = std::process::Command::new("git");
+    command.args(arguments).current_dir(root);
+    let output = isolate(&mut command).output().expect("start git");
+    assert!(output.status.success(), "git {arguments:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
 
 struct Fixture(TemporaryDirectory);
 
@@ -20,11 +30,10 @@ impl Fixture {
             "[workspace.package]\nversion = \"0.1.0\"\n",
         )
         .unwrap();
-        command_text(&root, "git", &["init", "--quiet"]).unwrap();
-        command_text(&root, "git", &["add", "Cargo.toml"]).unwrap();
-        command_text(
+        fixture_git(&root, &["init", "--quiet"]);
+        fixture_git(&root, &["add", "Cargo.toml"]);
+        fixture_git(
             &root,
-            "git",
             &[
                 "-c",
                 "user.name=StickyMD test",
@@ -37,9 +46,8 @@ impl Fixture {
                 "-m",
                 "fixture",
             ],
-        )
-        .unwrap();
-        let commit = command_text(&root, "git", &["rev-parse", "HEAD"]).unwrap();
+        );
+        let commit = fixture_git(&root, &["rev-parse", "HEAD"]);
         (root, commit)
     }
 }
@@ -106,4 +114,50 @@ fn local_archive_names_require_a_full_commit_and_normalize_sha_case() {
     for invalid in ["abc", &"z".repeat(40), &"中".repeat(14)] {
         assert!(local_archive_name("0.1.0", invalid, false).is_err());
     }
+}
+
+/// A caller's environment can name another repository. The child is this test again; every
+/// redirection it is given points into a repository this test made.
+#[test]
+fn a_fixture_does_not_write_into_the_repository_the_environment_names() {
+    const CHILD: &str = "STICKYMD_SCRATCH_PACKAGE_FIXTURE_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        Fixture::new().repository();
+        return;
+    }
+    let outer = TemporaryDirectory::new("outer-repository").unwrap();
+    let root = outer.path();
+    fixture_git(root, &["init", "--quiet"]);
+    let directory = root.join(".git");
+    let config = fs::read(directory.join("config")).unwrap();
+    let test = concat!(
+        module_path!(),
+        "::a_fixture_does_not_write_into_the_repository_the_environment_names"
+    );
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+    child
+        .args(["--exact", test.split_once("::").unwrap().1])
+        .env(CHILD, "1");
+    for variable in REDIRECTIONS {
+        let target = match variable {
+            "GIT_WORK_TREE" => root.to_path_buf(),
+            "GIT_INDEX_FILE" => directory.join("index"),
+            "GIT_OBJECT_DIRECTORY" | "GIT_ALTERNATE_OBJECT_DIRECTORIES" => {
+                directory.join("objects")
+            }
+            _ => directory.clone(),
+        };
+        child.env(variable, target);
+    }
+    let output = child.output().unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{output:?}"
+    );
+    assert_eq!(fs::read(directory.join("config")).unwrap(), config);
+    assert!(
+        !directory.join("index").exists(),
+        "a fixture wrote the outer index"
+    );
 }

@@ -4,16 +4,9 @@
 //!
 //! The CLI process tests include this file by path: they cannot import from the binary.
 
-/// Environment entries that point Git at another repository, work tree, index or object store
-/// than the checkout the tools read (review round 3, B1).
-pub(crate) const REDIRECTIONS: [&str; 6] = [
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_COMMON_DIR",
-];
+pub(crate) use stickymd_package::git_environment::REDIRECTIONS;
+#[cfg(test)]
+pub(crate) use stickymd_package::git_environment::isolate;
 
 /// The first redirection `set` reports as present in the environment.
 // The CLI process tests include this file and use only the fixture helpers.
@@ -32,15 +25,6 @@ pub(crate) fn refuse_redirection(set: impl Fn(&str) -> bool) -> Result<(), Strin
         )),
         None => Ok(()),
     }
-}
-
-/// `command` without the redirections, so that it acts on the repository it is started in.
-#[cfg(test)]
-pub(crate) fn isolate(command: &mut std::process::Command) -> &mut std::process::Command {
-    for variable in REDIRECTIONS {
-        command.env_remove(variable);
-    }
-    command
 }
 
 /// Git in the throwaway repository at `root`.
