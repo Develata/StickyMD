@@ -1243,7 +1243,8 @@ tests 的身份仍覆盖这些代码；各证据写入方共用的人工存储�
 只含测试的文件（实现规则）指 `apps/`、`crates/`、`tools/` 下名为 `tests.rs` 或 `*_tests.rs` 的 Rust 文件，以及
 crate 的 `tests/` 目录中的 Rust 文件（其下 `fixtures/` 除外）；行内 `#[cfg(test)]`、`shell_pins/`、测试支撑模块与
 fixture 不在其内。它们只是执行它们的模块的输入：Runtime、Performance；`stickymd-app` 的测试另属 G4；
-`image_cache_saturation.rs` 另属资源模块；macOS 产品输入指纹不含它们。名称规则由编译器的记录核对：产品检查
+`image_cache_saturation.rs` 另属资源模块；macOS 产品输入指纹不含它们。CI 规划器（`tools/stickymd-smoke/src/ci.rs` 与 `ci/`）与
+`.github/workflows/ci.yml`（视同规划器，USER 批准 2026-12-25）同样只是 Runtime、Performance 的输入。名称规则由编译器的记录核对：产品检查
 （#platform-artifact-reuse）重复发布构建时，发布闭包与 Windows 上验证工具的 dep-info 登记了这样的文件即失败。
 
 成功记录存放在克隆级共享存储 `<git common dir>/stickymd/qualification-ledger/`，同一克隆的所有 linked

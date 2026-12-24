@@ -185,6 +185,9 @@ fn path_domains(path: &str) -> u64 {
     if is_test_only(path) {
         return test_domains(path);
     }
+    if is_ci_planner(path) {
+        return RUNTIME_HARNESS | PERFORMANCE_HARNESS;
+    }
     if path.starts_with("docs/plan/") || path.starts_with("docs/acceptance-cases/") {
         return ALL_MODULES;
     }
@@ -207,6 +210,15 @@ fn test_domains(path: &str) -> u64 {
         domains |= RESOURCES_HARNESS;
     }
     domains
+}
+
+/// The CI planner and its workflow. No module run plans or reads them; the workspace tests and
+/// governance check both, so they stay inputs of Runtime and Performance.
+/// `only_listed_code_names_the_ci_planner` keeps module code from reaching in.
+fn is_ci_planner(path: &str) -> bool {
+    path == ".github/workflows/ci.yml"
+        || path == "tools/stickymd-smoke/src/ci.rs"
+        || path.starts_with("tools/stickymd-smoke/src/ci/")
 }
 
 /// The directories of hosts that are not part of the Windows qualified artifact. The functional
