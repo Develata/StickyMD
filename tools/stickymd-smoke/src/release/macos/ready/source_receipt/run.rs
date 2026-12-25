@@ -213,9 +213,10 @@ fn empty_driver_target(root: &Path) -> Result<(), String> {
 }
 
 /// Builds the `mac-gui` driver on R as documented, into its own emptied directory, and hashes
-/// what Cargo built there.
-fn driver(root: &Path) -> Driver {
+/// what Cargo built there. Beside it, the build identity taken before Cargo started.
+fn driver(root: &Path) -> (Driver, Result<Vec<u8>, String>) {
     let command = driver_command();
+    let before = stickymd_package::app_inputs::native_build_identity(root);
     let sha256 = (|| -> Result<String, String> {
         empty_driver_target(root)?;
         let output = driver_process(root, &command)?
@@ -232,15 +233,39 @@ fn driver(root: &Path) -> Driver {
             .map(|sha256| sha256.to_ascii_lowercase())
             .map_err(|error| format!("cannot hash {}: {error}", path.display()))
     })();
-    Driver {
+    let driver = Driver {
         command,
         sha256,
         inputs: Err("the driver's inputs were not taken".to_owned()),
+    };
+    (driver, before)
+}
+
+/// The one identity a build had from before it started until after it ended. The Cargo
+/// configuration and the toolchain can change during a build of minutes, and Cargo has read them
+/// by then, so the later value alone could describe another build.
+fn steady_identity(
+    before: Result<Vec<u8>, String>,
+    after: Result<Vec<u8>, String>,
+) -> Result<Vec<u8>, String> {
+    let (before, after) = (before?, after?);
+    if before == after {
+        Ok(after)
+    } else {
+        Err(
+            "the toolchain or the Cargo configuration changed while the driver was building"
+                .to_owned(),
+        )
     }
 }
 
-/// Records what the driver just built from this checkout was made of, under its SHA-256.
-fn record_driver(root: &Path, sha256: &str) -> Result<String, String> {
+/// Records what the driver just built from this checkout was made of, under its SHA-256;
+/// `before` is the build identity `driver` took.
+fn record_driver(
+    root: &Path,
+    sha256: &str,
+    before: Result<Vec<u8>, String>,
+) -> Result<String, String> {
     let binary = root.join(DRIVER_TARGET).join("release/stickymd-smoke");
     if !crate::integrity::sha256(&binary)?.eq_ignore_ascii_case(sha256) {
         return Err(format!(
@@ -250,7 +275,10 @@ fn record_driver(root: &Path, sha256: &str) -> Result<String, String> {
     }
     let dep_info = std::fs::read_to_string(binary.with_extension("d"))
         .map_err(|error| format!("cannot read the driver's dep-info: {error}"))?;
-    let identity = stickymd_package::app_inputs::native_build_identity(root)?;
+    let identity = steady_identity(
+        before,
+        stickymd_package::app_inputs::native_build_identity(root),
+    )?;
     let inputs =
         crate::mac_ledger::driver::fingerprint(root, &dep_info, &identity, &driver_command())?;
     crate::mac_ledger::driver::store(root, sha256, &inputs)?;
@@ -274,13 +302,14 @@ pub(in super::super) fn build_driver(root: &Path) -> Result<(), String> {
     stickymd_package::app_inputs::native_build_identity(root)?;
     let _lock = super::lock_for_run(root)?
         .ok_or("a source-test run or a readiness check holds the lock; wait for it to finish")?;
-    let sha256 = driver(root).sha256?;
+    let (driver, before) = driver(root);
+    let sha256 = driver.sha256?;
     let end = identity::capture(root)?;
     clean(&end)?;
     if start.head != end.head {
         return Err("HEAD moved while the driver was building".to_owned());
     }
-    record_driver(root, &sha256)?;
+    record_driver(root, &sha256, before)?;
     println!(
         "driver {sha256} at {DRIVER_TARGET}/release/stickymd-smoke, inputs recorded for {}",
         end.head
@@ -555,7 +584,7 @@ pub(in super::super) fn run(root: &Path, release: &str) -> Result<Receipt, Strin
     if let Some(Err(error)) = reports.map(|reports| reports.close()) {
         problems.push(error);
     }
-    let mut driver = driver(root);
+    let (mut driver, before) = driver(root);
     let end = identity::capture(root).unwrap_or_else(|error| {
         // Kept where the operator reads it (fix round, SHOULD_FIX 8).
         problems.push(format!("the end identity could not be read: {error}"));
@@ -569,7 +598,7 @@ pub(in super::super) fn run(root: &Path, release: &str) -> Result<Receipt, Strin
     // either way.
     driver.inputs = match &driver.sha256 {
         Ok(sha256) if start.clean && end.clean && start.head == end.head => {
-            record_driver(root, sha256)
+            record_driver(root, sha256, before)
         }
         Ok(_) => Err("the checkout was not one clean commit for the whole run".to_owned()),
         Err(error) => Err(error.clone()),
@@ -606,6 +635,18 @@ pub(in super::super) fn run(root: &Path, release: &str) -> Result<Receipt, Strin
 
 #[cfg(test)]
 mod tests {
+    /// Fix review, BLOCKER: the driver's inputs are recorded only when the toolchain and the
+    /// Cargo configuration read the same before and after its build.
+    #[test]
+    fn a_build_identity_must_hold_for_the_whole_build() {
+        let read = |bytes: &[u8]| Ok(bytes.to_vec());
+        let refused = || Err("an include".to_owned());
+        assert_eq!(super::steady_identity(read(b"a"), read(b"a")), read(b"a"));
+        assert!(super::steady_identity(read(b"a"), read(b"b")).is_err());
+        assert!(super::steady_identity(refused(), read(b"a")).is_err());
+        assert!(super::steady_identity(read(b"a"), refused()).is_err());
+    }
+
     /// Review round 4: only a file of the receipt's own kind is retired; anything else at its
     /// path is kept and reported.
     #[test]

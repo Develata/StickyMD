@@ -73,14 +73,13 @@ pub(crate) fn definition(content: &str) -> Option<String> {
         if !STATUS_VALUES.contains(&status_token(cell)) {
             continue;
         }
-        // The reader's cells are slices of `content`; the blanks around the last one go with it,
-        // up to its pipes or the end of its line, closing pipe or not.
-        let blank = |byte: &u8| matches!(byte, b' ' | b'\t');
+        // The reader's cells are slices of `content`; the blanks it trimmed around the last one
+        // go with it, up to its pipes or the end of its line, closing pipe or not.
+        let blank = |c: char| c.is_whitespace() && !matches!(c, '\n' | '\r');
         let at = cell.as_ptr() as usize - content.as_ptr() as usize;
-        let bytes = content.as_bytes();
-        let start = at - bytes[..at].iter().rev().take_while(|b| blank(b)).count();
-        let end = at + cell.len();
-        let end = end + bytes[end..].iter().take_while(|b| blank(b)).count();
+        let start = content[..at].trim_end_matches(blank).len();
+        let after = &content[at + cell.len()..];
+        let end = content.len() - after.trim_start_matches(blank).len();
         // A NUL cell is not a status, so a document that writes one does not collide.
         projected.push_str(&content[kept..start]);
         projected.push('\0');

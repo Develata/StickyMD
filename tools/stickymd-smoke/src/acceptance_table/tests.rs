@@ -89,6 +89,11 @@ fn a_status_is_left_out_of_rows_without_a_closing_pipe() {
             "| P16-W01 | e | BLOCKED |  ",
         ),
         ("| P16-W01 | e |NOT TESTED\r", "| P16-W01 | e |BLOCKED\r"),
+        // Blanks pasted with a status: the reader trims these too.
+        (
+            "| P16-W01 | e |\u{a0}NOT TESTED\u{3000}|",
+            "| P16-W01 | e | BLOCKED |",
+        ),
     ] {
         assert_eq!(projected(before), projected(after), "{before:?}");
         let other = after.replacen("| e |", "| f |", 1);

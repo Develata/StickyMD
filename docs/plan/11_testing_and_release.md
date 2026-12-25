@@ -517,7 +517,7 @@ R03 与资源行的生产者改动按同一 Resolution 另开分支落地（#pha
   6. 在 R 上构建 `mac-gui` 驱动：`CARGO_PROFILE_RELEASE_PANIC=unwind cargo build --locked --release -p stickymd-smoke --target-dir target/macos-driver --message-format=json`，
      构建前清空 `target/macos-driver`，所以别的提交留下的构建缓存不能代替 R 的构建（修复轮 BLOCKER 1）；记下 Cargo 所报的那个 `stickymd-smoke`
      二进制的 SHA-256（第四次复审 BLOCKER 1）。字节取决于构建目录的路径（链接器的 UUID），目录固定，所以同一检出上重跑得到同一个驱动；虚拟机中的
-     发布的 `mac-gui` 运行用这个文件（`--driver` 须是它）；同一驱动输入指纹的别的二进制跑出的历史记录也计入（#phase-16-macos-host）。构建失败时记下原因，不影响源码测试的结论。运行起止都是同一个干净提交时，记下这个二进制的驱动输入指纹（#phase-16-macos-host）；
+     发布的 `mac-gui` 运行用这个文件（`--driver` 须是它）；同一驱动输入指纹的别的二进制跑出的历史记录也计入（#phase-16-macos-host）。构建失败时记下原因，不影响源码测试的结论。运行起止都是同一个干净提交、且构建前后读到的工具链与 Cargo 配置相同时，记下这个二进制的驱动输入指纹（#phase-16-macos-host）；
      本次取得的指纹或记不下来的原因写进收据。记不下来只使它的 `mac-gui` PASS 不被计入；
   7. 再次读取源码身份，原子写 `dist/evidence/release-source-tests-macos.json` 后释放运行锁。
   运行器只设这些环境变量：为输出设 `CARGO_TERM_COLOR=never`；为第 3–5 步的每个 Cargo 进程设 `CARGO_TARGET_DIR=target/macos-source-tests`
