@@ -188,22 +188,29 @@ enum SaveState {
   - 它是 #notice-state 中保存故障的唯一权威；
   - `09` 的“退出已取消：保存失败”窗口状态与标题函数不变，不另立“保存失败”权威。
 
+<a id="conflict-state"></a>
+
 ## ConflictState
 
 ```rust
 enum ConflictState {
     None,
-    ExternalModified { autosave_paused: true },   // buffer dirty 时外部变化
-    InvalidUtf8      { autosave_paused: true },   // 外部内容非合法 UTF-8
+    Open(FileConflict),          // 等待用户选择
+    KeepingLocal(FileConflict),  // 已选择“保留本地”，写入尚未回执
 }
 ```
+
+- `FileConflict` 记录外部一侧的状态（可读文本、非合法 UTF-8、过大、缺失）。选择是冲突自身的状态，因此没有冲突时
+  不可能留有选择（USER 批准 2026-12-25）。
+- 状态不为 `None` 时 autosave 暂停。再次观察到同一版本时选择保留；观察到另一版本、写入结束而冲突未解除、或持久化
+  工作线程停止时，回到 `Open`。
 
 - 用户选择“载入外部”：丢弃未保存 buffer、载入、清空 undo、更新 hash、reconcile assets。
 - 用户选择“保留本地”：原子覆盖选择时所见的那个外部版本、更新 hash、保留 undo、恢复 autosave；文件或冲突已换成另一版本时
   选择结束，重新给出选项（`05` external-change-conflict，USER 批准 2026-12-25）。
 - 冲突期间允许继续输入，但 autosave 暂停。
 - Phase 17：用户已选择、选择尚在执行（“保留本地”的写入尚未回执）时，冲突仍未解除（`05` external-change-conflict）。
-  这一“已选择、执行中”的事实具名为 `conflict_choice_in_flight`，供 #notice-state 区分“待决定”与“进行中”。
+  这一“已选择、执行中”的事实就是 `KeepingLocal`，供 #notice-state 区分“待决定”与“进行中”。
 
 ## RecoveryState
 
@@ -245,13 +252,13 @@ struct TimedNotice {
 - **两层叠放。** 定时提示栈的栈顶显示在上，派生层在下；栈空时露出派生层当时的提示。
 - **派生层不存储，由权威状态派生。** 优先级从高到低：
   1. **待决定：**
-     - `ConflictState` 不为 `None`，且没有 `conflict_choice_in_flight`；
+     - `ConflictState` 为 `Open`；
      - 或者 `RecoveryState` 为 `Candidate`，且 `operation` 为 `None`。
 
      按可用选项给出按钮；只有一个选项时，只给一个按钮。
   2. **进行中：**
      - 恢复执行中（`operation` 为 `Some`）；
-     - “保留本地”写入进行中（`conflict_choice_in_flight`）；
+     - “保留本地”写入进行中（`ConflictState` 为 `KeepingLocal`）；
      - 手动保存进行中；
      - 图片准备中（`AssetState`）；
      - `ExportState::InFlight`。
@@ -268,7 +275,7 @@ struct TimedNotice {
   - 只有 id 与栈顶一致的到期回执才弹出栈顶，其余到期回执忽略。
   - 弹出后，丢弃栈中已过期限的条目（期限按墙钟计），显示下一条仍在期限内的提示；栈空则露出派生层。
   - 被盖住的失败不会丢失，只会因被遮挡而少显示一段时间。
-- **持久化工作线程停止。** 它终结所有尚未回执的持久化操作：`conflict_choice_in_flight`、恢复的 `operation` 与手动保存进行中都被清除。
+- **持久化工作线程停止。** 它终结所有尚未回执的持久化操作：`KeepingLocal` 回到 `Open`，恢复的 `operation` 与手动保存进行中都被清除。
   - 冲突、恢复候选与内存文本保持不变，派生层因此回到待决定；
   - 之后选择需要持久化的选项时，立即得到重要提醒“持久化不可用”。
 - **保存故障。** 权威是 `SaveState.unresolved_failure`。

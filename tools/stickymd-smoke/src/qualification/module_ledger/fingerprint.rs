@@ -450,6 +450,7 @@ const EVERY_SESSION: &[&str] = &[
     "apps/stickymd-win/src/assets/safe_boundary.rs",
     "apps/stickymd-win/src/assets/storage.rs",
     "crates/stickymd-app/src/flow/mod.rs",
+    "crates/stickymd-app/src/flow/conflict.rs",
     "crates/stickymd-app/src/flow/editor.rs",
     "crates/stickymd-app/src/flow/note_guard.rs",
     "crates/stickymd-app/src/flow/note_io/",
