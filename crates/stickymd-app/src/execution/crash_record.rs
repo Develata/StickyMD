@@ -8,6 +8,10 @@ use std::fmt::Display;
 pub const CRASH_LOG_NAME: &str = "crash.log";
 pub const CRASH_LOG_TEMPORARY_NAME: &str = "crash.log.tmp";
 
+/// The product version. A build may not read it from the environment (plan 11, the product
+/// boundary); a test compares it with Cargo's.
+const VERSION: &str = "0.3.0";
+
 /// A panic can carry the whole value it failed on, the note's text among them.
 const MAX_MESSAGE_CHARS: usize = 1000;
 
@@ -33,8 +37,7 @@ fn record(thread: &str, place: impl Display, message: &str) -> String {
         .nth(MAX_MESSAGE_CHARS)
         .map_or(message.len(), |(end, _)| end);
     format!(
-        "StickyMD {} {} {}\nthread: {thread}\nplace: {place}\nmessage: {}\n",
-        env!("CARGO_PKG_VERSION"),
+        "StickyMD {VERSION} {} {}\nthread: {thread}\nplace: {place}\nmessage: {}\n",
         std::env::consts::OS,
         std::env::consts::ARCH,
         &message[..kept],
@@ -47,6 +50,11 @@ mod tests {
     use std::process::Command;
 
     const CHILD: &str = "STICKYMD_TEST_CRASH_RECORD";
+
+    #[test]
+    fn the_record_names_this_version() {
+        assert_eq!(VERSION, env!("CARGO_PKG_VERSION"));
+    }
 
     #[test]
     fn a_long_message_is_cut_between_characters() {
