@@ -106,6 +106,7 @@ pub(in crate::mac_ledger) fn from_evidence(
     let identity = Identity {
         inputs: optional_text(&value, "app_inputs")?,
         driver,
+        driver_inputs: None,
         image: image.to_owned(),
         system: system(&field(value.field("environment")?, "os")?),
     };

@@ -198,6 +198,7 @@ fn a_finished_resources_run_in_the_vm_records_r01_and_r02_with_both_digests() {
             Identity {
                 inputs: Some(hex('e')),
                 driver: hex('d'),
+                driver_inputs: None,
                 image: "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
                     .into(),
                 // From sw_vers, as for a mac-gui run: one image names one system across both.

@@ -158,3 +158,17 @@ fn local_json_escapes_newline_and_quote_paths_without_lossy_transport() {
     assert!(!json.contains("new\n"));
     assert!(json.contains("\"worktree_dirty\":true"));
 }
+
+/// The tool's tests compare the contract documents, so a change to one runs them locally too.
+#[test]
+fn a_contract_only_change_runs_the_verification_tool_locally() {
+    let plan = plan(
+        Ok(vec!["docs/plan/11_testing_and_release.md".to_owned()]),
+        Ok(()),
+    );
+    assert!(plan.selection.contract && plan.selection.modules.is_empty());
+    let descriptions = plan.tasks.describe().unwrap();
+    assert!(descriptions.iter().any(|task| {
+        task.args.first() == Some(&"test") && task.args.contains(&"stickymd-smoke")
+    }));
+}

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::fingerprint as mac_app_inputs;
+use crate::temporary::TemporaryDirectory;
 
 const BUILD: &[u8] = b"rustc 1.97.1\nsdk 27.2\n";
 
@@ -60,7 +61,7 @@ impl Repository {
             repository.write(path, "initial");
         }
         assert!(
-            Command::new("git")
+            crate::git_environment::isolate(&mut Command::new("git"))
                 .args(["init", "--quiet"])
                 .current_dir(&repository.0)
                 .status()
@@ -139,4 +140,155 @@ fn product_sources_packaging_manifests_the_build_and_unlisted_files_change_it() 
         previous,
         "the build identity"
     );
+}
+
+/// As above for this module's fixture: it must not write into a repository the environment
+/// names.
+#[test]
+fn a_fixture_does_not_write_into_the_repository_the_environment_names() {
+    const CHILD: &str = "STICKYMD_SCRATCH_APP_INPUT_FIXTURE_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        Repository::new();
+        return;
+    }
+    let outer = TemporaryDirectory::new("outer-repository").unwrap();
+    let directory = outer.path().join("git");
+    fs::create_dir(&directory).unwrap();
+    let test = concat!(
+        module_path!(),
+        "::a_fixture_does_not_write_into_the_repository_the_environment_names"
+    );
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test.split_once("::").unwrap().1])
+        .env(CHILD, "1")
+        .env("GIT_DIR", &directory)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{output:?}"
+    );
+    assert_eq!(
+        fs::read_dir(&directory).unwrap().count(),
+        0,
+        "git init wrote into the named directory"
+    );
+}
+
+/// Test-only files are not compiled into the app; files that only support tests may be.
+#[test]
+fn a_test_only_file_is_not_an_app_input() {
+    for path in [
+        "crates/stickymd-app/src/session/tests.rs",
+        "apps/stickymd-mac/src/platform/menu_tests.rs",
+        "crates/stickymd-render/tests/phase6_math.rs",
+    ] {
+        assert!(!super::is_input(path), "{path}");
+    }
+    for path in [
+        "crates/stickymd-desktop/src/testing.rs",
+        "crates/stickymd-desktop/src/shell/shell_pins/hover.txt",
+        "crates/stickymd-render/tests/fixtures/rendering-stress.md",
+    ] {
+        assert!(super::is_input(path), "{path}");
+    }
+}
+
+/// A configuration outside the repository, above it or in the Cargo home, is part of a native
+/// build's identity by its bytes, and one that reaches further is refused.
+#[test]
+fn an_outside_configuration_is_recorded_by_its_bytes() {
+    let directory = crate::temporary::TemporaryDirectory::new("outside-config").unwrap();
+    let base = directory.path();
+    let (root, home) = (base.join("above/project"), base.join("home"));
+    std::fs::create_dir_all(&root).unwrap();
+    let taken = || super::with_outside_configs(b"tools".to_vec(), &root, Some(&home));
+    let none = taken().unwrap();
+    for config in ["above/.cargo/config.toml", "home/.cargo/config"] {
+        let config = base.join(config);
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(&config, "[profile.one]\n").unwrap();
+        let first = taken().unwrap();
+        assert_ne!(first, none, "{}", config.display());
+        std::fs::write(&config, "[profile.two]\n").unwrap();
+        assert_ne!(taken().unwrap(), first, "{}", config.display());
+        for reaching in [
+            "include = \"other.toml\"\n",
+            "  [[include]]\n",
+            "\"include\" = []\n",
+            "[[ include ]]\npath = \"flags.toml\"\n",
+            "[ include ]\n",
+            "a = 1\nx.y = { include = 1 }\n",
+            "\"\\u0069nclude\" = [\"flags.toml\"]\n",
+            "[\"\\U00000069nclude\"]\n",
+            "\"\\x69nclude\" = []\n",
+        ] {
+            std::fs::write(&config, reaching).unwrap();
+            assert!(taken().is_err(), "{reaching}");
+        }
+        std::fs::remove_file(&config).unwrap();
+    }
+    assert_eq!(taken().unwrap(), none);
+    directory.close().unwrap();
+}
+
+/// Review B5: Cargo resolves a relative `CARGO_HOME` against the directory it runs in, `root`,
+/// wherever this program was started.
+#[test]
+fn a_relative_cargo_home_is_resolved_against_the_root() {
+    let root = Path::new("/work/repo");
+    let relative = |variable: &str, home: Option<&Path>| {
+        super::cargo_home_in(root, home, Some(variable.into()), Some("/home/u".into())).unwrap()
+    };
+    assert_eq!(
+        relative("../../cargo-local", None),
+        root.join("../../cargo-local")
+    );
+    assert_eq!(relative("/elsewhere", None), Path::new("/elsewhere"));
+    assert_eq!(
+        relative("ignored", Some(Path::new("h"))),
+        root.join("h/.cargo")
+    );
+    assert_eq!(
+        super::cargo_home_in(root, None, None, Some("h".into())).unwrap(),
+        root.join("h/.cargo")
+    );
+}
+
+/// Review B6: a root Cargo configuration that Git does not track, ignored or not, refuses the
+/// app's and the driver's identity; the tracked one does not.
+#[test]
+fn an_untracked_root_configuration_refuses_both_identities() {
+    let directory = crate::temporary::TemporaryDirectory::new("root-config").unwrap();
+    let root = directory.path();
+    let git = |args: &[&str]| {
+        let status = crate::git_environment::isolate(&mut Command::new("git"))
+            .args(args)
+            .current_dir(root)
+            .status();
+        assert!(status.unwrap().success(), "{args:?}");
+    };
+    git(&["init", "--quiet"]);
+    std::fs::create_dir(root.join(".cargo")).unwrap();
+    for name in [".cargo/config", ".cargo/config.toml"] {
+        std::fs::write(root.join(name), "").unwrap();
+        for ignored in ["", name] {
+            std::fs::write(root.join(".git/info/exclude"), ignored).unwrap();
+            for refusal in [
+                super::compute(root, Some(root)).unwrap_err(),
+                super::native_build_identity(root).unwrap_err(),
+            ] {
+                assert!(
+                    refusal.contains(name) && refusal.contains("not tracked"),
+                    "{refusal}"
+                );
+            }
+        }
+        std::fs::remove_file(root.join(name)).unwrap();
+    }
+    std::fs::write(root.join(".cargo/config.toml"), "").unwrap();
+    git(&["add", "--force", ".cargo/config.toml"]);
+    super::refuse_untracked_root_config(root).unwrap();
+    directory.close().unwrap();
 }

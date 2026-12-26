@@ -1,10 +1,10 @@
 //! The ledger's results for rows on the candidate's bytes, identity by identity (plan 11
-//! #macos-readiness-check): for each group of driver, VM image and VM system, whether every row
+//! #macos-readiness-check): for each group of driver inputs, VM image and VM system, whether every row
 //! asked about holds a clean PASS there, or one of them failed there. How each row of the gate
 //! uses these results is `judge`'s.
 //! plan_ref: docs/plan/11_testing_and_release.md#macos-readiness-check
 
-use crate::mac_ledger::decide::NEVER_REUSED;
+use crate::mac_ledger::decide::{Drivers, NEVER_REUSED};
 use crate::mac_ledger::record::{Built, Record, Revoked, image_attributable};
 
 /// The ledger's verdict on one or more rows for the candidate's bytes.
@@ -16,10 +16,18 @@ pub(super) enum Ledger {
     None(String),
 }
 
-/// What a group shares once the bytes are the candidate's: driver, VM image and VM system
+/// What a group shares once the bytes are the candidate's: the driver's inputs (its binary's
+/// SHA-256 where there is no record of them), VM image and VM system
 /// (plan 11 #macos-readiness-check). The product inputs are left out: equal bytes carry equal
 /// inputs, and a record may lack them.
 pub(super) type Group = (String, String, String);
+
+/// R's driver as its source-test receipt binds it: the binary and its input fingerprint.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct RDriver<'a> {
+    pub binary: &'a str,
+    pub inputs: &'a str,
+}
 
 /// Where results count: the ledger, the candidate's bytes and the batch being judged; for R03,
 /// the candidate ZIP its counted PASS must have opened. The ZIP does not split groups: a FAIL,
@@ -30,10 +38,11 @@ pub(super) struct Scope<'a> {
     pub built: &'a Built,
     pub batch: Option<&'a str>,
     pub zip: Option<&'a str>,
-    /// The SHA-256 of R's `mac-gui` driver (`macos-ready --driver`, checked against the driver the
-    /// run on R built), or why R's driver is not known: only a group run by it can hold a PASS; a
-    /// FAIL counts whatever the driver (USER 2026-11-24; review round 4, BLOCKER 1).
-    pub driver: Result<&'a str, &'a str>,
+    /// The input fingerprint of R's `mac-gui` driver (`macos-ready --driver`, checked against the
+    /// driver the run on R built), or why it is not known: only a group run by a driver built from
+    /// it can hold a PASS; a FAIL counts whatever the driver (USER 2026-11-24; review round 4,
+    /// BLOCKER 1).
+    pub driver: Result<RDriver<'a>, &'a str>,
 }
 
 /// One row's standing in one group.
@@ -51,7 +60,10 @@ enum Status {
 fn group_of(record: &Record) -> Option<Group> {
     match record {
         Record::Automated { identity, .. } => Some((
-            identity.driver.clone(),
+            identity
+                .driver_inputs
+                .clone()
+                .unwrap_or_else(|| format!("binary:{}", identity.driver)),
             identity.image.clone(),
             identity.system.clone(),
         )),
@@ -101,9 +113,31 @@ fn statuses(scope: &Scope<'_>, row: &str) -> Vec<(Group, Status)> {
         if out.iter().any(|(seen, _)| *seen == key) {
             continue;
         }
+        let (inputs, image, system) = (&key.0, &key.1, &key.2);
+        // A group of one binary with no input record is named after it.
+        let drivers = match inputs.strip_prefix("binary:") {
+            Some(binary) => Drivers::standing_for(scope.records, image, system, Some(binary), None),
+            None => Drivers::standing_for(
+                scope.records,
+                image,
+                system,
+                scope
+                    .driver
+                    .ok()
+                    .filter(|driver| driver.inputs == inputs)
+                    .map(|driver| driver.binary),
+                Some(inputs),
+            ),
+        };
+        // A FAIL, NOT_TESTED or revoked PASS of one of these drivers spoils the group, also when
+        // its record names no driver inputs.
+        let spoils = |record: &Record| {
+            matches!(record, Record::Automated { identity, verdict, evidence_sha256, .. }
+                if (verdict != "PASS" || revoked(evidence_sha256)) && drivers.ran(identity))
+        };
         let group: Vec<&&Record> = records
             .iter()
-            .filter(|r| group_of(r).as_ref() == Some(&key))
+            .filter(|r| group_of(r).as_ref() == Some(&key) || spoils(r))
             .collect();
         let status = if group
             .iter()
@@ -178,7 +212,7 @@ pub(super) fn joint(scope: &Scope<'_>, rows: &[String]) -> Ledger {
     let mut evidence = String::new();
     let mut failed: Option<&String> = None;
     for key in keys {
-        let all_clean = scope.driver == Ok(key.0.as_str())
+        let all_clean = scope.driver.is_ok_and(|driver| driver.inputs == key.0)
             && (0..rows.len()).all(|i| matches!(status(i, key), Some((_, Status::Clean(_)))));
         if all_clean {
             if clean.is_empty()
@@ -208,7 +242,8 @@ pub(super) fn joint(scope: &Scope<'_>, rows: &[String]) -> Ledger {
     }
     let lacking = rows.iter().zip(&per_row).find(|(_, statuses)| {
         !statuses.iter().any(|(key, status)| {
-            scope.driver == Ok(key.0.as_str()) && matches!(status, Status::Clean(_))
+            scope.driver.is_ok_and(|driver| driver.inputs == key.0)
+                && matches!(status, Status::Clean(_))
         })
     });
     Ledger::None(match lacking {
@@ -231,10 +266,12 @@ fn why_none(scope: &Scope<'_>, row: &str) -> String {
     });
     let statuses = statuses(scope, row);
     let other_zip = statuses.iter().any(|(key, status)| {
-        scope.driver == Ok(key.0.as_str()) && matches!(status, Status::OtherZip)
+        scope.driver.is_ok_and(|driver| driver.inputs == key.0)
+            && matches!(status, Status::OtherZip)
     });
     let other_driver = statuses.iter().any(|(key, status)| {
-        scope.driver != Ok(key.0.as_str()) && matches!(status, Status::Clean(_) | Status::OtherZip)
+        !scope.driver.is_ok_and(|driver| driver.inputs == key.0)
+            && matches!(status, Status::Clean(_) | Status::OtherZip)
     });
     if let Err(reason) = scope.driver {
         format!("no run of P16-{row} counts as R's driver's: {reason}")
@@ -244,8 +281,8 @@ fn why_none(scope: &Scope<'_>, row: &str) -> String {
         )
     } else if other_driver {
         format!(
-            "a clean run of P16-{row} on the candidate's bytes exists only under another driver than R's ({})",
-            scope.driver.unwrap_or_default()
+            "a clean run of P16-{row} on the candidate's bytes exists only under another driver than R's: one built from other inputs than {}",
+            scope.driver.map_or("", |driver| driver.inputs)
         )
     } else if !scoped(scope, row).is_empty() {
         format!(

@@ -32,6 +32,22 @@ pub fn is_within(root: &Path, path: &Path, directory: &str) -> bool {
             .is_some_and(|suffix| suffix.starts_with('/'))
 }
 
+/// A `/`-separated path with its `.` and `..` components resolved by name, as compilers write
+/// the path of an `include_str!`.
+pub fn lexical(path: &str) -> String {
+    let mut parts = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    parts.join("/")
+}
+
 pub fn normalize(path: &Path) -> String {
     #[cfg(windows)]
     let win32_path = win32_spelling(path);

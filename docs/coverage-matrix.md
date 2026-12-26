@@ -127,7 +127,7 @@
 - **验收：** [Phase 18](acceptance-cases/phase-18.md) P18-G01（源码测试收据）、P18-G02（逐行核对与合同点名的两个坏样本）、
   P18-G03（发布用 USER 收据、waiver 与下载路径记录，USER 2026-11-24）；第二次复审后（同日，USER 决定 (a)–(d)）：源码测试收据 schema 2（逐个测试、
   显式运行）、`--candidate-sha256`、D04/D05 的结果与 `--macos-major`。
-- **代码：** `tools/stickymd-smoke/src/release/macos/ready/`（`rows` 分类表、`source_tests` 收据与运行器、`judge` 纯判定）；
+- **代码：** `tools/stickymd-smoke/src/release/macos/ready/`（`rows` 分类表、`source_receipt` 收据与运行器、`judge` 纯判定）；
   `release/macos/resolve.rs` 的 resolver 返回 receipt 摘要、两项字节身份与签名方式；`mac_ledger/release.rs`（发布用记录）与
   `mac-ledger receipt --release-source`、`waive`、`revoke --release-source`。R03 接收候选 ZIP 与资源行的字节绑定另开分支落地（见上一条）。
 
@@ -461,7 +461,7 @@ P14-A47/A48 继续投影 plan 11 的候选测量与失败证据规则：`runner/
 p95 算法不变；首轮 CPU 失败减少 360 秒固定等待是静态预算，桌面实测仍为 P14-A46。
 
 P14-A49..A51 投影 plan 11 的 `shared-headless-prerequisite`：
-`qualification/workspace_tests` 持有完整 Runtime/Performance workspace tests 的 source-bound
+`qualification/workspace_prerequisite` 持有完整 Runtime/Performance workspace tests 的 source-bound
 成功与执行身份，`module_ledger/fingerprint` 和 `resource_modules` 共享单轮规划结果，
 `runner/timing` 保留任务失败用时。执行与复用前后重新核对输入；未知设置绕过共享，
 失败/partial/CI 不登记；历史运行时间明确标为 origin。真实 Git/freeze fixture、受控执行器、
@@ -469,7 +469,7 @@ P14-A49..A51 投影 plan 11 的 `shared-headless-prerequisite`：
 
 上述优化的独立 review 修复继续映射 P14-A42/A43/A49：`resource_plan/observations`
 核对实际样本、统计、来源和既有硬门；共享 cohort 缓存保留完整观测。`module_ledger`
-按文件系统身份统一输出别名，`smoke_scope` 在任务前保护内部路径；`workspace_tests/identity`
+按文件系统身份统一输出别名，`smoke_scope` 在任务前保护内部路径；`workspace_prerequisite/identity`
 按 Cargo 子进程工作目录解析相对配置。隔离旧行为复现与修复回归见优化报告追加 Resolution。
 
 P14-A50/A51 的批量规划回归由 `module_ledger/fingerprint/stream` 持有：共享输入单次流式

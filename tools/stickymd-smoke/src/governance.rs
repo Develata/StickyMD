@@ -15,6 +15,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::acceptance_table::{has_report_link, status_token, trace_rows};
 use crate::cli::{Phase, Selection};
 
 const REQUIRED_FILES: &[&str] = &[
@@ -1157,169 +1158,6 @@ fn matrix_path(root: &Path, phase: Phase) -> PathBuf {
     root.join(format!("docs/acceptance-cases/phase-{}.md", phase.number()))
 }
 
-/// Whether `cell` is a bare row ID such as `P08-D001`, `P11B-A06`, `UX10-01` or `REL-CLI-01`:
-/// hyphen-separated segments of uppercase letters and digits, starting with a letter, whose
-/// last segment is optional uppercase letters followed by digits.
-fn is_trace_id(cell: &str) -> bool {
-    let segments = cell.split('-').collect::<Vec<_>>();
-    let Some((last, leading)) = segments.split_last() else {
-        return false;
-    };
-    let digits = last.trim_start_matches(|c: char| c.is_ascii_uppercase());
-    !leading.is_empty()
-        && cell.starts_with(|c: char| c.is_ascii_uppercase())
-        && leading.iter().all(|segment| {
-            !segment.is_empty()
-                && segment
-                    .bytes()
-                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
-        })
-        && !digits.is_empty()
-        && digits.bytes().all(|b| b.is_ascii_digit())
-}
-
-/// Where a line sits relative to the table blocks of a phase matrix document.
-#[derive(Clone, Copy, PartialEq)]
-enum MatrixTable {
-    Outside,
-    /// After a `| ID | … |` header of this many columns, before its delimiter row.
-    Header(usize),
-    /// The data rows of a matrix table with this many columns.
-    Data(usize),
-    /// Any other table.
-    Other,
-}
-
-/// One row whose first cell is a row ID, in the canonical form.
-struct TraceRow<'a> {
-    line: usize,
-    id: &'a str,
-    cells: Vec<&'a str>,
-    /// Whether the row is a data row of a matrix table (an `ID` header).
-    in_matrix: bool,
-}
-
-/// The cells of a table line: one optional outer pipe on each side, split on the rest.
-fn table_cells(line: &str) -> Vec<&str> {
-    let line = line.trim();
-    let line = line.strip_prefix('|').unwrap_or(line);
-    let line = line.strip_suffix('|').unwrap_or(line);
-    line.split('|').map(str::trim).collect()
-}
-
-/// `cell` without HTML tags and the inline markers `*`, `_` and `` ` ``, to recognise a row ID
-/// or an `ID` header however it is decorated.
-fn undecorated(cell: &str) -> String {
-    let mut text = String::with_capacity(cell.len());
-    let mut in_tag = false;
-    for c in cell.chars() {
-        match c {
-            '<' => in_tag = true,
-            '>' if in_tag => in_tag = false,
-            '*' | '_' | '`' => {}
-            _ if !in_tag => text.push(c),
-            _ => {}
-        }
-    }
-    text.trim().to_owned()
-}
-
-/// Whether `line` is a table delimiter row such as `| --- | :---: |` with `width` columns.
-fn is_delimiter(line: &str, width: usize) -> bool {
-    let cells = table_cells(line);
-    cells.len() == width
-        && cells
-            .iter()
-            .all(|cell| cell.contains('-') && cell.bytes().all(|b| b == b'-' || b == b':'))
-}
-
-/// The ID rows of `content` under the restricted matrix syntax every governance check reads.
-///
-/// A table starts at a line beginning with `|` (or a header whose first cell reads `ID`) and
-/// must end at a blank line: GFM would take a following text line as one more row. A matrix
-/// table is `| ID | … |`, then a delimiter row of the same width, then data rows of that width,
-/// each exactly `| <row ID> | …` — no indentation, one space after the pipe, a bare ID, no
-/// escaped pipes — and no second header. Anywhere else a line whose first cell names a row ID,
-/// bare or decorated with HTML tags, `*`, `_` or backticks, must use the same form; other
-/// inline syntax (links, entities) is not recognised. Frozen IDs, mode/status rows and the registry
-/// comparison all read these rows. The syntax is deliberately narrow; documents whose rows
-/// must be complete (phase-08, plan 09 and phase-12 for the manual mapping) are also bound by
-/// digest, so this reader is not their only guard.
-fn trace_rows<'a>(content: &'a str, path: &Path) -> Result<Vec<TraceRow<'a>>, String> {
-    let mut rows = Vec::new();
-    let mut table = MatrixTable::Outside;
-    let mut last = 0;
-    for (index, line) in content.lines().enumerate() {
-        last = index + 1;
-        let refuse = |problem: &str| Err(format!("{}:{} {problem}", path.display(), index + 1));
-        let cells = table_cells(line);
-        let bare = undecorated(cells.first().copied().unwrap_or(""));
-        let header = line.contains('|') && bare == "ID";
-        if !line.trim_start().starts_with('|') && !header {
-            match table {
-                MatrixTable::Header(_) => return refuse("a matrix header has no delimiter row"),
-                MatrixTable::Outside => {}
-                _ if !line.trim().is_empty() => {
-                    return refuse("a table must end with a blank line");
-                }
-                _ => {}
-            }
-            table = MatrixTable::Outside;
-            if line.contains('|') && is_trace_id(&bare) {
-                return refuse("a matrix row must start with `| `");
-            }
-            continue;
-        }
-        let id = line
-            .strip_prefix("| ")
-            .and_then(|rest| rest.split_once(" |"))
-            .map(|(id, _)| id)
-            .filter(|id| is_trace_id(id));
-        table = match table {
-            MatrixTable::Outside if header => {
-                if !line.starts_with("| ID |") {
-                    return refuse("a matrix header must start with `| ID |`");
-                }
-                MatrixTable::Header(cells.len())
-            }
-            MatrixTable::Outside => MatrixTable::Other,
-            MatrixTable::Header(width) if is_delimiter(line, width) => MatrixTable::Data(width),
-            MatrixTable::Header(_) => {
-                return refuse("a matrix header must be followed by a delimiter of its width");
-            }
-            MatrixTable::Data(_) if id.is_none() => {
-                return refuse("a matrix data row must be `| <row ID> | …` with a bare row ID");
-            }
-            MatrixTable::Data(width) if cells.len() != width => {
-                return refuse("a matrix data row must have its header's width");
-            }
-            state => state,
-        };
-        if id.is_none() && is_trace_id(&bare) {
-            return refuse("a matrix row must be `| <row ID> | …` with a bare row ID");
-        }
-        let Some(id) = id else {
-            continue;
-        };
-        if line.contains("\\|") {
-            return refuse("escaped pipes are not supported in matrix rows");
-        }
-        rows.push(TraceRow {
-            line: index + 1,
-            id,
-            cells,
-            in_matrix: matches!(table, MatrixTable::Data(_)),
-        });
-    }
-    if matches!(table, MatrixTable::Header(_)) {
-        return Err(format!(
-            "{}:{last} a matrix header has no delimiter row",
-            path.display()
-        ));
-    }
-    Ok(rows)
-}
-
 /// The frozen IDs with `prefix` (for example `P08-D`), as numbers in document order.
 fn frozen_trace_ids(content: &str, path: &Path, prefix: &str) -> Result<Vec<u16>, String> {
     let mut ids = Vec::new();
@@ -1379,9 +1217,10 @@ fn matrix_rows(content: &str, path: &Path) -> Result<Vec<MatrixRow>, String> {
             continue;
         }
         let at = |problem: String| format!("{}:{} {problem}", path.display(), row.line);
-        let &[_, _, mode, evidence, status] = row.cells.as_slice() else {
+        let &[_, _, mode, evidence, cell] = row.cells.as_slice() else {
             return Err(at("phase matrix row must contain 5 columns".to_owned()));
         };
+        let status = status_token(cell);
         if rows.iter().any(|seen: &MatrixRow| seen.id == row.id) {
             return Err(at(format!("{} appears twice", row.id)));
         }
@@ -1429,7 +1268,7 @@ fn matrix_rows(content: &str, path: &Path) -> Result<Vec<MatrixRow>, String> {
         if evidence.is_empty() {
             return Err(at("evidence cell must not be empty".to_owned()));
         }
-        if status == "MANUAL PASS" && !evidence.contains("receipt:") {
+        if status == "MANUAL PASS" && !evidence.contains("receipt:") && !has_report_link(cell) {
             return Err(at(
                 "MANUAL PASS requires a checked-in `receipt:` reference".to_owned()
             ));
@@ -1709,9 +1548,10 @@ fn read_text(path: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        frozen_trace_ids, is_trace_id, manual_rows, markdown_links, matrix_rows,
+        frozen_trace_ids, manual_rows, markdown_links, matrix_rows,
         verify_shared_application_boundary, verify_shared_desktop_boundary,
     };
+    use crate::acceptance_table::is_trace_id;
 
     /// The real crate passes; a platform type or a platform conditional fails; a missing source
     /// tree fails rather than passing on nothing. Platform dependencies are refused on the
@@ -1977,6 +1817,26 @@ mod tests {
             assert!(verdict(row).is_err(), "{row}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A recorded manual pass names its evidence: a `receipt:` in the evidence cell, or a link
+    /// to the report after the status. A pass with neither, or a link elsewhere, is refused.
+    #[test]
+    fn a_manual_pass_names_a_receipt_or_a_report() {
+        let path = std::path::Path::new("phase-08.md");
+        let row = |status: &str| {
+            format!(
+                "| ID | Requirement | Mode | Evidence | Status |\n| --- | --- | --- | --- | --- |\n| P08-M01 | act | Manual | seen | {status} |\n"
+            )
+        };
+        assert!(matrix_rows(&row("MANUAL PASS [run](../report/run.md)"), path).is_ok());
+        for bad in [
+            "MANUAL PASS",
+            "MANUAL PASS [run](run.md)",
+            "MANUAL PASS, see [run](../report/run.md)",
+        ] {
+            assert!(matrix_rows(&row(bad), path).is_err(), "{bad}");
+        }
     }
 
     #[test]

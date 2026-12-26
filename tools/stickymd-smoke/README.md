@@ -565,13 +565,16 @@ the base is the target branch commit and HEAD is GitHub's checked-out merge comm
 on pushes the base is the event's `before` commit. It selects changed modules and
 their reverse dependencies: core selects core/render/app/desktop/windows, render selects
 render/app/desktop/windows, app selects app/desktop/windows, desktop selects
-desktop/windows, and smoke-only changes select smoke.
+desktop/windows, and smoke-only changes select smoke. A change to smoke also plans the macOS job
+with it, since its macOS-only code compiles nowhere else.
 
-Shared contracts/build inputs, CI/planner changes, unknown paths, missing or zero
+Shared build inputs, CI/planner changes, unknown paths, missing or zero
 SHAs, a dirty worktree, failed Git comparisons and Cargo registry drift select
 the original full CI shards. Renames retain both old and new owners. The shared
 rendering-stress fixture also selects full CI because the smoke harness embeds it.
-Known documentation-only changes retain fmt and governance. Planner regressions
+A change of only contract documents (`docs/plan/`, `docs/acceptance-cases/`,
+except their `AGENTS.md`) runs fmt, governance and the Linux smoke job, whose tests
+compare those documents. Known documentation-only changes retain fmt and governance. Planner regressions
 run with the smoke module; changes to the planner itself select complete CI.
 
 The Rust plan selects a separate Linux smoke job for strict CLI Clippy and tests
@@ -676,18 +679,19 @@ default `target/` could pass for R's). Every test is therefore rebuilt from R on
 the runner refuses that directory if it, or `target` above it, is a link (a `target` linked to a
 shared cache is refused rather than emptied) or if it holds the running `stickymd-smoke` (run the
 runner with the default `cargo run` above, not from that directory). It writes
-`dist/evidence/release-source-tests-macos.json` (schema 3) with every test of every target, how
+`dist/evidence/release-source-tests-macos.json` (schema 4) with every test of every target, how
 each process ended, the source identity at both ends and the driver's SHA-256. `macos-ready` is
 read-only and also runs only on a clean checkout of R, so the gate is judged with R's own tools:
 it resolves the promoted candidate, reads the `mac-gui` ledger and that receipt, prints every
 gate row and Phase 16 row with its verdict, and exits non-zero unless all hold. `--driver` must
 be the driver that run built, `target/macos-driver/release/stickymd-smoke`; otherwise no
-`mac-gui` row can PASS. The bytes depend on that build directory's path, so a rerun on the same
+`mac-gui` row can PASS. A row counts a PASS of any driver built from the inputs the run recorded
+in the receipt, unless a FAIL, NOT_TESTED or revoked PASS of one of those binaries stands. The bytes depend on that build directory's path, so a rerun on the same
 checkout builds the same driver: copy that file into the VM for the release's `mac-gui` runs. `--macos-major` is the macOS major version the five download paths must
 have run on. P16-S06 holds only by its explicit run.
 
 The gate classifies every test a receipt lists as ignored by a table in
-`src/release/macos/ready/source_tests/ignored.rs`. On a Mac, `phase 18` checks that table
+`src/release/macos/ready/source_receipt/ignored.rs`. On a Mac, `phase 18` checks that table
 before R exists: it finds the eight packages' test targets and their `--list --ignored` the
 way the runner does and fails unless the sorted listings and the table are the same sequence
 (an ignored test the table lacks, an entry no listing names, or a test listed more often than
@@ -1071,9 +1075,14 @@ Build the tool without starting any GUI:
 CARGO_PROFILE_RELEASE_PANIC=unwind cargo build --locked --release -p stickymd-smoke
 ```
 
+A driver built this way has no record of its inputs, so no PASS of its runs is reused. To run
+evidence that later runs can reuse, commit, then build the driver with
+`stickymd-smoke mac-ledger driver` (into `target/macos-driver`, recording its inputs under its
+SHA-256 in `dist/evidence/mac-gui-ledger/drivers/`).
+
 For evidence a release gate counts, use instead the driver `release macos-source-tests` built on
-R, `target/macos-driver/release/stickymd-smoke` (macOS readiness below): only runs of that file
-can hold a `mac-gui` row there.
+R, `target/macos-driver/release/stickymd-smoke` (macOS readiness below): `--driver` must be that
+file, and a `mac-gui` row also counts earlier runs of drivers built from the same inputs.
 
 Copy that binary and `StickyMD.app` into the VM, then run there from the logged-in
 user's session (SSH is suitable only when that user's GUI session is available):

@@ -34,20 +34,23 @@ pub(super) fn execute(options: &Options, root: &Path) -> Result<(), String> {
             .join("records.jsonl"),
     };
     refuse_links(root, &ledger)?;
+    if command == Command::Driver {
+        return crate::release::macos::build_driver(root);
+    }
     if command == Command::Plan {
         let existing = record::read_all(&read(&ledger)?)?;
         decide::check_system(&existing)?;
-        return plan(options, &existing, &rows(root)?);
+        return plan(options, &existing, &rows(root)?, root);
     }
     let _lock = lock(&ledger)?;
     let text = read(&ledger)?;
     let existing = record::read_all(&text)?;
     let new = match command {
-        Command::Record => append::recorded(options)?,
+        Command::Record => append::recorded(options, root)?,
         Command::Receipt => append::receipts(options, &rows(root)?, root)?,
         Command::Waive => append::waivers(options, root)?,
         Command::Revoke => append::revocation(options, &existing, root)?,
-        Command::Plan => unreachable!("handled above"),
+        Command::Plan | Command::Driver => unreachable!("handled above"),
     };
     let mut all: Vec<Record> = existing;
     for record in &new {
@@ -193,14 +196,16 @@ fn built(app: &Path) -> Result<Built, String> {
     })
 }
 
-fn plan(options: &Options, existing: &[Record], rows: &Rows) -> Result<(), String> {
+fn plan(options: &Options, existing: &[Record], rows: &Rows, root: &Path) -> Result<(), String> {
     let app = options.app.as_deref().ok_or("--app missing")?;
     let driver = options.driver.as_deref().ok_or("--driver missing")?;
     let system_file = options.system.as_deref().ok_or("--system missing")?;
     let built = built(app)?;
+    let driver = crate::integrity::sha256(driver)?.to_ascii_lowercase();
     let identity = Identity {
         inputs: app_inputs(&app.canonicalize().map_err(|e| format!("app path: {e}"))?)?,
-        driver: crate::integrity::sha256(driver)?,
+        driver_inputs: super::driver::lookup(root, &driver)?,
+        driver,
         // Grouped as the ledger's records are: by the image's content digest (review B4).
         image: record::image_key(options.image.as_deref().ok_or("--image missing")?),
         system: record::system(
@@ -223,12 +228,15 @@ fn plan(options: &Options, existing: &[Record], rows: &Rows) -> Result<(), Strin
         batch,
     );
     println!(
-        "app inputs {}\napp executable {} (audit)\ndriver {}\nimage {}\nsystem {}\nbatch {}",
+        "app inputs {}\napp executable {} (audit)\ndriver {}\ndriver inputs {}\nimage {}\nsystem {}\nbatch {}",
         identity.inputs.as_deref().unwrap_or(
             "none: this bundle was built without its input fingerprint; rebuild it with build-app.sh to reuse anything"
         ),
         built.executable,
         identity.driver,
+        identity.driver_inputs.as_deref().unwrap_or(
+            "none: there is no input record of this driver; build it with `mac-ledger driver` to reuse anything"
+        ),
         identity.image,
         identity.system,
         batch.unwrap_or("none")

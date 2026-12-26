@@ -13,6 +13,9 @@ mod append;
 #[cfg(any(target_os = "macos", test))]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod decide;
+#[cfg(any(target_os = "macos", test))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) mod driver;
 mod options;
 #[cfg(test)]
 mod producer_tests;

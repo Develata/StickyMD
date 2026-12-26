@@ -462,8 +462,28 @@ pub(in crate::qualification) fn canonical() -> String {
 mod tests {
     use super::{CASES, Fixture, InstanceRule, Tier};
 
-    /// SHA-256 of `docs/acceptance-cases/phase-12.md` (lines joined by `\n`) as last reviewed.
-    const PHASE12_SHA256: &str = "bd1272e1c7775d843b355d0a065d71699d638a3774a8e8d90b78f7844b27bfd5";
+    /// SHA-256 of what `docs/acceptance-cases/phase-12.md` defines (statuses left out, lines
+    /// joined by `\n`) as last reviewed.
+    const PHASE12_SHA256: &str = "4c3e64be5a43eca3d1246c49e8473300cba91addd65cb3952bd1a885a5a0c10f";
+
+    /// The digest of what the document defines; its recorded statuses are left out.
+    fn reviewed_digest(text: &str) -> String {
+        let defined = crate::acceptance_table::definition(text).expect("phase-12.md matrices");
+        let normalized = defined.lines().collect::<Vec<_>>().join("\n");
+        crate::integrity::sha256_bytes(normalized.as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn the_reviewed_digest_leaves_out_the_status_only() {
+        let row = |evidence: &str, status: &str| {
+            format!(
+                "| ID | Requirement | Mode | Evidence | Status |\n| --- | --- | --- | --- | --- |\n| P12-M001 | act | Manual | {evidence} | {status} |\n"
+            )
+        };
+        let reviewed = reviewed_digest(&row("seen", "NOT TESTED"));
+        assert_eq!(reviewed, reviewed_digest(&row("seen", "BLOCKED")));
+        assert_ne!(reviewed, reviewed_digest(&row("seen twice", "NOT TESTED")));
+    }
 
     #[test]
     fn registry_equals_the_phase12_manual_rows_with_unique_scenarios() {
@@ -476,9 +496,8 @@ mod tests {
         // The whole document is bound, so no change to its lines (a reformatted table, a
         // decorated row) can add a manual case the comparison below misses; LF and CRLF, and a
         // final newline, are equivalent. After reviewing a change, update the constant.
-        let normalized = text.lines().collect::<Vec<_>>().join("\n");
         assert_eq!(
-            crate::integrity::sha256_bytes(normalized.as_bytes()).unwrap(),
+            reviewed_digest(&text),
             PHASE12_SHA256,
             "phase-12.md changed: confirm every manual row is compared below, then update PHASE12_SHA256"
         );

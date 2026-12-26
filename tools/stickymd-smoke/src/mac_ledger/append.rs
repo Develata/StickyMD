@@ -39,18 +39,32 @@ fn desktop() -> Result<String, String> {
 
 /// Every row of a finished run; the caller checks each against the ledger (`consistent_with`),
 /// which refuses the same evidence recorded twice for a row.
-pub(super) fn recorded(options: &Options) -> Result<Vec<Record>, String> {
+pub(super) fn recorded(options: &Options, root: &Path) -> Result<Vec<Record>, String> {
     let evidence = options.evidence.as_deref().ok_or("--evidence missing")?;
     let evidence = evidence
         .canonicalize()
         .map_err(|e| format!("{}: {e}", evidence.display()))?;
     let bytes = fs::read(&evidence).map_err(|e| format!("{}: {e}", evidence.display()))?;
-    record::from_evidence(
+    let mut records = record::from_evidence(
         &bytes,
         &evidence.display().to_string(),
         options.image.as_deref().ok_or("--image missing")?,
         now()?,
-    )
+    )?;
+    for record in &mut records {
+        if let Record::Automated { identity, .. } = record {
+            identity.driver_inputs = super::driver::lookup(root, &identity.driver)?;
+        }
+    }
+    if let Some(Record::Automated { identity, .. }) = records.first()
+        && identity.driver_inputs.is_none()
+    {
+        println!(
+            "driver {} has no input record: a PASS of this run is never reused (build the driver with `mac-ledger driver`)",
+            identity.driver
+        );
+    }
+    Ok(records)
 }
 
 /// The promoted candidate for `--release-source`, resolved and checked against R as the gate

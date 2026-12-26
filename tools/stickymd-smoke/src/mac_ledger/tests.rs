@@ -13,6 +13,7 @@ fn identity() -> Identity {
     Identity {
         inputs: Some(hex('1')),
         driver: hex('d'),
+        driver_inputs: Some(hex('d')),
         image: "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee".into(),
         system: "ProductName: macOS ProductVersion: 27.2 BuildVersion: 26B123".into(),
     }
@@ -85,7 +86,14 @@ fn only_a_pass_under_the_same_identity_is_reused() {
         automated("W02", "PASS", identity()),
         automated("W03", "FAIL", identity()),
         automated("W04", "NOT_TESTED", identity()),
-        automated("W07", "PASS", changed(|i| i.driver = hex('f'))),
+        automated(
+            "W07",
+            "PASS",
+            changed(|i| {
+                i.driver = hex('f');
+                i.driver_inputs = Some(hex('f'));
+            }),
+        ),
         automated("W08", "PASS", changed(|i| i.image = "sha256:other".into())),
         automated("W09", "PASS", changed(|i| i.inputs = Some(hex('2')))),
         automated("W11", "PASS", changed(|i| i.system = "macOS 27.3".into())),
@@ -183,12 +191,63 @@ fn any_non_pass_under_the_identity_stops_reuse_whatever_the_order() {
     assert_eq!(result.rerun.len(), 1);
     let mut other = identity();
     other.driver = hex('f');
+    other.driver_inputs = Some(hex('f'));
     let records = [
         run("W02", "PASS", identity(), 'e'),
         run("W02", "FAIL", other, 'f'),
     ];
     let result = plan(&records, &["W02"], &[], &identity(), &built(), None);
     assert_eq!(result.reused.len(), 1);
+}
+
+/// A driver stands for another by what it was built from, not by its bytes; one with no record
+/// of that never lends a PASS, and its FAIL, NOT_TESTED or revoked PASS still stops the reuse.
+#[test]
+fn a_driver_is_matched_by_what_it_was_built_from() {
+    let rebuilt = Identity {
+        driver: hex('f'),
+        ..identity()
+    };
+    let unrecorded = Identity {
+        driver_inputs: None,
+        ..identity()
+    };
+    let reused = |records: &[Record], current: &Identity| {
+        plan(records, &["W02"], &[], current, &built(), None)
+            .reused
+            .len()
+    };
+    let pass = run("W02", "PASS", identity(), 'c');
+    assert_eq!(reused(std::slice::from_ref(&pass), &rebuilt), 1);
+    assert_eq!(reused(std::slice::from_ref(&pass), &unrecorded), 0);
+    let lent = run("W02", "PASS", unrecorded.clone(), 'c');
+    assert_eq!(reused(std::slice::from_ref(&lent), &identity()), 0);
+    assert_eq!(reused(std::slice::from_ref(&lent), &unrecorded), 0);
+    for spoiler in [
+        vec![run("W02", "FAIL", unrecorded.clone(), 'e')],
+        vec![run("W02", "NOT_TESTED", unrecorded.clone(), 'e')],
+        vec![
+            run("W02", "PASS", unrecorded.clone(), 'e'),
+            revoke("W02", Revoked::Evidence(hex('e'))),
+        ],
+        vec![run("W02", "FAIL", rebuilt.clone(), 'e')],
+    ] {
+        let mut records = vec![pass.clone()];
+        records.extend(spoiler);
+        assert_eq!(reused(&records, &identity()), 0, "{records:?}");
+    }
+    // The line keeps the inputs, and a line without them reads as a record with none.
+    let lines = format!(
+        "{}\n{}\n",
+        pass.line(),
+        lent.line().replace(&hex('c'), &hex('e'))
+    );
+    let read = read_all(&lines).unwrap();
+    assert_eq!(read[0], pass);
+    assert!(matches!(
+        &read[1],
+        Record::Automated { identity, .. } if identity.driver_inputs.is_none()
+    ));
 }
 
 /// A revoked latest PASS is not reused and an older PASS is not fallen back to. Nothing recorded
@@ -218,6 +277,7 @@ fn a_revocation_stops_reuse_of_its_row_for_the_identity() {
     // A new identity starts clean.
     let other = Identity {
         driver: hex('9'),
+        driver_inputs: Some(hex('9')),
         ..identity()
     };
     let result = plan(&later, &["W02"], &[], &other, &built(), None);
@@ -687,7 +747,7 @@ fn evidence_is_recorded_from_one_read_of_a_vm_run_with_consistent_rows() {
     assert!(matches!(
         &records[0],
         Record::Automated { row, verdict, identity: id, evidence_sha256, run_unix: Some(42), batch: Some(b), .. }
-            if row == "W02" && verdict == "PASS" && *id == identity() && *evidence_sha256 == expected_sha && b == "b1"
+            if row == "W02" && verdict == "PASS" && *id == Identity { driver_inputs: None, ..identity() } && *evidence_sha256 == expected_sha && b == "b1"
     ));
     let refused = |bytes: String| {
         from_evidence(
@@ -1058,4 +1118,47 @@ fn printed_commands_keep_the_batch() {
     }
     assert!(!printed[0].contains("--batch"));
     assert!(commands(&[], &[], Some("b1")).is_empty());
+}
+
+/// Review B1: the binary that lent the PASS carries its failures, also those recorded without
+/// the driver's inputs.
+#[test]
+fn a_negative_run_of_the_lending_binary_stops_reuse() {
+    let current = Identity {
+        driver: hex('f'),
+        ..identity()
+    };
+    let unrecorded = Identity {
+        driver_inputs: None,
+        ..identity()
+    };
+    let lent = run("W02", "PASS", identity(), 'c');
+    let reused = |records: &[Record]| {
+        plan(records, &["W02"], &[], &current, &built(), None)
+            .reused
+            .len()
+    };
+    assert_eq!(reused(std::slice::from_ref(&lent)), 1);
+    for spoiler in [
+        // The current binary, in a record that names no inputs and in no other.
+        vec![run(
+            "W02",
+            "FAIL",
+            Identity {
+                driver_inputs: None,
+                ..current.clone()
+            },
+            '9',
+        )],
+        vec![run("W02", "FAIL", unrecorded.clone(), 'e')],
+        vec![run("W02", "NOT_TESTED", unrecorded.clone(), 'e')],
+        vec![
+            run("W02", "PASS", unrecorded.clone(), 'e'),
+            revoke("W02", Revoked::Evidence(hex('e'))),
+        ],
+    ] {
+        let mut records = vec![lent.clone()];
+        records.extend(spoiler);
+        assert_eq!(reused(&records), 0, "{records:?}");
+    }
 }

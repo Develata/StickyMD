@@ -7,6 +7,18 @@ use std::path::Path;
 use super::path_identity::matches_receipt;
 use crate::cli::ResourceModule;
 
+/// The CI planner and its workflow. No module run or `mac-gui` run plans or reads them; the
+/// workspace tests and governance check both, so they stay inputs of Runtime and Performance.
+/// `only_listed_code_names_the_ci_planner` keeps module code from reaching in.
+pub(crate) fn is_ci_planner(path: &str) -> bool {
+    path == ".github/workflows/ci.yml"
+        || path == "tools/stickymd-smoke/src/ci.rs"
+        || path.starts_with("tools/stickymd-smoke/src/ci/")
+}
+
+/// The package whose window tests G4 runs against its exact candidate.
+pub(crate) const G4_TESTED_PACKAGE: &str = "stickymd-app";
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum ModuleId {
     Runtime,

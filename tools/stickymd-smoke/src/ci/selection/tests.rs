@@ -101,7 +101,7 @@ fn posix_sources_select_the_macos_host_without_windows_or_portable_lanes() {
         let selection = selected(&[path]);
         assert!(!selection.full);
         assert_eq!(selection.modules, [Module::Posix, Module::Mac]);
-        let checks = crate::ci::Checks::for_modules(false, &selection.modules);
+        let checks = crate::ci::Checks::for_modules(false, &selection.modules, false);
         assert!(checks.mac && checks.dependency);
         assert!(!checks.quality && !checks.headless && !checks.release && !checks.portable);
     }
@@ -115,8 +115,9 @@ fn ci_shared_and_unknown_inputs_choose_full_even_alongside_known_changes() {
         "experiments/phase-01/persistence/Cargo.lock",
         ".cargo/config.toml",
         "rust-toolchain.toml",
-        "docs/plan/11_testing_and_release.md",
-        "docs/acceptance-cases/phase-00.md",
+        "docs/plan/AGENTS.md",
+        "docs/acceptance-cases/AGENTS.md",
+        "docs/plan/diagram.png",
         "docs/features/00_v1_product_behavior.md",
         "tools/stickymd-smoke/src/ci/git.rs",
         "tools/stickymd-smoke/src/development/git.rs",
@@ -144,6 +145,23 @@ fn ci_shared_and_unknown_inputs_choose_full_even_alongside_known_changes() {
             "{path}"
         );
     }
+}
+
+/// Contract documents run the tool's checks and nothing else, and hide no other change.
+#[test]
+fn ci_contract_documents_select_no_module_but_are_named() {
+    for path in [
+        "docs/plan/11_testing_and_release.md",
+        "docs/acceptance-cases/phase-00.md",
+    ] {
+        let selection = selected(&["README.md", path]);
+        assert!(!selection.full && selection.contract, "{path}");
+        assert!(selection.modules.is_empty(), "{path}");
+        let mixed = selected(&[path, "crates/stickymd-core/src/undo.rs"]);
+        assert!(mixed.contract && mixed.modules.contains(&Module::Core));
+        assert!(selected(&[path, "new-module/src/lib.rs"]).full);
+    }
+    assert!(!selected(&["README.md"]).contract);
 }
 
 #[test]

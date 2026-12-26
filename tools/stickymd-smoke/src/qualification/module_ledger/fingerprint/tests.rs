@@ -1,8 +1,11 @@
 //! Input mutation regressions for qualification dependencies.
 
-use super::{GLOBAL, calculate, is_manual_only, path_domains};
+use super::{
+    GLOBAL, PERFORMANCE_HARNESS, RUNTIME_HARNESS, calculate, is_manual_only, path_domains,
+};
 use crate::qualification::module_registry::ModuleId;
 use std::fs;
+use stickymd_package::test_sources::is_test_only;
 
 #[test]
 fn identical_clock_values_do_not_alias_temporary_inputs() {
@@ -141,7 +144,6 @@ fn manual_acceptance_code_invalidates_no_functional_module() {
         "tools/stickymd-smoke/src/qualification/manual_observation.rs",
         "tools/stickymd-smoke/src/qualification/manual_observation/store.rs",
         "tools/stickymd-smoke/src/qualification/manual_readiness.rs",
-        "tools/stickymd-smoke/src/qualification/manual_readiness/tests.rs",
     ] {
         assert_eq!(path_domains(path), 0, "{path}");
     }
@@ -222,9 +224,67 @@ fn manual_acceptance_edits_keep_every_module_fingerprint() {
 ///   of changing a module's evidence.
 #[test]
 fn only_listed_code_names_manual_only_modules() {
+    let mut offenders = Vec::new();
+    for (relative, text) in tool_sources() {
+        if is_manual_only(&format!("tools/stickymd-smoke/src/{relative}"))
+            || matches!(
+                relative.as_str(),
+                "qualification/readiness.rs" | "qualification/decisions.rs"
+            )
+        {
+            continue;
+        }
+        for (line, uses) in manual_module_paths(&text) {
+            // `mod.rs` declares the modules and dispatches `acceptance manual`.
+            if relative == "qualification/mod.rs"
+                && matches!(
+                    uses.as_str(),
+                    "manual::execute"
+                        | "manual::record_standalone"
+                        | "manual_observation::coverage"
+                )
+            {
+                continue;
+            }
+            offenders.push(format!("{relative}:{line}: {uses}"));
+        }
+    }
+    assert!(offenders.is_empty(), "{offenders:#?}");
+}
+
+/// Module code must not reach into the CI planner, or editing the planner would change what a
+/// formal module run does without changing its fingerprint. Who may name it, and why: the
+/// command line and its dispatch (the `ci` command is no part of a module run), the local
+/// development commands, and the local headless plan only those commands build.
+#[test]
+fn only_listed_code_names_the_ci_planner() {
+    let mut offenders = Vec::new();
+    for (relative, text) in tool_sources() {
+        if crate::qualification::is_ci_planner(&format!("tools/stickymd-smoke/src/{relative}"))
+            || relative.starts_with("development/")
+        {
+            continue;
+        }
+        for (line, uses) in module_paths(&text, &[], &["ci"], &["ci/", "ci\\", "ci.rs"]) {
+            if matches!(
+                (relative.as_str(), uses.as_str()),
+                ("cli.rs", "ci::Command")
+                    | ("main.rs", "ci::execute")
+                    | ("runner/headless/local.rs", "ci::Checks")
+            ) {
+                continue;
+            }
+            offenders.push(format!("{relative}:{line}: {uses}"));
+        }
+    }
+    assert!(offenders.is_empty(), "{offenders:#?}");
+}
+
+/// The tool's sources, without its test-only files, which run in no formal module run.
+fn tool_sources() -> Vec<(String, String)> {
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut pending = vec![source.clone()];
-    let mut offenders = Vec::new();
+    let mut sources = Vec::new();
     while let Some(directory) = pending.pop() {
         for entry in fs::read_dir(&directory).expect("list sources") {
             let path = entry.expect("source entry").path();
@@ -240,34 +300,14 @@ fn only_listed_code_names_manual_only_modules() {
                 .expect("under src")
                 .to_string_lossy()
                 .replace('\\', "/");
-            // Test modules (`tests.rs`) never run in a formal module run.
-            if is_manual_only(&format!("tools/stickymd-smoke/src/{relative}"))
-                || relative.ends_with("tests.rs")
-                || matches!(
-                    relative.as_str(),
-                    "qualification/readiness.rs" | "qualification/decisions.rs"
-                )
-            {
+            if is_test_only(&format!("tools/stickymd-smoke/src/{relative}")) {
                 continue;
             }
             let text = fs::read_to_string(&path).expect("read source");
-            for (line, uses) in manual_module_paths(&text) {
-                // `mod.rs` declares the modules and dispatches `acceptance manual`.
-                if relative == "qualification/mod.rs"
-                    && matches!(
-                        uses.as_str(),
-                        "manual::execute"
-                            | "manual::record_standalone"
-                            | "manual_observation::coverage"
-                    )
-                {
-                    continue;
-                }
-                offenders.push(format!("{relative}:{line}: {uses}"));
-            }
+            sources.push((relative, text));
         }
     }
-    assert!(offenders.is_empty(), "{offenders:#?}");
+    sources
 }
 
 #[test]
@@ -497,6 +537,44 @@ fn module_planning_profile() {
     }
 }
 
+/// The wiring of the projection: a recorded status leaves every module digest equal and still
+/// changes the raw workspace identity; a change of the evidence changes the module digests.
+#[test]
+fn an_acceptance_status_is_not_a_module_input() {
+    let root = fixture();
+    let path = root.join("docs/acceptance-cases/phase-12.md");
+    let write = |evidence: &str, status: &str| {
+        let text = format!(
+            "| ID | Requirement | Mode | Evidence | Status |\n| --- | --- | --- | --- | --- |\n| P12-M001 | act | Manual | {evidence} | {status} |\n"
+        );
+        fs::write(&path, text).unwrap();
+    };
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    write("seen", "NOT TESTED");
+    assert!(
+        crate::git_environment::git(&root)
+            .args(["add", "."])
+            .status()
+            .expect("git add")
+            .success()
+    );
+    let modules = crate::qualification::module_registry::modules().collect::<Vec<_>>();
+    let digests = || {
+        let inputs = super::PlanningInputs::read(&root).unwrap();
+        inputs.calculate_many(&root, &modules).unwrap().digests
+    };
+    let workspace = || super::workspace_inputs(&root, b"settings").unwrap();
+    let (before, raw) = (digests(), workspace());
+    write("seen", "BLOCKED [run](../report/run.md)");
+    assert_eq!(before, digests());
+    assert_ne!(raw, workspace());
+    write("seen twice", "NOT TESTED");
+    for (module, (old, new)) in modules.iter().zip(before.iter().zip(digests())) {
+        assert_ne!(old, &new, "{module:?}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn batched_fingerprints_preserve_v1_bytes_with_bounded_shared_reads() {
     let root = fixture();
@@ -548,10 +626,11 @@ fn legacy_digest(
     use std::io::Write;
     let path = super::temporary_path().unwrap();
     let mut output = fs::File::create_new(&path).unwrap();
-    // Module digests moved to v2 (version normalization); these fixtures contain no
-    // Cargo manifests, so only the header differs from the original serializer.
+    // Module digests are v3 (release version and acceptance status projected out); these
+    // fixtures contain no Cargo manifest or matrix, so only the header differs from the
+    // original serializer.
     let header: &[u8] = if module.is_some() {
-        b"StickyMD qualification module fingerprint v2\0"
+        b"StickyMD qualification module fingerprint v3\0"
     } else {
         b"StickyMD qualification module fingerprint v1\0"
     };
@@ -797,12 +876,50 @@ fn every_session_shared_desktop_code_invalidates_every_module() {
     }
 }
 
+/// A file holding only tests reaches the modules that execute it and no other; a file that only
+/// supports tests stays a product input of every module.
+#[test]
+fn tests_and_the_planner_are_inputs_only_of_the_modules_that_execute_them() {
+    use super::{G4_HARNESS, PERFORMANCE_HARNESS, RESOURCES_HARNESS, RUNTIME_HARNESS};
+    let workspace = RUNTIME_HARNESS | PERFORMANCE_HARNESS;
+    for (path, domains) in [
+        ("crates/stickymd-core/tests/property.rs", workspace),
+        (
+            "crates/stickymd-desktop/src/shell/startup_tests.rs",
+            workspace,
+        ),
+        ("tools/stickymd-smoke/src/ci.rs", workspace),
+        ("tools/stickymd-smoke/src/ci/selection.rs", workspace),
+        (".github/workflows/ci.yml", workspace),
+        (
+            "tools/stickymd-smoke/src/governance/product_boundary/tests.rs",
+            workspace,
+        ),
+        (
+            "crates/stickymd-app/src/session/tests.rs",
+            workspace | G4_HARNESS,
+        ),
+        (
+            "crates/stickymd-desktop/tests/image_cache_saturation.rs",
+            workspace | RESOURCES_HARNESS,
+        ),
+    ] {
+        assert_eq!(path_domains(path), domains, "{path}");
+    }
+    for module in crate::qualification::module_registry::modules() {
+        assert_ne!(
+            path_domains("crates/stickymd-desktop/src/testing.rs") & super::domains(module),
+            0,
+            "{module:?}"
+        );
+    }
+}
+
 /// The application session and the rules it applies run in every event of every session.
 #[test]
 fn every_session_application_session_invalidates_every_module() {
     for path in [
         "crates/stickymd-app/src/interaction/rules.rs",
-        "crates/stickymd-app/src/interaction/rules/tests.rs",
         "crates/stickymd-app/src/session/mod.rs",
         "crates/stickymd-app/src/session/assets.rs",
         "crates/stickymd-app/src/session/clock.rs",
@@ -811,7 +928,6 @@ fn every_session_application_session_invalidates_every_module() {
         "crates/stickymd-app/src/session/events.rs",
         "crates/stickymd-app/src/session/io.rs",
         "crates/stickymd-app/src/session/note.rs",
-        "crates/stickymd-app/src/session/tests.rs",
         "crates/stickymd-app/src/session/turns.rs",
         "crates/stickymd-app/src/session/window.rs",
     ] {
@@ -855,8 +971,29 @@ fn performance_baselines_outside_its_features_invalidate_it() {
 /// A lexical guard: it does not expand macros or follow re-exports of listed files.
 /// Returns the line and the name with the path segment that follows it.
 fn manual_module_paths(text: &str) -> Vec<(usize, String)> {
-    const DISTINCTIVE: [&str; 2] = ["manual_observation", "manual_readiness"];
-    const GENERIC: [&str; 2] = ["manual", "guided"];
+    module_paths(
+        text,
+        &["manual_observation", "manual_readiness"],
+        &["manual", "guided"],
+        &[
+            "manual_observation",
+            "manual_readiness",
+            "manual/",
+            "manual\\",
+            "manual.rs",
+            "guided.rs",
+        ],
+    )
+}
+
+/// As `manual_module_paths`, for any modules: `distinctive` names anywhere, `generic` ones in a
+/// path, and a `#[path]` whose target contains one of `targets`.
+fn module_paths(
+    text: &str,
+    distinctive: &[&str],
+    generic: &[&str],
+    targets: &[&str],
+) -> Vec<(usize, String)> {
     // (line, token) with comments and literals removed.
     let mut tokens: Vec<(usize, String)> = Vec::new();
     // Rust normalizes CRLF before lexing.
@@ -992,17 +1129,7 @@ fn manual_module_paths(text: &str) -> Vec<(usize, String)> {
             let target = literal
                 .strip_prefix('r')
                 .map_or_else(|| unescape(literal), str::to_owned);
-            if [
-                "manual_observation",
-                "manual_readiness",
-                "manual/",
-                "manual\\",
-                "manual.rs",
-                "guided.rs",
-            ]
-            .iter()
-            .any(|name| target.contains(name))
-            {
+            if targets.iter().any(|name| target.contains(name)) {
                 uses.push((*line, format!("#[path = {literal}]")));
             }
             continue;
@@ -1011,9 +1138,9 @@ fn manual_module_paths(text: &str) -> Vec<(usize, String)> {
         if before == Some("mod") {
             continue;
         }
-        let generic_path = GENERIC.contains(&token.as_str())
+        let generic_path = generic.contains(&token.as_str())
             && (in_use || before == Some("::") || after == Some("::"));
-        if DISTINCTIVE.contains(&token.as_str()) || generic_path {
+        if distinctive.contains(&token.as_str()) || generic_path {
             let segment = match (after, tokens.get(position + 2)) {
                 (Some("::"), Some((_, next))) => format!("{token}::{next}"),
                 _ => token.clone(),
@@ -1147,4 +1274,35 @@ fn the_source_guard_sees_aliases_groups_macros_and_paths() {
             (27, r#"#[path = "guided.rs"]"#.to_owned()),
         ]
     );
+}
+
+/// Review B3: the workspace tests execute these files wherever they sit, also beside manual-only
+/// or judgement code, so none of them is an input of no module. The two macOS-only hosts compile
+/// no test on Windows.
+#[test]
+fn every_test_file_the_workspace_tests_execute_is_a_module_input() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = stickymd_package::app_inputs::tracked_files(&root).unwrap();
+    files.extend(
+        [
+            "tools/stickymd-smoke/src/qualification/manual_observation/store/tests.rs",
+            "tools/stickymd-smoke/src/qualification/manual_readiness/tests.rs",
+            "tools/stickymd-smoke/src/qualification/readiness/tests.rs",
+        ]
+        .map(str::to_owned),
+    );
+    let mut seen = 0;
+    for path in files {
+        if !is_test_only(&path) || super::is_unqualified_host(&path) {
+            continue;
+        }
+        seen += 1;
+        let domains = path_domains(&path);
+        assert_eq!(
+            domains & (RUNTIME_HARNESS | PERFORMANCE_HARNESS),
+            RUNTIME_HARNESS | PERFORMANCE_HARNESS,
+            "{path}"
+        );
+    }
+    assert!(seen > 20, "{seen}");
 }

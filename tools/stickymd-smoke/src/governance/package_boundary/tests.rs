@@ -365,6 +365,7 @@ fn compiled_files_are_regular_counted_files_of_the_crate_spelled_as_git_records_
         (LIB, "100644"),
         ("tools/stickymd-package/src/link.rs", "120000"),
         ("docs/plan/11_testing_and_release.md", "100644"),
+        ("tools/stickymd-package/src/atomic/path_tests.rs", "100644"),
     ]);
     let counted = |_: &str| true;
     let check = |file: &str| check_compiled(&[file.to_owned()], &index, &counted);
@@ -384,6 +385,11 @@ fn compiled_files_are_regular_counted_files_of_the_crate_spelled_as_git_records_
             "does not track under that spelling",
         ),
         ("tools/stickymd-package/src/link.rs", "not a regular file"),
+        // Named as a test, so no module run or macOS fingerprint would count it.
+        (
+            "tools/stickymd-package/src/atomic/path_tests.rs",
+            "holds only tests",
+        ),
     ] {
         let error = check(file).unwrap_err();
         assert!(error.contains(reason), "{file}: {error}");

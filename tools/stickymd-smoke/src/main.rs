@@ -4,6 +4,7 @@
 use stickymd_package::{
     atomic as atomic_evidence, integrity, package_path, pe_dependencies, repository,
 };
+mod acceptance_table;
 mod ci;
 mod cli;
 mod development;

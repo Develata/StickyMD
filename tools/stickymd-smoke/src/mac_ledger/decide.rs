@@ -2,6 +2,7 @@
 //! need the USER for this app.
 //! plan_ref: docs/plan/11_testing_and_release.md#phase-16-macos-host
 use super::record::{Built, Identity, Record, Revoked};
+use std::collections::BTreeSet;
 
 /// Rows never carried over, as on Windows: a receipt or a run stands for one acceptance batch,
 /// because the result depends on system state (the IME checks, the press-and-hold setting, App
@@ -21,6 +22,50 @@ pub(super) struct Rows {
     pub review: Vec<String>,
     /// Mode `Agent`: two agents judge the evidence of a run.
     pub agent: Vec<String>,
+}
+
+/// Whose FAIL, NOT_TESTED or revoked PASS blocks a PASS on one VM image and system, for
+/// `mac-ledger plan` and `macos-ready` alike (plan 11 #phase-16-macos-host): the current driver
+/// binary and every binary some record shows built from the same inputs (each could have lent such
+/// a PASS), also in their records that name no inputs. Each caller keeps its own product and batch scope.
+pub(crate) struct Drivers<'a> {
+    image: &'a str,
+    system: &'a str,
+    binaries: BTreeSet<&'a str>,
+}
+
+impl<'a> Drivers<'a> {
+    pub(crate) fn standing_for(
+        records: &'a [Record],
+        image: &'a str,
+        system: &'a str,
+        binary: Option<&'a str>,
+        inputs: Option<&'a str>,
+    ) -> Self {
+        let mut binaries: BTreeSet<&str> = binary.into_iter().collect();
+        if inputs.is_some() {
+            binaries.extend(records.iter().filter_map(|record| match record {
+                Record::Automated { identity, .. }
+                    if identity.driver_inputs.as_deref() == inputs =>
+                {
+                    Some(identity.driver.as_str())
+                }
+                _ => None,
+            }));
+        }
+        Self {
+            image,
+            system,
+            binaries,
+        }
+    }
+
+    /// Whether `run` was made by one of these drivers on this image and system.
+    pub(crate) fn ran(&self, run: &Identity) -> bool {
+        run.image == self.image
+            && run.system == self.system
+            && self.binaries.contains(run.driver.as_str())
+    }
 }
 
 #[derive(Debug, Default, Eq, PartialEq)]
@@ -98,8 +143,8 @@ fn in_batch(row: &str, record_batch: Option<&String>, batch: Option<&str>) -> bo
 }
 
 /// `executable` are the rows `mac-gui` can run; `manual` the rows the USER judges by hand.
-/// For an executable row only its latest PASS recorded under exactly `identity` (product inputs,
-/// driver, image, system) is a candidate. It is not reused when any FAIL or NOT_TESTED of the row,
+/// For an executable row only its latest PASS recorded under `identity` (product inputs, driver
+/// inputs, image, system) is a candidate. It is not reused when any FAIL or NOT_TESTED of the row,
 /// or any PASS of it the USER revoked, is recorded under that identity, before or after it:
 /// neither wall-clock run starts nor the order of import prove which run came first, so a revoked
 /// PASS counts like a FAIL, and neither re-imported bytes of the same run nor an older run
@@ -121,6 +166,22 @@ pub(super) fn plan(
         let same = |r: &&Record| {
             matches!(r, Record::Automated { row: r_row, identity: r_identity, batch: b, .. }
                 if r_row == row && r_identity.reusable_for(identity) && in_batch(row, b.as_ref(), batch))
+        };
+        // Wider than `same`: a run of one of these binaries with no input record still counts.
+        let drivers = Drivers::standing_for(
+            records,
+            &identity.image,
+            &identity.system,
+            Some(&identity.driver),
+            identity.driver_inputs.as_deref(),
+        );
+        let against = |r: &&Record| {
+            matches!(r, Record::Automated { row: r_row, identity: r_identity, batch: b, .. }
+                if r_row == row
+                    && identity.inputs.is_some()
+                    && r_identity.inputs == identity.inputs
+                    && drivers.ran(r_identity)
+                    && in_batch(row, b.as_ref(), batch))
         };
         let latest = records
             .iter()
@@ -146,7 +207,7 @@ pub(super) fn plan(
             None => Err(None),
             Some(_)
                 if records.iter().any(|r| {
-                    same(&r)
+                    against(&r)
                         && matches!(r, Record::Automated { evidence_sha256, .. }
                             if revoked(records, row, evidence_sha256))
                 }) =>
@@ -157,7 +218,8 @@ pub(super) fn plan(
             }
             Some(_)
                 if records.iter().any(|r| {
-                    same(&r) && matches!(r, Record::Automated { verdict, .. } if verdict != "PASS")
+                    against(&r)
+                        && matches!(r, Record::Automated { verdict, .. } if verdict != "PASS")
                 }) =>
             {
                 Err(Some(

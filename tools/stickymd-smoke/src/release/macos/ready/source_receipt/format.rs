@@ -1,7 +1,8 @@
-//! The receipt as JSON (schema 3): written whole by the runner, read whole and strictly by the
+//! The receipt as JSON (schema 4): written whole by the runner, read whole and strictly by the
 //! gate. Every object has exactly its fields; a missing, extra or mistyped one rejects the file.
 //! Earlier schemas are refused, not migrated: schema 1 had counts only, schema 2 had no run
-//! identity, no driver and no account of how a process ended (review round 4).
+//! identity, no driver and no account of how a process ended (review round 4), schema 3 did not
+//! say what the run recorded as its driver's inputs.
 //! plan_ref: docs/plan/11_testing_and_release.md#macos-readiness-check
 
 use super::{Case, CaseOutcome, Counts, Driver, Exit, Explicit, Host, Receipt, Run, Side, Target};
@@ -28,17 +29,20 @@ fn exit(exit: Exit) -> String {
 }
 
 fn driver(driver: &Driver) -> String {
+    let command = list(&driver.command);
     match &driver.sha256 {
-        Ok(sha256) => format!(
-            "{{\"command\":{},\"sha256\":{}}}",
-            list(&driver.command),
-            text(sha256)
-        ),
-        Err(error) => format!(
-            "{{\"command\":{},\"error\":{}}}",
-            list(&driver.command),
-            text(error)
-        ),
+        Ok(sha256) => {
+            let (key, value) = match &driver.inputs {
+                Ok(inputs) => ("inputs", inputs),
+                Err(reason) => ("inputs_error", reason),
+            };
+            format!(
+                "{{\"command\":{command},\"sha256\":{},\"{key}\":{}}}",
+                text(sha256),
+                text(value)
+            )
+        }
+        Err(error) => format!("{{\"command\":{command},\"error\":{}}}", text(error)),
     }
 }
 
@@ -121,7 +125,7 @@ pub(in super::super) fn render(receipt: &Receipt) -> String {
         })
         .collect();
     format!(
-        "{{\"schema_version\":3,\"kind\":\"macos-release-source-tests\",\"release_source\":{},\"run\":{},\"host\":{{\"product_name\":{},\"product_version\":{},\"build_version\":{},\"arch\":{},\"virtual_machine\":{},\"cargo\":{},\"rustc\":{}}},\"start\":{},\"end\":{},\"command\":{},\"exit\":{},\"expected\":[{}],\"binaries\":[{}],\"explicit\":[{}],\"driver\":{},\"problems\":{}}}\n",
+        "{{\"schema_version\":4,\"kind\":\"macos-release-source-tests\",\"release_source\":{},\"run\":{},\"host\":{{\"product_name\":{},\"product_version\":{},\"build_version\":{},\"arch\":{},\"virtual_machine\":{},\"cargo\":{},\"rustc\":{}}},\"start\":{},\"end\":{},\"command\":{},\"exit\":{},\"expected\":[{}],\"binaries\":[{}],\"explicit\":[{}],\"driver\":{},\"problems\":{}}}\n",
         text(&receipt.release_source),
         text(&receipt.run),
         text(&host.product_name),
@@ -197,17 +201,30 @@ fn read_exit(value: &Value, key: &str) -> Result<Exit, String> {
 }
 
 fn read_driver(value: &Value) -> Result<Driver, String> {
-    let sha256 = if exactly(value, &["command", "sha256"]).is_ok() {
-        let sha256 = string(value, "sha256")?;
-        crate::integrity::validate_hex(&sha256, 64, "the driver's SHA-256")?;
-        Ok(sha256)
+    let digest = |key: &str, what: &str| -> Result<String, String> {
+        let digest = string(value, key)?;
+        crate::integrity::validate_hex(&digest, 64, what)?;
+        Ok(digest)
+    };
+    let (sha256, inputs) = if exactly(value, &["command", "sha256", "inputs"]).is_ok() {
+        (
+            Ok(digest("sha256", "the driver's SHA-256")?),
+            Ok(digest("inputs", "the driver's input fingerprint")?),
+        )
+    } else if exactly(value, &["command", "sha256", "inputs_error"]).is_ok() {
+        (
+            Ok(digest("sha256", "the driver's SHA-256")?),
+            Err(string(value, "inputs_error")?),
+        )
     } else {
         exactly(value, &["command", "error"])?;
-        Err(string(value, "error")?)
+        let error = string(value, "error")?;
+        (Err(error.clone()), Err(error))
     };
     Ok(Driver {
         command: strings(value, "command")?,
         sha256,
+        inputs,
     })
 }
 
@@ -300,10 +317,10 @@ pub(in super::super) fn parse(text: &str) -> Result<Receipt, String> {
             "problems",
         ],
     )?;
-    if value.field("schema_version")?.unsigned()? != 3
+    if value.field("schema_version")?.unsigned()? != 4
         || string(&value, "kind")? != "macos-release-source-tests"
     {
-        return Err("not a schema 3 macOS source-test receipt".to_owned());
+        return Err("not a schema 4 macOS source-test receipt".to_owned());
     }
     let host = value.field("host")?;
     exactly(

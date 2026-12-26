@@ -20,7 +20,7 @@ pub use normalize::VersionNormalizer;
 use crate::temporary::TemporaryDirectory;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const HEADER: &[u8] = b"StickyMD macOS app input fingerprint v1\0";
@@ -140,13 +140,133 @@ fn write_stream(
 /// unrecorded is refused; `build-app.sh` runs this with a clean environment. `home` is the
 /// caller's home directory, which a Cargo configuration's `[env]` cannot rewrite.
 pub fn compute(root: &Path, home: Option<&Path>) -> Result<String, String> {
-    let refused = build::refused(std::env::vars());
-    if !refused.is_empty() {
+    refuse_unrecordable(root)?;
+    let outside = outside_configs(root, home)?;
+    if !outside.is_empty() {
         return Err(format!(
-            "unset {}: they change the app's build but are not part of its input fingerprint",
-            refused.join(", ")
+            "remove or move {}: Cargo configuration outside the repository can change the build but is not part of its input fingerprint",
+            outside
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
         ));
     }
+    fingerprint(root, &tool_identity(root)?)
+}
+
+/// The identity of a native release build run in `root` that records, rather than refuses, the
+/// Cargo configuration outside the repository: the toolchain, then each such file's bytes in the
+/// order Cargo reads them. What such a file points to is trusted, as for a tracked one; an
+/// `include` is refused.
+pub fn native_build_identity(root: &Path) -> Result<Vec<u8>, String> {
+    refuse_unrecordable(root)?;
+    with_outside_configs(tool_identity(root)?, root, None)
+}
+
+/// `identity` followed by the Cargo configuration outside the repository at `root`.
+fn with_outside_configs(
+    mut identity: Vec<u8>,
+    root: &Path,
+    home: Option<&Path>,
+) -> Result<Vec<u8>, String> {
+    for path in outside_configs(root, home)? {
+        let content = fs::read_to_string(&path)
+            .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+        append_config(&mut identity, &content)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+    }
+    Ok(identity)
+}
+
+fn append_config(identity: &mut Vec<u8>, content: &str) -> Result<(), String> {
+    // No TOML parser: `include` anywhere, or a backslash, with which an escaped key could spell
+    // it. This refuses more than Cargo would include, never less.
+    if content.contains("include") || content.contains('\\') {
+        return Err(
+            "it names `include` or holds a backslash, so it may include files whose content would not be recorded"
+                .to_owned(),
+        );
+    }
+    identity.extend_from_slice(&(content.len() as u64).to_le_bytes());
+    identity.extend_from_slice(content.as_bytes());
+    Ok(())
+}
+
+/// What no identity of a build in `root` can record, for the app and the driver alike.
+fn refuse_unrecordable(root: &Path) -> Result<(), String> {
+    refuse_untracked_root_config(root)?;
+    refuse_variables()
+}
+
+/// Cargo reads the repository's own `.cargo` configuration, `config` before `config.toml`,
+/// whether or not Git tracks it, and an ignored one is in no list of inputs. So each of the two
+/// that is on disk must be in the index.
+fn refuse_untracked_root_config(root: &Path) -> Result<(), String> {
+    for name in [".cargo/config", ".cargo/config.toml"] {
+        if !root.join(name).is_file() {
+            continue;
+        }
+        let output = Command::new("git")
+            .args(["ls-files", "-z", "--cached", "--", name])
+            .current_dir(root)
+            .output()
+            .map_err(|error| format!("cannot start git ls-files: {error}"))?;
+        if !output.status.success() {
+            return Err("git ls-files failed while checking the Cargo configuration".to_owned());
+        }
+        if output.stdout.is_empty() {
+            return Err(format!(
+                "remove {name}: Cargo reads it and it is not tracked, so it is not part of the build's fingerprint"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn refuse_variables() -> Result<(), String> {
+    let refused = build::refused(std::env::vars());
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "unset {}: they change the build but are not part of its input fingerprint",
+            refused.join(", ")
+        ))
+    }
+}
+
+/// The Cargo configuration files outside the repository that a build in `root` would merge.
+fn outside_configs(root: &Path, home: Option<&Path>) -> Result<Vec<PathBuf>, String> {
+    // A home given by the caller wins over this process's environment, which a Cargo
+    // configuration's `[env]` can rewrite before this program starts.
+    let cargo_home = cargo_home_in(
+        root,
+        home,
+        std::env::var_os("CARGO_HOME"),
+        std::env::var_os("HOME"),
+    )?;
+    Ok(build::outside_cargo_configs(root, &cargo_home))
+}
+
+/// Cargo's home for a build run in `root`: `.cargo` in the `home` a caller gives, else what the
+/// variables say. A relative one is relative to `root`, the directory Cargo runs in.
+fn cargo_home_in(
+    root: &Path,
+    home: Option<&Path>,
+    cargo_home: Option<std::ffi::OsString>,
+    home_variable: Option<std::ffi::OsString>,
+) -> Result<PathBuf, String> {
+    match home {
+        Some(home) => Ok(root.join(home).join(".cargo")),
+        None => build::cargo_home(cargo_home, home_variable, root)
+            .map(|found| root.join(found))
+            .ok_or_else(|| "neither CARGO_HOME nor a non-empty HOME is set".to_owned()),
+    }
+}
+
+/// The bytes [`build::identity`] records, from the tools a build in `root` would run.
+fn tool_identity(root: &Path) -> Result<Vec<u8>, String> {
     // Both streams: `ld -v` reports its version on stderr.
     let output = |program: &str, args: &[&str]| -> Result<String, String> {
         let output = Command::new(program)
@@ -162,28 +282,6 @@ pub fn compute(root: &Path, home: Option<&Path>) -> Result<String, String> {
         Ok(text)
     };
     let xcrun = "/usr/bin/xcrun";
-    // A home given by the caller wins over this process's environment, which a Cargo
-    // configuration's `[env]` can rewrite before this program starts.
-    let cargo_home = match home {
-        Some(home) => home.join(".cargo"),
-        None => build::cargo_home(
-            std::env::var_os("CARGO_HOME"),
-            std::env::var_os("HOME"),
-            &std::env::current_dir().map_err(|e| format!("current directory: {e}"))?,
-        )
-        .ok_or("neither CARGO_HOME nor a non-empty HOME is set")?,
-    };
-    let outside = build::outside_cargo_configs(root, &cargo_home);
-    if !outside.is_empty() {
-        return Err(format!(
-            "remove or move {}: Cargo configuration outside the repository can change the build but is not part of its input fingerprint",
-            outside
-                .iter()
-                .map(|path| path.display().to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
-    }
     let tools = [
         ("cargo -V", output("cargo", &["-V"])?),
         ("rustc -vV", output("rustc", &["-vV"])?),
@@ -193,7 +291,7 @@ pub fn compute(root: &Path, home: Option<&Path>) -> Result<String, String> {
         ("clang --version", output(xcrun, &["clang", "--version"])?),
         ("ld -v", output(xcrun, &["ld", "-v"])?),
     ];
-    fingerprint(root, &build::identity(&tools))
+    Ok(build::identity(&tools))
 }
 
 fn io_error(error: io::Error) -> String {

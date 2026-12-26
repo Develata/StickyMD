@@ -15,7 +15,7 @@ mod promotion;
 mod receipts;
 mod rows;
 pub(crate) use rows::{receipt_row, waivable};
-mod source_tests;
+mod source_receipt;
 #[cfg(test)]
 mod tests;
 
@@ -26,8 +26,8 @@ use std::path::Path;
 /// fails unless the receipt it wrote judges PASS on both rows it carries.
 #[cfg(target_os = "macos")]
 pub(in super::super) fn source_tests_command(root: &Path, release: &str) -> Result<(), String> {
-    let receipt = source_tests::run::run(root, release)?;
-    let verdicts = source_tests::judge(&receipt, release, &listed_targets(root)?);
+    let receipt = source_receipt::run::run(root, release)?;
+    let verdicts = source_receipt::judge(&receipt, release, &listed_targets(root)?);
     println!(
         "{{\"release_source\":\"{}\",\"source_tests\":\"{}\",\"same_key\":\"{}\",\"s06\":\"{}\"}}",
         receipt.release_source,
@@ -36,10 +36,10 @@ pub(in super::super) fn source_tests_command(root: &Path, release: &str) -> Resu
         label(&verdicts.s06)
     );
     match verdicts {
-        source_tests::Verdicts {
-            tests: source_tests::Outcome::Pass,
-            same_key: source_tests::Outcome::Pass,
-            s06: source_tests::Outcome::Pass,
+        source_receipt::Verdicts {
+            tests: source_receipt::Outcome::Pass,
+            same_key: source_receipt::Outcome::Pass,
+            s06: source_receipt::Outcome::Pass,
         } => Ok(()),
         verdicts => Err(format!(
             "the receipt does not establish its rows: {verdicts:?}"
@@ -47,17 +47,22 @@ pub(in super::super) fn source_tests_command(root: &Path, release: &str) -> Resu
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn build_driver(root: &Path) -> Result<(), String> {
+    source_receipt::run::build_driver(root)
+}
+
 /// `phase 18`'s check that the ignored-test table names exactly what the eight packages' targets
 /// list as ignored on this Mac (plan 11 #macos-readiness-check; whole-gate review A1).
 #[cfg(target_os = "macos")]
 pub(crate) fn ignored_table_check(root: &Path) -> Result<(), String> {
-    source_tests::ignored_table(root)
+    source_receipt::ignored_table(root)
 }
 
 /// R's test binaries and doc-tested libraries from `cargo metadata` on the checkout, listed
 /// apart from any receipt (plan 11 #macos-readiness-check).
 #[cfg(target_os = "macos")]
-fn listed_targets(root: &Path) -> Result<Vec<source_tests::Target>, String> {
+fn listed_targets(root: &Path) -> Result<Vec<source_receipt::Target>, String> {
     let output = std::process::Command::new("cargo")
         .args(["metadata", "--no-deps", "--format-version", "1", "--locked"])
         .current_dir(root)
@@ -67,17 +72,17 @@ fn listed_targets(root: &Path) -> Result<Vec<source_tests::Target>, String> {
     if !output.status.success() {
         return Err("cargo metadata failed".to_owned());
     }
-    source_tests::output::listed_targets(
+    source_receipt::output::listed_targets(
         std::str::from_utf8(&output.stdout).map_err(|_| "cargo metadata is not UTF-8")?,
     )
 }
 
 #[cfg(target_os = "macos")]
-fn label(outcome: &source_tests::Outcome) -> &'static str {
+fn label(outcome: &source_receipt::Outcome) -> &'static str {
     match outcome {
-        source_tests::Outcome::Pass => "PASS",
-        source_tests::Outcome::Fail(_) => "FAIL",
-        source_tests::Outcome::NotTested(_) => "NOT_TESTED",
+        source_receipt::Outcome::Pass => "PASS",
+        source_receipt::Outcome::Fail(_) => "FAIL",
+        source_receipt::Outcome::NotTested(_) => "NOT_TESTED",
     }
 }
 
@@ -114,17 +119,21 @@ pub(in super::super) fn ready_command(
     rows::check_against(&crate::governance::phase16_modes(&matrix)?)?;
     // One snapshot: the source-test receipt under the run lock and the ledger under its writers'
     // lock, both held until the verdicts are made, so no run or record lands between the reads.
-    let run_lock = source_tests::lock_for_reading(root)?;
+    let run_lock = source_receipt::lock_for_reading(root)?;
     let receipt = match &run_lock {
-        source_tests::Reading::Busy => Read::Missing("a source-test run is in progress".to_owned()),
-        source_tests::Reading::Free { held, .. } => source_tests::read_receipt(root, *held)?,
+        source_receipt::Reading::Busy => {
+            Read::Missing("a source-test run is in progress".to_owned())
+        }
+        source_receipt::Reading::Free { held, .. } => source_receipt::read_receipt(root, *held)?,
     };
     // R's driver is the one the run on R built (review round 4, BLOCKER 1): `--driver` must be
     // that file, or no `mac-gui` run counts as R's; a FAIL still counts whatever the driver.
+    // The ledger's records are matched by the inputs that run recorded for it.
     let driver_rule = judge::r_driver(
         driver.as_deref().map_err(String::as_str),
         borrow(&receipt),
         &release,
+        |sha256| crate::mac_ledger::driver::lookup(root, sha256),
     );
     let ledger_path = root
         .join(crate::qualification::reserved_paths::MAC_GUI_LEDGER)
@@ -161,7 +170,10 @@ pub(in super::super) fn ready_command(
         release: &release,
         batch,
         macos_major,
-        driver: driver_rule.as_deref().map_err(String::as_str),
+        driver: match &driver_rule {
+            Ok((binary, inputs)) => Ok(groups::RDriver { binary, inputs }),
+            Err(reason) => Err(reason.as_str()),
+        },
         candidate: borrow(&first.candidate),
         promotion: borrow(&first.promotion),
         ledger: match &ledger {

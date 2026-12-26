@@ -24,6 +24,8 @@ mod manual_readiness;
 mod module_evidence;
 mod module_ledger;
 mod module_registry;
+#[cfg(any(target_os = "macos", test))]
+pub(crate) use module_registry::is_ci_planner;
 use stickymd_package::path_identity;
 mod readiness;
 mod receipt;
@@ -38,7 +40,7 @@ pub(crate) mod smoke_scope;
 mod source_freeze;
 mod startup_attribution;
 mod windows_build;
-pub(crate) mod workspace_tests;
+pub(crate) mod workspace_prerequisite;
 
 #[cfg(windows)]
 pub(crate) use exact_desktop::tray::exit_owned_copy;
@@ -287,7 +289,7 @@ pub(crate) fn validate_public_evidence_path(root: &Path, path: &Path) -> Result<
             "manual observation store and release decision files are coordinator-owned; use a diagnostic evidence path".into(),
         );
     }
-    if path_identity::matches_receipt(root, path, workspace_tests::RECEIPT) {
+    if path_identity::matches_receipt(root, path, workspace_prerequisite::RECEIPT) {
         return Err(
             "shared workspace receipt is coordinator-owned; use a diagnostic evidence path".into(),
         );

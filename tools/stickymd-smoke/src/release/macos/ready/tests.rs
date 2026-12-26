@@ -5,9 +5,10 @@
 
 mod producers;
 
+use super::groups::RDriver;
 use super::judge::{Candidate, Inputs, Line, Read, Verdict, judge, ready};
 use super::rows::{Class, ROWS};
-use super::source_tests::{self, Receipt, Target};
+use super::source_receipt::{self, Receipt, Target};
 use crate::mac_ledger::record::{Built, Identity, OpenedZip, Record, Revoked};
 use crate::mac_ledger::release::{DOWNLOAD_ROWS, ReleaseKind, ReleaseRecord};
 use crate::release::macos::promotion_check::{self, Check};
@@ -20,6 +21,11 @@ fn hex(digit: char) -> String {
 
 /// R's driver in these samples: `hex('1')`, the driver the fixture receipt's run built.
 const R_DRIVER: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+
+const R_RUN: RDriver = RDriver {
+    binary: R_DRIVER,
+    inputs: R_DRIVER,
+};
 
 /// The promotion-check record of a promotion on R of `candidate()`.
 fn promotion() -> Check {
@@ -45,6 +51,7 @@ fn identity(driver: char) -> Identity {
     Identity {
         inputs: Some(hex('a')),
         driver: hex(driver),
+        driver_inputs: Some(hex(driver)),
         image: "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee".into(),
         system: "ProductName: macOS ProductVersion: 27.2".into(),
     }
@@ -108,7 +115,7 @@ fn ledger() -> Vec<Record> {
 }
 
 fn receipt() -> Receipt {
-    let expected: Vec<Target> = source_tests::PACKAGES
+    let expected: Vec<Target> = source_receipt::PACKAGES
         .iter()
         .map(|package| Target {
             package: (*package).to_owned(),
@@ -124,7 +131,7 @@ fn receipt() -> Receipt {
             },
         })
         .collect();
-    source_tests::fixture(R, expected)
+    source_receipt::fixture(R, expected)
 }
 
 fn run(candidate: Read<&Candidate>, records: &[Record], tests: &Receipt) -> Vec<Line> {
@@ -132,7 +139,7 @@ fn run(candidate: Read<&Candidate>, records: &[Record], tests: &Receipt) -> Vec<
         release: R,
         batch: Some("rc1"),
         macos_major: 27,
-        driver: Ok(R_DRIVER),
+        driver: Ok(R_RUN),
         candidate,
         promotion: Read::Present(&promotion()),
         ledger: Read::Present(records),
@@ -383,7 +390,7 @@ fn r03_counts_only_this_batch_and_a_fail_on_these_bytes_blocks() {
         release: R,
         batch: None,
         macos_major: 27,
-        driver: Ok(R_DRIVER),
+        driver: Ok(R_RUN),
         candidate: Read::Present(&candidate),
         promotion: Read::Present(&promotion()),
         ledger: Read::Present(&records),
@@ -429,14 +436,14 @@ fn the_source_rows_follow_the_receipt_on_r() {
     assert_line(&lines, "P16-S01", Verdict::NotTested, "not 1111");
     assert_line(&lines, "same-key", Verdict::NotTested, "not 1111");
     let mut failing = receipt();
-    failing.exit = super::source_tests::Exit::Code(101);
+    failing.exit = super::source_receipt::Exit::Code(101);
     let lines = run(Read::Present(&candidate), &ledger(), &failing);
     assert_line(&lines, "P16-S01", Verdict::Fail, "ended with Code(101)");
     let lines = judge(&Inputs {
         release: R,
         batch: Some("rc1"),
         macos_major: 27,
-        driver: Ok(R_DRIVER),
+        driver: Ok(R_RUN),
         candidate: Read::Present(&candidate),
         promotion: Read::Present(&promotion()),
         ledger: Read::Present(&ledger()),
@@ -459,7 +466,7 @@ fn an_unreadable_ledger_leaves_the_ledger_rows_open() {
         release: R,
         batch: Some("rc1"),
         macos_major: 27,
-        driver: Ok(R_DRIVER),
+        driver: Ok(R_RUN),
         candidate: Read::Present(&candidate),
         promotion: Read::Present(&promotion()),
         ledger: Read::Invalid("the ledger is unreadable: line 3".into()),
@@ -601,7 +608,7 @@ fn a_waiver_never_stands_for_a_fail_or_an_unwaivable_row() {
     assert_line(&lines, "P16-W02", Verdict::Waived, "no PASS of P16-W02");
     assert_line(&lines, "P16-R03", Verdict::NotTested, "no PASS of P16-R03");
     let mut failing = receipt();
-    failing.exit = super::source_tests::Exit::Code(101);
+    failing.exit = super::source_receipt::Exit::Code(101);
     let lines = run(Read::Present(&candidate), &records, &failing);
     assert_line(&lines, "P16-S01", Verdict::Fail, "ended with Code(101)");
 }
@@ -778,7 +785,7 @@ fn without_r_s_target_list_the_source_rows_stay_open() {
         release: R,
         batch: Some("rc1"),
         macos_major: 27,
-        driver: Ok(R_DRIVER),
+        driver: Ok(R_RUN),
         candidate: Read::Present(&candidate),
         promotion: Read::Present(&promotion()),
         ledger: Read::Present(&ledger()),
@@ -933,7 +940,7 @@ fn the_download_path_needs_its_outcomes_and_the_checked_major_version() {
         release: R,
         batch: Some("rc1"),
         macos_major: 28,
-        driver: Ok(R_DRIVER),
+        driver: Ok(R_RUN),
         candidate: Read::Present(&candidate),
         promotion: Read::Present(&promotion()),
         ledger: Read::Present(&records),
@@ -978,6 +985,50 @@ fn a_pass_of_another_driver_does_not_count() {
         "P16-W02",
         Verdict::NotTested,
         "only under another driver",
+    );
+}
+
+/// A `mac-gui` PASS counts from any binary built from the inputs of R's driver, and from no
+/// binary whose inputs were not recorded; a NOT_TESTED or revoked PASS of the same binary with
+/// no recorded inputs still spoils the group.
+#[test]
+fn a_pass_counts_by_the_inputs_of_the_driver_not_by_its_bytes() {
+    let candidate = candidate();
+    let mut records = ledger();
+    records.retain(|r| !matches!(r, Record::Automated { row, .. } if row == "W02"));
+    let with = |verdict: &str, binary: char, inputs: Option<char>, evidence: char| {
+        let mut found = record("W02", verdict, '1', &candidate.built, evidence);
+        if let Record::Automated { identity, .. } = &mut found {
+            identity.driver = hex(binary);
+            identity.driver_inputs = inputs.map(hex);
+        }
+        found
+    };
+    let judged = |added: Vec<Record>, verdict: Verdict| {
+        let mut all = records.clone();
+        all.extend(added);
+        let lines = run(Read::Present(&candidate), &all, &receipt());
+        assert_line(&lines, "P16-W02", verdict, "");
+    };
+    let rebuilt = with("PASS", '2', Some('1'), '7');
+    judged(vec![rebuilt.clone()], Verdict::Pass);
+    judged(vec![with("PASS", '1', None, '7')], Verdict::NotTested);
+    judged(
+        vec![rebuilt.clone(), with("NOT_TESTED", '2', None, '8')],
+        Verdict::NotTested,
+    );
+    judged(
+        vec![
+            rebuilt,
+            with("PASS", '2', None, '8'),
+            Record::Revocation {
+                row: "W02".into(),
+                revoked: Revoked::Evidence(hex('8')),
+                quote: "撤回".into(),
+                recorded_unix: 9,
+            },
+        ],
+        Verdict::NotTested,
     );
 }
 
@@ -1027,12 +1078,12 @@ fn an_r03_fail_beside_a_clean_group_is_a_fail_in_either_order() {
 fn a_recorded_failure_beats_a_missing_target_list() {
     let candidate = candidate();
     let mut failing = receipt();
-    failing.exit = super::source_tests::Exit::Code(101);
+    failing.exit = super::source_receipt::Exit::Code(101);
     let lines = judge(&Inputs {
         release: R,
         batch: Some("rc1"),
         macos_major: 27,
-        driver: Ok(R_DRIVER),
+        driver: Ok(R_RUN),
         candidate: Read::Present(&candidate),
         promotion: Read::Present(&promotion()),
         ledger: Read::Present(&ledger()),
@@ -1101,20 +1152,21 @@ fn the_major_version_needs_one_complete_product_version() {
 fn only_the_driver_built_on_r_holds_a_gui_row() {
     use super::judge::r_driver;
     let receipt = receipt();
+    let kept = |_: &str| Ok(Some(R_DRIVER.to_owned()));
     assert_eq!(
-        r_driver(Ok(R_DRIVER), Read::Present(&receipt), R).unwrap(),
-        R_DRIVER
+        r_driver(Ok(R_DRIVER), Read::Present(&receipt), R, kept).unwrap(),
+        (R_DRIVER.to_owned(), R_DRIVER.to_owned())
     );
-    let stale = r_driver(Ok(&hex('2')), Read::Present(&receipt), R).unwrap_err();
+    let stale = r_driver(Ok(&hex('2')), Read::Present(&receipt), R, kept).unwrap_err();
     assert!(
         stale.contains("not to the driver the run on R built"),
         "{stale}"
     );
-    assert!(r_driver(Ok(R_DRIVER), Read::Missing("none".into()), R).is_err());
+    assert!(r_driver(Ok(R_DRIVER), Read::Missing("none".into()), R, kept).is_err());
     // Pre-freeze item 5 (fix-round review 16): a `--driver` that cannot be hashed is judged like
     // a wrong one, never a reason to stop before the ledger's FAILs are printed.
     let unhashable = "cannot hash the driver /gone: No such file or directory";
-    let missing = r_driver(Err(unhashable), Read::Present(&receipt), R).unwrap_err();
+    let missing = r_driver(Err(unhashable), Read::Present(&receipt), R, kept).unwrap_err();
     assert!(missing.contains(unhashable), "{missing}");
     let candidate = candidate();
     let mut failing = ledger();
@@ -1178,7 +1230,7 @@ fn the_package_needs_a_promotion_check_on_r_for_this_receipt() {
             release: R,
             batch: Some("rc1"),
             macos_major: 27,
-            driver: Ok(R_DRIVER),
+            driver: Ok(R_RUN),
             candidate: Read::Present(&candidate),
             promotion: super::borrow(&promotion),
             ledger: Read::Present(&ledger()),
@@ -1197,4 +1249,65 @@ fn the_package_needs_a_promotion_check_on_r_for_this_receipt() {
     assert!(matches!(&good, Read::Present(check) if *check == promotion()));
     let lines = run(Read::Present(&candidate), &ledger(), &receipt());
     assert_line(&lines, "P16-P01", Verdict::Pass, "");
+}
+
+/// Review B1: a FAIL, NOT_TESTED or revoked PASS blocks when it is of R's own binary or of the
+/// binary that lent the PASS, whether or not its record names the driver's inputs.
+#[test]
+fn a_negative_run_of_r_s_binary_or_of_the_lending_binary_blocks_the_row() {
+    let candidate = candidate();
+    // No other row's record says what R's binary was built from.
+    let records: Vec<Record> = Vec::new();
+    let with = |verdict: &str, binary: char, inputs: Option<char>, evidence: char| {
+        let mut found = record("W02", verdict, '1', &candidate.built, evidence);
+        if let Record::Automated { identity, .. } = &mut found {
+            identity.driver = hex(binary);
+            identity.driver_inputs = inputs.map(hex);
+        }
+        found
+    };
+    // R's binary is '1' and its inputs are '1'; '2' is another binary of the same inputs.
+    let lent = with("PASS", '2', Some('1'), '7');
+    for binary in ['1', '2'] {
+        for (verdict, revoked, expected) in [
+            ("FAIL", false, Verdict::Fail),
+            ("NOT_TESTED", false, Verdict::NotTested),
+            ("PASS", true, Verdict::NotTested),
+        ] {
+            let mut all = records.clone();
+            all.push(lent.clone());
+            all.push(with(verdict, binary, None, '8'));
+            if revoked {
+                all.push(Record::Revocation {
+                    row: "W02".into(),
+                    revoked: Revoked::Evidence(hex('8')),
+                    quote: "撤回".into(),
+                    recorded_unix: 9,
+                });
+            }
+            let lines = run(Read::Present(&candidate), &all, &receipt());
+            assert_line(&lines, "P16-W02", expected, "");
+        }
+    }
+}
+
+/// Review B2: the gate takes the inputs the run on R recorded and no older record of the same
+/// binary: a run that could not record them holds no `mac-gui` PASS.
+#[test]
+fn r_s_driver_inputs_are_those_of_the_run_on_r() {
+    use super::judge::r_driver;
+    let taken = |tests: &Receipt, record: Result<Option<String>, String>| {
+        r_driver(Ok(R_DRIVER), Read::Present(tests), R, |_| record.clone())
+    };
+    let good = receipt();
+    let older = Some(hex('2'));
+    let mut failed = receipt();
+    failed.driver.inputs = Err("unset CARGO_BUILD_BUILD_DIR".into());
+    let refused = taken(&failed, Ok(older.clone())).unwrap_err();
+    assert!(refused.contains("recorded no driver inputs"), "{refused}");
+    let other = taken(&good, Ok(older)).unwrap_err();
+    assert!(other.contains("not"), "{other}");
+    let none = taken(&good, Ok(None)).unwrap_err();
+    assert!(none.contains("no input record"), "{none}");
+    assert!(taken(&good, Err("unreadable record".into())).is_err());
 }

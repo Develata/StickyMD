@@ -234,14 +234,14 @@ fn the_receipt_round_trips_and_is_read_strictly() {
     assert!(parse(&duplicated).unwrap_err().contains("duplicate"));
     assert!(parse(&format!("{text}{{}}")).is_err());
     // Schema 2 (no run identity, no driver, no ending) and schema 1 are refused (review round 4).
-    for older in [1, 2] {
+    for older in [1, 2, 3] {
         let older = text.replacen(
-            "\"schema_version\":3",
+            "\"schema_version\":4",
             &format!("\"schema_version\":{older}"),
             1,
         );
         assert_ne!(older, text);
-        assert!(parse(&older).unwrap_err().contains("schema 3"));
+        assert!(parse(&older).unwrap_err().contains("schema 4"));
     }
 }
 
@@ -686,7 +686,10 @@ fn a_run_without_a_result_is_open_and_a_printed_failure_still_fails() {
 #[test]
 fn the_receipt_names_r_s_driver_only_for_r_and_the_documented_build() {
     use super::driver_of;
-    assert_eq!(driver_of(&good(), R).unwrap(), "1".repeat(64));
+    assert_eq!(
+        driver_of(&good(), R).unwrap(),
+        ("1".repeat(64), "1".repeat(64))
+    );
     assert!(driver_of(&good(), &"f".repeat(40)).is_err());
     let mut other = good();
     other.driver.command.pop();
@@ -1054,12 +1057,21 @@ thread 'json::tests::nested' panicked at src/json.rs:9:5
     not_tested(&verdicts(&receipt).0, "printed no test result");
 }
 
-/// Fix round, SHOULD_FIX 9: schema 3 values have their forms: a SHA-256 for the driver, the
+/// Fix round, SHOULD_FIX 9: schema 4 values have their forms: a SHA-256 for the driver, the
 /// runner's own run identity, and volumes only on P18-L08's run, as one of two words.
 #[test]
-fn schema_3_values_have_their_forms() {
+fn schema_4_values_have_their_forms() {
     let text = render(&good());
+    let mut unrecorded = good();
+    unrecorded.driver.inputs = Err("no record".into());
+    let read = parse(&render(&unrecorded)).unwrap();
+    assert_eq!(read.driver.inputs, Err("no record".to_owned()));
     for (from, to) in [
+        (
+            format!("\"inputs\":\"{}\"", "1".repeat(64)),
+            "\"inputs\":\"1111\"".to_owned(),
+        ),
+        (format!(",\"inputs\":\"{}\"", "1".repeat(64)), String::new()),
         (
             format!("\"sha256\":\"{}\"", "1".repeat(64)),
             "\"sha256\":\"1111\"".to_owned(),

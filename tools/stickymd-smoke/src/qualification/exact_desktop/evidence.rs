@@ -118,7 +118,7 @@ mod tests {
         for path in [
             "dist/evidence/module-success/resources-window.json",
             "dist/evidence/module-success/evidence/resources-window-fixture.json",
-            crate::qualification::workspace_tests::RECEIPT,
+            crate::qualification::workspace_prerequisite::RECEIPT,
             crate::cli::ResourceModule::Window.receipt(),
         ] {
             let output = root.join(path);

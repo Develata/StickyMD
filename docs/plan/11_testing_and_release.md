@@ -193,8 +193,9 @@ docs/acceptance-cases/phase-XX.md
 - PR 比较 base commit 与实际被 checkout 的 merge commit；push 比较 before commit 与
   当前 checkout。完整 SHA、Git 对象存在性及比较结果必须验证；无基线、零 SHA、对象缺失、
   比较失败、非 UTF-8 路径或无法识别的路径一律回退完整入口。删除和重命名覆盖旧、新归属。
-- Cargo manifest/lock、toolchain、共享构建配置、CI/workflow/规划器、authority/验收合同变化
-  选择全部。纯说明/报告文档仍运行 fmt 与治理检查；未知文件不能因扩展名或目录相似被忽略。
+- Cargo manifest/lock、toolchain、共享构建配置、CI/workflow/规划器、authority 变化选择全部。只改 `docs/plan/`、
+  `docs/acceptance-cases/`（`AGENTS.md` 除外）时运行 fmt、治理检查和验证工具的测试与 lint，因为工具测试比对这些文档
+  （USER 批准 2026-12-25）。纯说明/报告文档仍运行 fmt 与治理检查；未知文件不能因扩展名或目录相似被忽略。
   模块/依赖注册与 Cargo 事实不一致时回退原完整 `all --ci`，不能以旧注册表遗漏新 crate。
 - 所选模块运行既有 tests 与 headless Release performance；适用的 Windows Clippy、Release
   build/native-runtime gate、Linux portable-core 与依赖政策检查由同一计划给出。
@@ -273,12 +274,12 @@ C 与 D 在同一候选 SHA 收口：`ApplicationHandler` 依赖 `AppSession`，
 - **产品输入指纹**：`stickymd-package app-inputs` 在仓库根目录对能进入 `build-app.sh` 所建 app 的全部 tracked 文件计算，与功能模块指纹共用同一算法，
   根 `Cargo.toml` 与 `Cargo.lock` 的发布版本同样规范化。指纹写进 bundle，所以计算它的代码在打包 crate 中，是两个平台的构建输入（#platform-artifact-reuse）；
   `mac-ledger` 与 `mac-gui` 读取与比对它时调用同一实现。除列为不能进入 app 的目录与文件（Windows 宿主、`tools/`、`docs/`、`.github/`、`experiments/`、
-  根 `tests/`、`assets/`、`dist/`、根目录的说明文档与 `deny.toml`）外，任何文件都是输入；新文件只会导致重跑，不会导致误复用。
+  根 `tests/`、`assets/`、`dist/`、根目录的说明文档与 `deny.toml`，以及只含测试的文件（#module-success-ledger，USER 批准 2026-12-25））外，任何文件都是输入；新文件只会导致重跑，不会导致误复用。
 - **构建身份**：指纹最后接上目标 `aarch64-apple-darwin`、`--release --locked`、`cargo -V`、`rustc -vV`、`xcode-select -p`、SDK 路径与版本、
   `clang --version`、`ld -v`。
 - **干净的构建环境**：`build-app.sh` 在仓库根目录、以只含 `HOME` 与固定 `PATH`（先系统目录，链接驱动因此是系统的 `cc`，再接调用者 `cargo` 所在目录）的环境
   计算指纹并构建，所以调用者的其他环境变量进不了构建。仓库之外存在 Cargo 会合并的配置文件（各级祖先目录与 Cargo home 中的 `config`/`config.toml`）时，
-  `app-inputs` 拒绝；Cargo home 按脚本以参数传入的 `HOME` 定位，Cargo 配置的 `[env]` 改不了它。需要非空的 `HOME`；
+  `app-inputs` 拒绝；Cargo home 按脚本以参数传入的 `HOME` 定位，Cargo 配置的 `[env]` 改不了它。仓库根的 `.cargo/config`、`.cargo/config.toml` 存在却未进 Git 索引（包括被忽略的）时同样拒绝；相对的 Cargo home 相对仓库根解析。需要非空的 `HOME`；
   直接调用 `app-inputs` 时，`RUSTFLAGS`、`RUSTC` 与各种 wrapper、`CARGO_PROFILE_*`、`CARGO_BUILD_*`、`CARGO_TARGET_*`、`CARGO_RESOLVER_*`、
   `MACOSX_DEPLOYMENT_TARGET`、`SDKROOT`、C 工具链的 `CC`/`CFLAGS`/`LDFLAGS` 等变量也会被拒绝。
 - **信任假设（不进指纹的输入）**：
@@ -289,8 +290,15 @@ C 与 D 在同一候选 SHA 收口：`ApplicationHandler` 依赖 `AppSession`，
 - **写入 bundle**：`build-app.sh` 先算指纹，以固定的 `--target-dir` 构建并从同一目录复制可执行文件，生成 Info.plist（指纹写进 `StickyMDInputs`）后再算一次，
   两次不同即拒绝，相同才签名。两次检查之间被改动又改回的输入无法发现。
 
-- **记录**：账本只追加。每次追加都在排他锁下读取、校验，再原子发布，公共证据写入口不得写入账本目录。`record` 从同一次读取的证据字节中，记下一次运行的每一行，连同以下身份：app 的产品输入指纹（`mac-gui` 从 bundle 读出写进证据）、驱动的 SHA-256（由 `mac-gui` 写进证据；运行期间不得替换驱动）、虚拟机的 `sw_vers`，以及运行者传入的镜像 digest；app 可执行文件与 bundle 清单的 SHA-256 一并记下，只供审计。一个 digest 只能对应一个系统版本。`record` 只登记在虚拟机中跑完的运行（证据为 schema 2，且 `finished` 为真：驱动在最后一行结束后才写 `true`，检查点与被取消、因异常或清理失败而中止的运行都写 `false`；更早的证据不能登记，要重跑，不得手工补写；`hv_vmm_present` 为 1，且未用 `--allow-host`），每行的结论须与它的各项检查一致（有 FAIL 即 FAIL，否则有未测或没有检查即 NOT_TESTED，全部通过才 PASS）；同一份证据的同一行不登记两次。启动产品进程之前的错误（会话目录、复制 bundle、副本的可执行文件或 bundle 清单与证据不符、写入夹具）不是产品结果：该行为 `NOT TESTED`，运行不标 `finished`，所以 `record` 不登记它；产品进程启动之后的失败，包括窗口始终没有出现，仍是产品的 FAIL（整门复审 D2：否则一次复制失败就能在候选字节上留下人工行的 FAIL，而它不能撤销）。在这条规则之前构建的驱动把这类错误记成 `execution` FAIL 并标 `finished`；`record` 按那些驱动固定的报错文字（`ditto` 失败、副本的可执行文件 SHA-256 变了、副本的 bundle 清单变了）认出它们，同样不登记（整门复审第二轮 R2-1）。墙钟的开始时间不能证明两次运行的先后（会被校时改变），所以账本不按时间排序，复用规则也不依赖先后（见下条）。账本里的摘要按不区分大小写读取。
-- **复用**：`plan` 只读账本，不启动被测程序，需要传入目标虚拟机运行前的 `sw_vers`。某行在账本里已有 PASS，且产品输入指纹、驱动、镜像、系统四项与当前完全一致时，复用这次 PASS；只看最近的一次 PASS：同一身份下这一行记过任何 FAIL 或 NOT_TESTED，或有任何一次 PASS 被 USER 撤销（都不论先后）时，不复用，该行列入要运行的清单，也不回退去复用更早的 PASS。被撤销的 PASS 与 FAIL 同样处理：导入顺序和墙钟都不能证明哪次运行在撤销之后，所以重新导入同一次运行改写过字节的证据、或撤销之后才登记的较早运行，都不能恢复复用。因此同一身份下失败过或被撤销过的行，直到身份改变之前每次都重跑（I01–I03 与 R03 只看本批，在新批次重跑）；历史记录保留；这次 PASS 记录的 app 字节与当前不同时，作为审计信息列出。没有产品输入指纹的 app 或记录（指纹引入之前的）不参与复用。其余行列入要运行的 `--only` 清单。FAIL 与 NOT_TESTED 从不复用。
+- **记录**：账本只追加。每次追加都在排他锁下读取、校验，再原子发布，公共证据写入口不得写入账本目录。`record` 从同一次读取的证据字节中，记下一次运行的每一行，连同以下身份：app 的产品输入指纹（`mac-gui` 从 bundle 读出写进证据）、驱动的 SHA-256（由 `mac-gui` 写进证据；运行期间不得替换驱动）与按它查得的驱动输入指纹（见下条）、虚拟机的 `sw_vers`，以及运行者传入的镜像 digest；app 可执行文件与 bundle 清单的 SHA-256 一并记下，只供审计。一个 digest 只能对应一个系统版本。`record` 只登记在虚拟机中跑完的运行（证据为 schema 2，且 `finished` 为真：驱动在最后一行结束后才写 `true`，检查点与被取消、因异常或清理失败而中止的运行都写 `false`；更早的证据不能登记，要重跑，不得手工补写；`hv_vmm_present` 为 1，且未用 `--allow-host`），每行的结论须与它的各项检查一致（有 FAIL 即 FAIL，否则有未测或没有检查即 NOT_TESTED，全部通过才 PASS）；同一份证据的同一行不登记两次。启动产品进程之前的错误（会话目录、复制 bundle、副本的可执行文件或 bundle 清单与证据不符、写入夹具）不是产品结果：该行为 `NOT TESTED`，运行不标 `finished`，所以 `record` 不登记它；产品进程启动之后的失败，包括窗口始终没有出现，仍是产品的 FAIL（整门复审 D2：否则一次复制失败就能在候选字节上留下人工行的 FAIL，而它不能撤销）。在这条规则之前构建的驱动把这类错误记成 `execution` FAIL 并标 `finished`；`record` 按那些驱动固定的报错文字（`ditto` 失败、副本的可执行文件 SHA-256 变了、副本的 bundle 清单变了）认出它们，同样不登记（整门复审第二轮 R2-1）。墙钟的开始时间不能证明两次运行的先后（会被校时改变），所以账本不按时间排序，复用规则也不依赖先后（见下条）。账本里的摘要按不区分大小写读取。
+- **复用**：`plan` 只读账本，不启动被测程序，需要传入目标虚拟机运行前的 `sw_vers`。某行在账本里已有 PASS，且产品输入指纹、驱动输入指纹、镜像、系统四项与当前完全一致时，复用这次 PASS；只看最近的一次 PASS：这一行在同一产品输入指纹、镜像与系统下，由当前驱动二进制或任何记录显示由同一驱动输入构建的二进制（借出这次 PASS 的也在其中；
+  它们没有记下输入指纹的记录同样算）记过任何 FAIL 或 NOT_TESTED，或有任何一次 PASS 被 USER 撤销（都不论先后）时，不复用，该行列入要运行的清单，也不回退去复用更早的 PASS。被撤销的 PASS 与 FAIL 同样处理：导入顺序和墙钟都不能证明哪次运行在撤销之后，所以重新导入同一次运行改写过字节的证据、或撤销之后才登记的较早运行，都不能恢复复用。因此同一身份下失败过或被撤销过的行，直到身份改变之前每次都重跑（I01–I03 与 R03 只看本批，在新批次重跑）；历史记录保留；这次 PASS 记录的 app 字节与当前不同时，作为审计信息列出。没有产品输入指纹的 app 或记录（指纹引入之前的）不参与复用。其余行列入要运行的 `--only` 清单。FAIL 与 NOT_TESTED 从不复用。
+- **驱动输入指纹**（实现规则）：驱动的身份是构建它的输入，不是它的字节。它覆盖该次构建的 Cargo dep-info 所列的全部本地文件
+  （除去 CI 规划器），全部 `Cargo.toml`、`Cargo.lock`、`.cargo/config.toml`、`rust-toolchain.toml`，以及工具链与 Xcode 工具版本和构建命令；
+  环境变量按产品输入指纹的规则拒绝；仓库外的 Cargo 配置（上级目录与 Cargo home）以内容记入，它们指向的程序按可信处理；其中任何位置出现 `include` 或反斜杠的拒绝（不解析 TOML，宁可多拒）。仓库根的
+  `.cargo/config` 与 `.cargo/config.toml` 在磁盘上存在却未进 Git 索引时，app 与驱动的指纹都拒绝。它只在从干净检出构建驱动时取得（`release macos-source-tests` 第 6 步，或
+  `mac-ledger driver`），按二进制的 SHA-256 记在 `dist/evidence/mac-gui-ledger/drivers/`。没有这条记录的驱动没有输入指纹：它的 PASS
+  从不复用；它记下的 FAIL、NOT_TESTED 与被撤销的 PASS 按下条的复用规则照样阻止复用。同一个二进制的记录不被另一组输入覆盖：已记为别的指纹时记录失败。
 - **人工收据**：`receipt` 按行记录 USER 的确认，绑定 app 的产品输入指纹（app 可执行文件的 SHA-256 只供审计）；没有指纹的 app 不能记收据。指纹变了，收据不再成立，`plan` 会列出待重新确认的人工行。Mode 为 `Review` 的行同样以收据记录 USER 的判定，收据与 Agent 的判定记录绑定相同的字段（同一次运行的证据摘要、行与子项、所看画面的角色与哈希、判定标准的版本、对照）；账本记录这种收据之前，`receipt` 拒绝 Review 行，Review 行不能为 `MANUAL PASS`。I01–I03 与 R03 从不沿用：收据、运行结果与判定都只代表这一批验收。批次由 `--batch` 命名：运行的批次由 `mac-gui --batch` 在运行开始时写进证据，`record` 从证据读取，不能在登记时指定（旧运行因此不能被算作新一批）；收据的批次在 `receipt` 时指定。只有本批的结果计数：同批次内的补跑可以沿用，下一批即使四项身份相同也要重做；不给批次时这四行一律待做。V05 是 Windows 回归，收据在 Windows 回归报告里，不用 `mac-ledger receipt`。发布用的收据、waiver 与下载路径记录绑定候选 receipt 的摘要，
   见 #macos-readiness-check；本节的复用不读它们。
 - **R03 的输入 ZIP**（USER 2026-11-24，[M5 报告](../report/2026-11-24-m5-macos-readiness-check.md)“生产者改动”节）：`mac-gui --zip <ZIP>`
@@ -390,7 +398,7 @@ C 与 D 在同一候选 SHA 收口：`ApplicationHandler` 依赖 `AppSession`，
     证据不另记前一个时刻，仍为 schema 8。
   - V03 不由 `mac-resources` 判定：它要求同一批次中基线与新包交替运行 `mac-latency`，呈现器计数只在 `mac-latency` 的证据中，而
     `mac-latency` 是诊断，不进账本，也没有发布用的判定规则。
-- **自动化行**：验收表中 Mode 为 `Automated`、由 `mac-gui` 执行的行，只认账本里与当前产品输入指纹、驱动、镜像、系统四项一致的 PASS，不需要人工收据。P16-W12 的真实注销会结束图形会话，由 `mac-logout` 经 SSH 执行，未保存文本、导出对话框打开、保存失败三种情况各在一次新开机的虚拟机中运行，分别记为账本行 `W12-logout-text`、`W12-logout-dialog`、`W12-logout-fault`（USER 2026-11-19）；这三行与 `mac-gui` 的 W12 在同一身份下都有可复用的 PASS 时，W12 才算通过。指纹变了，这些行要在新身份下重新运行（`plan` 会列出）；还没有这样的 PASS 时状态为 `NOT TESTED`。
+- **自动化行**：验收表中 Mode 为 `Automated`、由 `mac-gui` 执行的行，只认账本里与当前产品输入指纹、驱动输入指纹、镜像、系统四项一致的 PASS，不需要人工收据。P16-W12 的真实注销会结束图形会话，由 `mac-logout` 经 SSH 执行，未保存文本、导出对话框打开、保存失败三种情况各在一次新开机的虚拟机中运行，分别记为账本行 `W12-logout-text`、`W12-logout-dialog`、`W12-logout-fault`（USER 2026-11-19）；这三行与 `mac-gui` 的 W12 在同一身份下都有可复用的 PASS 时，W12 才算通过。指纹变了，这些行要在新身份下重新运行（`plan` 会列出）；还没有这样的 PASS 时状态为 `NOT TESTED`。
 - **验收阶梯**（USER 批准 2026-11-19，[提案](../report/2026-11-19-macos-acceptance-ladder.md)）：每一行（必要时拆为子项）用下列第一个可行的方式判定。可行指它的检查能拒绝事先准备的坏样本；做不到的行留在 `Manual` / `NOT TESTED`，不硬转。
   1. 程序断言（`Automated`）；
   2. agent 在虚拟机里自行操作，依据辅助功能树、日志、文件与进程状态判定（`Agent`）；
@@ -433,7 +441,7 @@ C 与 D 在同一候选 SHA 收口：`ApplicationHandler` 依赖 `AppSession`，
 - **验收：** 见 `docs/acceptance-cases/phase-18.md`；自动化由 Rust CLI 持有，`tools/smoke/phase-18.ps1` 是稳定入口。与 Phase 16 一样，Phase 18 不进入
   Windows 的全阶段 readiness，只在点名时判定。
 - **每版的 macOS 发布证据**（候选收据、虚拟机运行、R03、下载路径、USER waiver）记在该版的候选报告与 ignored `dist/evidence/` 下，不写进验收矩阵：
-  `docs/acceptance-cases/` 下的任何改动都会使 Windows 全部资格化模块的收据失效（#module-success-ledger）。矩阵只记录 Phase 18 实现本身的验收。
+  `docs/acceptance-cases/` 下除状态单元格以外的任何改动都会使 Windows 全部资格化模块的收据失效（#module-success-ledger）。矩阵只记录 Phase 18 实现本身的验收。
 
 | 里程碑 | 交付 | 出口 |
 | --- | --- | --- |
@@ -509,7 +517,8 @@ R03 与资源行的生产者改动按同一 Resolution 另开分支落地（#pha
   6. 在 R 上构建 `mac-gui` 驱动：`CARGO_PROFILE_RELEASE_PANIC=unwind cargo build --locked --release -p stickymd-smoke --target-dir target/macos-driver --message-format=json`，
      构建前清空 `target/macos-driver`，所以别的提交留下的构建缓存不能代替 R 的构建（修复轮 BLOCKER 1）；记下 Cargo 所报的那个 `stickymd-smoke`
      二进制的 SHA-256（第四次复审 BLOCKER 1）。字节取决于构建目录的路径（链接器的 UUID），目录固定，所以同一检出上重跑得到同一个驱动；虚拟机中的
-     `mac-gui` 运行用的就是这个文件。构建失败时记下原因，不影响源码测试的结论；
+     发布的 `mac-gui` 运行用这个文件（`--driver` 须是它）；同一驱动输入指纹的别的二进制跑出的历史记录也计入（#phase-16-macos-host）。构建失败时记下原因，不影响源码测试的结论。运行起止都是同一个干净提交、且构建前后读到的工具链与 Cargo 配置相同时，记下这个二进制的驱动输入指纹（#phase-16-macos-host）；
+     本次取得的指纹或记不下来的原因写进收据。记不下来只使它的 `mac-gui` PASS 不被计入；
   7. 再次读取源码身份，原子写 `dist/evidence/release-source-tests-macos.json` 后释放运行锁。
   运行器只设这些环境变量：为输出设 `CARGO_TERM_COLOR=never`；为第 3–5 步的每个 Cargo 进程设 `CARGO_TARGET_DIR=target/macos-source-tests`
   与 `CARGO_BUILD_BUILD_DIR=target/macos-source-tests/build`，并在第 3 步之前清空这个目录；第 6 步的驱动构建同样设
@@ -519,13 +528,13 @@ R03 与资源行的生产者改动按同一 Resolution 另开分支落地（#pha
   驱动仍在第 6 步自己的目录中构建。
   每个进程记下它怎样结束：退出码、被信号结束、没有启动、或启动后不能跟到结束（读管道出错时先结束子进程再
   等待它）。主运行已得出结果之后，P18-L08 卷报告的临时目录建不起来只记入 `problems`，已取得的结果照常写入收据（第四次复审）。
-- **收据（schema 3；schema 1 与 2 不迁移）：** `release_source`；`run`（本次运行的身份，与运行记录相同）；`host`（`sw_vers` 的产品名、版本与构建号，`uname -m`，`kern.hv_vmm_present`，`cargo -V`，
+- **收据（schema 4；schema 1、2 与 3 不迁移）：** `release_source`；`run`（本次运行的身份，与运行记录相同）；`host`（`sw_vers` 的产品名、版本与构建号，`uname -m`，`kern.hv_vmm_present`，`cargo -V`，
   `rustc -V`）；`start` 与 `end` 各为 `{head, clean}`；`command` 与 `exit`（退出码为数，否则为 `signal`、`not-started` 或 `unknown`）；`expected`（发现的测试二进制与文档测试，以包、种类与名字标识，不记路径）；
   `binaries`（每一项：目标、libtest 的 passed、failed、ignored、measured、filtered_out 与运行数，以及 `cases`：该目标清单中的每个测试的全名、是否列为
   ignored、运行打印的结果 `ok`/`failed`/`ignored`/`not-run`）；`explicit`（依次为 `same-key` 与 `P16-S06`，每项：门的条目、命令、测试名、该段归属的目标、
   计数、按名的结果、`listed`（规定的测试中，stickymd-mac 的二进制在任何运行之前自己的清单所列的那些）、`exit`，`same-key` 另记 `temporary_volume` 与
   `image_volume`，即测试测得的结果，没有测得时为 null，只有 `same-key` 可以不为 null，且只能是两个词之一）；`driver`（构建驱动的命令，与 `sha256`
-  （64 位十六进制）或构建失败的 `error` 二者之一）；`problems`（运行器无法确定的事）。`run` 须是运行器自己的形式（纳秒与进程号，以 `-` 相连）；
+  （64 位十六进制）加本次记下的 `inputs`（驱动输入指纹）或记不下来的 `inputs_error`，或只有构建失败的 `error`）；`problems`（运行器无法确定的事）。`run` 须是运行器自己的形式（纳秒与进程号，以 `-` 相连）；
   `binaries` 的 `counts` 在输出于汇总之前中断时为 null。整份严格解析，每个对象恰有这些字段（修复轮 SHOULD_FIX 9）。
 - **判定**（依次）：
   1. 身份：`release_source` 等于给出的 R，`start` 与 `end` 都是干净的 R，`command` 与两条显式运行的命令、测试名逐字等于规定值，主机为 macOS、arm64；
@@ -554,7 +563,7 @@ R03 与资源行的生产者改动按同一 Resolution 另开分支落地（#pha
      和 `plan` 同样校验，含一个镜像只对应一个系统；账本、锁与收据的路径不得是符号链接，检查路径时除不存在外的任何错误都使核对停止），两把锁一直持到
      判定完成。收据或账本存在而其锁文件不存在时不读，连内容也不读：它不是在锁下写成的，收据为 `NOT TESTED`（在 R 上重跑），账本为错误（第三次复审
      B5）；收据只在运行记录存在、且收据的 `run` 等于其中的身份时才读入，否则为 `NOT TESTED`（第四次复审 BLOCKER 2）。R 的驱动是收据所记、在 R 上
-     构建的那个：收据属于 R（判定 1 的身份）、构建命令为规定的命令、`--driver` 所给文件的 SHA-256 等于收据所记的，三者都成立时 `mac-gui` 行才认它的组，
+     构建的那个：收据属于 R（判定 1 的身份）、构建命令为规定的命令、`--driver` 所给文件的 SHA-256 等于收据所记的、收据记有驱动输入指纹且该二进制的输入记录仍是这个指纹，都成立时 `mac-gui` 行才认它的组，
      否则没有一组能使 `mac-gui` 行 PASS（第四次复审 BLOCKER 1）；
   3. 经 resolver 取得候选：除每个暂存文件与 receipt 相符外，暂存的 checksum 文件须恰好列出 receipt 中 ZIP 与 SBOM 的摘要，暂存的 ZIP 本身须通过包检查，
      其中的 bundle、可执行文件、产品输入指纹、签名方式与构建来源须等于 receipt，包检查算出的 ZIP 摘要须等于 receipt 中的，SBOM 须描述 ZIP 中的成员；
@@ -590,9 +599,10 @@ R03 与资源行的生产者改动按同一 Resolution 另开分支落地（#pha
   - 人工行，发布用 USER 收据或 waiver：W01、W05、W06、I01–I03、F01、V04；
   - 资源行：R01、R02 由账本中候选字节上的 `mac-resources` PASS 判定（账本判定同 `mac-gui` 行）；V03 见“尚无来源的行”；
   - R03 是门的单独一类；P01 由“包完整性”一类承担；W15、W16、V05 是 Windows 回归，不属于 macOS 发布门。
-- **账本判定：** 只看可执行文件与 bundle 清单两项摘要都等于候选的记录，按驱动、镜像与系统分组；产品输入指纹不参与分组（字节相同则指纹相同，记录也
-  可能没有它）。只有驱动的 SHA-256 等于 R 的驱动（`--driver` 所给、且为 R 上源码测试的运行所构建的那个，见核对程序第 2 步）的组能使一行 PASS（与
-  `mac-ledger plan` 只为当前驱动复用 PASS 相同；USER 2026-11-24；第四次复审 BLOCKER 1），
+- **账本判定：** 只看可执行文件与 bundle 清单两项摘要都等于候选的记录，按驱动输入指纹（没有记录时为二进制）、镜像与系统分组；产品输入指纹不参与分组（字节相同则指纹相同，记录也
+  可能没有它）。只有驱动输入指纹等于收据所记指纹的组能使一行 PASS（`--driver` 须是 R 上源码测试的运行所构建的那个文件，见核对程序第 2 步；组内的历史证据
+  可以出自同一输入指纹的别的二进制，失败与撤销按 #phase-16-macos-host 的复用规则同样阻止；与
+  `mac-ledger plan` 只为当前驱动输入复用 PASS 相同；USER 2026-11-24；第四次复审 BLOCKER 1），
   `FAIL` 不论驱动都算。一行所需的各行（W12 为它与三条注销行，其他行为它自己）先在每一组内一起判定：某一组中每一行都有 PASS 且没有 FAIL、NOT_TESTED 或被撤销
   的 PASS，这一行才 PASS（先后无法证明，与 #phase-16-macos-host 的复用规则相同）；没有这样的组而某一组中有一行失败时为 `FAIL`；其余为 `NOT TESTED`。
   任何为 `NOT TESTED` 的行，只要这一行或它所需的行在候选字节上（不论哪个身份）记下过 `FAIL`，即为 `FAIL`，waiver 不再考虑；人工行在收据之前同样先看
@@ -737,6 +747,10 @@ AGENT PASS       仅限 Phase 16 矩阵：两名 agent 依同一身份下同一�
 NOT TESTED       人工项或 Agent 行尚未完成，或只有一次性/不可重复记录
 BLOCKED          自动化或人工验证已知失败，或环境阻止执行
 ```
+
+状态单元格只含状态词，之后可附指向 `docs/report/` 下报告的 Markdown 链接（目标为 `../report/<名>.md`，链接文字不超过
+40 个字符）。运行结果写入 `docs/report/`，矩阵只改状态与链接（USER 批准 2026-12-25）。`MANUAL PASS` 须在
+Evidence 单元格引用 `receipt:`，或在状态后附报告链接，使记录结果时不必改动 Evidence（实现规则）。
 
 禁止使用模糊的 `PASS`、`CONDITIONAL` 或模块存在来代替验收证据。一次性终端命令、
 未提交脚本、主观观察、旧 commit 收据均不能把人工项从 `NOT TESTED` 提升为 PASS。
@@ -1189,7 +1203,7 @@ macOS 集合与 Windows 完全分开：独立的 workflow、run、checksum 文�
     Source Freeze 上原样重新 Promote 得到同一 receipt，按其摘要绑定的人工观察日志仍可用。
   - 沿用时另写 `dist/evidence/release-reuse-<platform>.json`：平台、S、R、两侧指纹与算法版本，以及（Windows）candidate receipt 的摘要。
 - **沿用后：** 沿用只保留发布字节与候选身份。模块证据按当前 Qualification Module Fingerprint 判定，人工观察按当前人工上下文判定，
-  exact-byte 门按当前规则在同一份字节上重跑。例如只改验收矩阵的提交：两侧产物都可以沿用，但 Windows 全部模块的收据失效（#module-success-ledger）。
+  exact-byte 门按当前规则在同一份字节上重跑。例如改动验收矩阵定义（状态单元格以外内容）的提交：两侧产物都可以沿用，但 Windows 全部模块的收据失效（#module-success-ledger）。
   沿用时模块证据记下的运行提交（Runtime、Performance 的 `commit`，G3–G5 的 `harness_commit`）是 R 而不是 S：它等于 S 或能按同一判定沿用 S，
   就与该候选对应。readiness 还要求沿用记录在 S≠R 时存在、在 S=R 时不存在，且与 Promote 会写出的字节相同。
 - **来源证明：** 发布说明为每个平台写明构建来源提交、run 与 attempt。晋升 workflow 签发的证明来自它自己的运行（OIDC 中的 workflow ref 与 SHA），
@@ -1217,7 +1231,9 @@ core），以及任何编辑或偏好变化之后的持久化（autosave、自�
 决定 evidence 能否被接受的规则（模块 evidence 合同、注册表、账本与记录格式）属于全局输入；只展示或汇总
 已有判定的工具代码（状态报告与 release readiness 汇总）不是任何功能模块的输入，由工具自身测试与 CI 覆盖。
 
-功能模块指纹（v2）对两类文件做发布版本规范化，其余输入仍逐字节参与：根 `Cargo.toml` 去掉
+功能模块指纹（v3）对两类文件做发布版本规范化；验收文档中，受限语法接受的矩阵行若 Status 单元格为词表值
+（可附 `docs/report/` 链接），该单元格不参与（USER 批准 2026-12-25；正文、其他表格、其他单元格、不合词表的
+状态单元格与不合受限语法的整个文件逐字节参与，实现规则）。其余输入仍逐字节参与。版本规范化的两类文件：根 `Cargo.toml` 去掉
 `[workspace.package]` 唯一的 `version` 行；`Cargo.lock` 去掉 workspace member（由 `[workspace].members`
 与各 member 的 `[package].name` 白名单确定，且 member 必须 `version.workspace = true`）对应、无 `source`、
 版本等于 workspace version 的 `version` 行。根 manifest、全部 member manifest 与被跟踪的 `Cargo.lock` 在
@@ -1232,7 +1248,16 @@ lock 与 manifest 版本不一致、lock 未被跟踪），两份文件都回退
 与 readiness 人工汇总）和 `tools/manual/` 指南，不是任何功能模块执行或读取的输入，不使功能模块失效（workspace
 tests 的身份仍覆盖这些代码；各证据写入方共用的人工存储保留路径与锁不在此列，仍是全部功能模块的输入）；
 其中由 governance 检查或打包读取的文件继续由 CI 选择与 exact-byte 门覆盖。`docs/plan/`、`docs/acceptance-cases/`
-因跨域约束仍对全部功能模块保守传播。
+除上述状态单元格外，仍因跨域约束对全部功能模块保守传播。
+
+只含测试的文件（实现规则）指 `apps/`、`crates/`、`tools/` 下名为 `tests.rs` 或 `*_tests.rs` 的 Rust 文件，以及
+crate 的 `tests/` 目录中的 Rust 文件（其下 `fixtures/` 除外）；行内 `#[cfg(test)]`、`shell_pins/`、测试支撑模块与
+fixture 不在其内。它们只是执行它们的模块的输入：Runtime、Performance；`stickymd-app` 的测试另属 G4（G4 虽只运行其中的窗口测试，却要编译整个测试程序，所以按 package 计）；
+`image_cache_saturation.rs` 另属资源模块；macOS 产品输入指纹不含它们。CI 规划器（`tools/stickymd-smoke/src/ci.rs` 与 `ci/`）与
+`.github/workflows/ci.yml`（视同规划器，USER 批准 2026-12-25）同样只是 Runtime、Performance 的输入。名称规则由编译器的记录核对：产品检查
+（#platform-artifact-reuse）重复发布构建时，发布闭包与 Windows 上验证工具的 dep-info 登记了这样的文件即失败。CI 的 macOS 任务运行治理检查（`phase 00`），macOS 发布闭包因此也在每次相关改动时核对
+（USER 批准 2026-12-25）。验证工具（`stickymd-smoke`）改动时该任务同时对它 lint 与测试，因为它只在 macOS 上编译的代码
+别处没有检查。
 
 成功记录存放在克隆级共享存储 `<git common dir>/stickymd/qualification-ledger/`，同一克隆的所有 linked
 worktree（包括每次发版新建的隔离 worktree）解析到同一位置；git 不可用时 fail closed，不退回私有存储。

@@ -146,6 +146,9 @@ pub(super) struct Sources {
 }
 
 pub(super) fn decompose(phase08: &str, plan09: &str) -> Result<Sources, String> {
+    // Statuses are results, not clauses: they are left out of every digest.
+    let phase08 =
+        &crate::acceptance_table::definition(phase08).unwrap_or_else(|| phase08.to_owned());
     let rows = phase08_manual_rows(phase08)?;
     let whole = phase08.lines().collect::<Vec<_>>().join("\n");
     let mut sections = vec![("phase08:document", rows.len(), digest(&whole))];
@@ -197,7 +200,7 @@ const SECTIONS: &[(&str, usize, &str)] = &[
     (
         "phase08:document",
         62,
-        "22f1339b177001b8a0795e6dc47f78269302de75bc8deda8fdbf0408d95ece3a",
+        "98207b71a9b0d5802b4cfb36b7e4a3f24118f32bc727c0c35a7b460622b4c652",
     ),
     (
         "plan09:dock",
@@ -228,68 +231,68 @@ const SECTIONS: &[(&str, usize, &str)] = &[
 
 /// The first 16 hex digits of each clause's digest: enough to name which source changed.
 const CLAUSES: &[(&str, &str)] = &[
-    ("P08-M01", "672baba44c61d75b"),
-    ("P08-M02", "1ae3c3621ce57e8a"),
-    ("P08-M03", "d2e68e72a0c73822"),
-    ("P08-M04", "d0916db02d57b91f"),
-    ("P08-M05", "aa12a332835ccbb7"),
-    ("P08-M06", "aab16b1eb1995d2b"),
-    ("P08-M07", "35b6839ced79c46f"),
-    ("P08-M08", "8872c6bbbc015e60"),
-    ("P08-M09", "a1717a48b17c603c"),
-    ("P08-M10", "343347f7769cbf6c"),
-    ("P08-M11", "d7d6b669d22b3c3f"),
-    ("P08-M12", "d7d5bd56ed9c2523"),
-    ("P08-M13", "d503c915b26437e3"),
-    ("P08-M14", "9ff197ad81f56792"),
-    ("P08-M15", "6b6814e72d06eedd"),
-    ("P08-D004", "eacdc051071b6b81"),
-    ("P08-D005", "2160408f20480842"),
-    ("P08-D006", "a2dd4644912d350c"),
-    ("P08-D007", "8dd6cda23d41c029"),
-    ("P08-D008", "4aa67b8009a38259"),
-    ("P08-D010", "bc908e90635b99fd"),
-    ("P08-D012", "2a2cd70933229867"),
-    ("P08-D013", "74b712a0efcb75fd"),
-    ("P08-D016", "a7d3865f7cda6999"),
-    ("P08-D020", "d5afaefc3f688ccf"),
-    ("P08-D021", "8dfc9ccfd828805e"),
-    ("P08-D022", "b4f8d6d9ead6615e"),
-    ("P08-D027", "720ef4537e843d74"),
-    ("P08-D028", "ebd901c91c2fbec6"),
-    ("P08-D031", "c7b1ca3c8f753079"),
-    ("P08-D039", "4093605f13759192"),
-    ("P08-D040", "314c48e97c509fb6"),
-    ("P08-D041", "7cd8f1e8c5ac8bb7"),
-    ("P08-D051", "e79509b630d36ec2"),
-    ("P08-D055", "a157b6667895e7a5"),
-    ("P08-D068", "82ea4eca9401a3db"),
-    ("P08-D070", "e908962d45d99b1e"),
-    ("P08-D084", "93f59dceaf080f5a"),
-    ("P08-D089", "cb70055818341764"),
-    ("P08-D117", "91204334fdb33e13"),
-    ("P08-D118", "647fff96ba4c8b14"),
-    ("P08-D119", "33d32afb9a7a2961"),
-    ("P08-D120", "2787335a7f090ddf"),
-    ("P08-D121", "e641be716aeef612"),
-    ("P08-D122", "870487392c365628"),
-    ("P08-D123", "4a73bb72932d1b81"),
-    ("P08-D124", "fbae05a7117de2d4"),
-    ("P08-D125", "01b96a302853d0e0"),
-    ("P08-D126", "532cf5fa2df78d8e"),
-    ("P08-D127", "876c52d089c0952c"),
-    ("P08-D128", "59a4a2e682a610ff"),
-    ("P08-D129", "f7b46f365d7a0472"),
-    ("P08-D130", "5a37e6c1562767b1"),
-    ("P08-D131", "707119b6b340a92c"),
-    ("P08-D132", "28d99f39044843d7"),
-    ("P08-D133", "a938b86d563e6606"),
-    ("P08-D134", "899ef03ce5987131"),
-    ("P08-D135", "b9bb33ff03da696b"),
-    ("P08-D136", "dfc476daff222c47"),
-    ("P08-D137", "ea3612fdc55920d5"),
-    ("P08-D138", "999b982347f35f5b"),
-    ("P08-D139", "c36afc02ab26808b"),
+    ("P08-M01", "7f5e5c46e11b3b39"),
+    ("P08-M02", "16150c51559b7033"),
+    ("P08-M03", "bb111ddcd968b7cc"),
+    ("P08-M04", "84cffe9c93fca5ee"),
+    ("P08-M05", "9473d26205c0108f"),
+    ("P08-M06", "98ab57646bc59c68"),
+    ("P08-M07", "5065fd2aca57873d"),
+    ("P08-M08", "2dd91d2c0fb4084a"),
+    ("P08-M09", "16fc0062ec431a36"),
+    ("P08-M10", "688833fe13714dc0"),
+    ("P08-M11", "27ebad45eaac3c87"),
+    ("P08-M12", "df30447b6ab444d5"),
+    ("P08-M13", "0f379a810c15122f"),
+    ("P08-M14", "b305c301a57be5ee"),
+    ("P08-M15", "bf888ce8299d30dd"),
+    ("P08-D004", "7da2da6329ae6d32"),
+    ("P08-D005", "0fbba2a7d254f58c"),
+    ("P08-D006", "3f0c16b580e27dff"),
+    ("P08-D007", "db0c2ab886c6f521"),
+    ("P08-D008", "3eceb6655e0a8d49"),
+    ("P08-D010", "1b150aa8f2bec0a9"),
+    ("P08-D012", "46c755eafee6e2cf"),
+    ("P08-D013", "cc6041fd82723700"),
+    ("P08-D016", "a6ce3f1435ee954e"),
+    ("P08-D020", "68c217772bc976e5"),
+    ("P08-D021", "35a3a81ff72fca1f"),
+    ("P08-D022", "2bf385ac04a6332c"),
+    ("P08-D027", "a3c66735f8f1f9a4"),
+    ("P08-D028", "9c5a19d69e943db6"),
+    ("P08-D031", "966ca9df99553eb8"),
+    ("P08-D039", "8b108e613d2e8af3"),
+    ("P08-D040", "ff5d747edb8ef90c"),
+    ("P08-D041", "d71806e8c4814058"),
+    ("P08-D051", "e76ebf1ba054074f"),
+    ("P08-D055", "e4e159326832b234"),
+    ("P08-D068", "78734f5f22dcd954"),
+    ("P08-D070", "d4f000ea6a38bcbe"),
+    ("P08-D084", "05f330ebb3f2bf4d"),
+    ("P08-D089", "d7c95ab05a51144c"),
+    ("P08-D117", "62ab8487e8ecf81a"),
+    ("P08-D118", "b3d35cd42a1a8398"),
+    ("P08-D119", "57d8527ae3d3b899"),
+    ("P08-D120", "54485597e21fca76"),
+    ("P08-D121", "a9517ab6a29dafb2"),
+    ("P08-D122", "7bd2bca9b5581ff4"),
+    ("P08-D123", "199a11afcf73d592"),
+    ("P08-D124", "f879c417d895cb2e"),
+    ("P08-D125", "bfdaf629b2c3af12"),
+    ("P08-D126", "12cbe1557af0e1ca"),
+    ("P08-D127", "34efbb1fe397dab0"),
+    ("P08-D128", "2e877ba0dbd48d94"),
+    ("P08-D129", "fbdb64bc86cfbae7"),
+    ("P08-D130", "6370b25af5f2a065"),
+    ("P08-D131", "295743982ac68994"),
+    ("P08-D132", "9fd6f012b3c599b7"),
+    ("P08-D133", "3a8f2f58e9821c9a"),
+    ("P08-D134", "fd7adf0d982cc538"),
+    ("P08-D135", "0b60dba448f15695"),
+    ("P08-D136", "6d2d37936cabb5ac"),
+    ("P08-D137", "fa354fd24e9b5f91"),
+    ("P08-D138", "fbbed51dc6acfb4a"),
+    ("P08-D139", "8323c6b09fc9b246"),
     ("plan09:esc-1", "ac84db188dfd4821"),
     ("plan09:esc-2", "6d0ae8703514693a"),
     ("plan09:esc-3", "b8d347d2ebee4204"),
@@ -473,4 +476,39 @@ fn table_cells_ignore_optional_outer_pipes() {
     assert_eq!(cells("| a | b |"), ["a", "b"]);
     assert_eq!(cells("a | b"), ["a", "b"]);
     assert_eq!(cells("| a | b"), ["a", "b"]);
+}
+
+/// A recorded result is not a clause: a status change and its report link leave every digest,
+/// and a change of the evidence in the same row does not.
+#[test]
+fn only_the_recorded_status_is_left_out_of_the_digests() {
+    let (phase08, plan09) = documents();
+    let row = phase08
+        .lines()
+        .find(|line| line.starts_with("| P08-M01 "))
+        .unwrap();
+    let (kept, status) = row
+        .trim_end()
+        .strip_suffix('|')
+        .unwrap()
+        .rsplit_once('|')
+        .unwrap();
+    let other = if status.trim() == "BLOCKED" {
+        "NOT TESTED"
+    } else {
+        "BLOCKED [run](../report/run.md)"
+    };
+    let recorded = phase08.replacen(row, &format!("{kept}| {other} |"), 1);
+    assert_ne!(recorded, phase08);
+    decompose(&recorded, &plan09)
+        .and_then(|sources| reviewed(&sources))
+        .unwrap();
+    let (start, evidence) = kept.rsplit_once('|').unwrap();
+    let redefined = phase08.replacen(row, &format!("{start}|{evidence}and more |{status}|"), 1);
+    assert_ne!(redefined, phase08);
+    assert!(
+        decompose(&redefined, &plan09)
+            .and_then(|sources| reviewed(&sources))
+            .is_err()
+    );
 }
