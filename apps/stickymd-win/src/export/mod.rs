@@ -162,9 +162,13 @@ pub fn export_snapshot(request: ExportRequest) -> Result<ExportCompletion, Expor
     // recoverable clutter rather than touching the extra entry.
     // The published folder is taken back only while the Markdown that names it did not arrive: a
     // publish that fails after the replacement has used the temporary up.
+    // Windows may also have taken the old Markdown away and not put the new one there. What was
+    // prepared is then the only copy, and it stays with its images (plan 05, code 1176).
+    let only_copy = result.as_ref().is_err_and(left_only_the_temporary);
     let abandoned = if !assets_published {
         staging.as_deref()
     } else if result.is_err()
+        && !only_copy
         && markdown_temporary
             .as_ref()
             .is_some_and(|temporary| fs::symlink_metadata(temporary).is_ok())
@@ -182,11 +186,23 @@ pub fn export_snapshot(request: ExportRequest) -> Result<ExportCompletion, Expor
         let _ = fs::remove_dir(folder);
     }
     if result.is_err()
+        && !only_copy
         && let Some(markdown_temporary) = &markdown_temporary
     {
         let _ = fs::remove_file(markdown_temporary);
     }
     result
+}
+
+const fn left_only_the_temporary(error: &ExportError) -> bool {
+    matches!(
+        error,
+        ExportError::MarkdownPublish(AtomicPublishError::Replace {
+            target_exists: false,
+            temporary_exists: true,
+            ..
+        })
+    )
 }
 
 fn create_unique_export_staging(parent: &Path) -> Result<PathBuf, ExportError> {
