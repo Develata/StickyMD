@@ -3,16 +3,16 @@
 //! plan_ref: docs/plan/08_assets_and_export.md#managed-vs-user-asset
 
 use std::fs::{File, OpenOptions};
-use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::{
-    FILE_DISPOSITION_INFO, FILE_RENAME_INFO, FileDispositionInfo, FileRenameInfo,
-    SetFileInformationByHandle,
+    FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle,
 };
+
+use super::atomic_file::rename_handle_no_replace;
 
 const GENERIC_READ_AND_DELETE: u32 = 0x8000_0000 | 0x0001_0000;
 const GENERIC_READ_WRITE_AND_DELETE: u32 = 0x8000_0000 | 0x4000_0000 | 0x0001_0000;
@@ -78,44 +78,7 @@ pub fn rename_open_file(
     _target_directory: &File,
     target: &Path,
 ) -> std::io::Result<()> {
-    let target = target.as_os_str().encode_wide().collect::<Vec<_>>();
-    let name_bytes = target
-        .len()
-        .checked_mul(std::mem::size_of::<u16>())
-        .and_then(|length| u32::try_from(length).ok())
-        .ok_or_else(|| std::io::Error::other("managed asset target path is too long"))?;
-    let file_name_offset = std::mem::offset_of!(FILE_RENAME_INFO, FileName);
-    let total_bytes = file_name_offset
-        .checked_add(name_bytes as usize)
-        .and_then(|length| length.checked_add(std::mem::size_of::<u16>()))
-        .ok_or_else(|| std::io::Error::other("managed rename buffer length overflow"))?;
-    let word = std::mem::size_of::<usize>();
-    let words = total_bytes.div_ceil(word);
-    let mut storage = vec![0usize; words];
-    let information = storage.as_mut_ptr().cast::<FILE_RENAME_INFO>();
-    // SAFETY: `storage` is usize-aligned, zero-initialized, and large enough for
-    // the fixed header, every UTF-16 code unit and a trailing NUL. `information`
-    // is used only while storage is live. The union's `ReplaceIfExists=false`
-    // field is the documented legacy
-    // FILE_RENAME_INFO disposition, and the synchronous API retains no pointer.
-    unsafe {
-        (*information).Anonymous.ReplaceIfExists = false;
-        (*information).RootDirectory = HANDLE::default();
-        (*information).FileNameLength = name_bytes;
-        std::ptr::copy_nonoverlapping(
-            target.as_ptr(),
-            (*information).FileName.as_mut_ptr(),
-            target.len(),
-        );
-        SetFileInformationByHandle(
-            HANDLE(file.as_raw_handle()),
-            FileRenameInfo,
-            information.cast(),
-            u32::try_from(total_bytes)
-                .map_err(|_| std::io::Error::other("managed rename buffer too large"))?,
-        )
-        .map_err(std::io::Error::other)
-    }
+    rename_handle_no_replace(file, target)
 }
 
 /// Mark the exact proven file handle for deletion on close.

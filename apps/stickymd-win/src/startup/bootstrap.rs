@@ -375,7 +375,7 @@ mod tests {
         fs::write(&paths.note_file, b"canonical").unwrap();
         let temporary = fs::File::create(&paths.note_tmp).unwrap();
         temporary
-            .set_len(crate::persistence::MAX_NOTE_LOAD + 1)
+            .set_len(stickymd_core::MAX_NOTE_BYTES + 1)
             .unwrap();
         let outcome = bootstrap(&paths).unwrap();
         assert_eq!(outcome.document.text(), "canonical");
@@ -419,7 +419,7 @@ mod tests {
     #[test]
     fn oversized_temporary_without_a_note_stops_after_moving_it_aside() {
         let (root, paths) = fixture();
-        let bytes = crate::persistence::MAX_NOTE_LOAD + 1;
+        let bytes = stickymd_core::MAX_NOTE_BYTES + 1;
         fs::File::create(&paths.note_tmp)
             .unwrap()
             .set_len(bytes)

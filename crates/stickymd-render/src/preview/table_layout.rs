@@ -32,7 +32,6 @@ pub(super) fn layout_table(
     scale: f32,
     selection_text: &mut SelectionText,
     formula_count: &mut usize,
-    theme: super::PreviewTheme,
     mut image_source: Option<&mut ImageRequests<'_>>,
     image_cache: &mut DecodedImageCache,
     image_band: (f32, f32),
@@ -74,7 +73,6 @@ pub(super) fn layout_table(
                 Align::Left,
                 &mut scratch,
                 &mut measured_formula_count,
-                theme,
                 image_source.as_deref_mut(),
                 image_cache,
                 (f32::MAX, f32::MAX),
@@ -134,7 +132,6 @@ pub(super) fn layout_table(
                 align,
                 selection_text,
                 formula_count,
-                theme,
                 image_source.as_deref_mut(),
                 image_cache,
                 // Offscreen columns retain metadata and source mapping only.

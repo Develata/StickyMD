@@ -933,6 +933,61 @@ mod phase8_window_tests {
         assert_eq!(hide_request(&effects), None);
     }
 
+    /// A save asked for over a conflict is never made, so a hide that waited for images or for an
+    /// earlier save would wait for good, with the input off.
+    #[test]
+    fn a_conflict_that_opens_while_a_hide_waits_ends_it_and_returns_the_input() {
+        for (waits_for_images, note_save_required, succeeded) in [
+            (true, true, true),
+            (true, false, true),
+            (false, true, true),
+            (false, false, true),
+            // The conflict itself answered the save.
+            (false, true, false),
+        ] {
+            let waiting = WindowGuardSnapshot {
+                window_focused: true,
+                asset_transaction_pending: waits_for_images,
+                note_save_required: true,
+                ..Default::default()
+            };
+            let mut coordinator = coordinator(StableVisibility::Floating);
+            coordinator.dispatch(WindowIntent::CloseRequested {
+                now_ms: 1,
+                guards: waiting,
+            });
+            let guards = WindowGuardSnapshot {
+                asset_transaction_pending: false,
+                conflict_or_recovery: true,
+                note_save_required,
+                ..waiting
+            };
+            let effects = coordinator.dispatch(if waits_for_images {
+                WindowIntent::PasteSettled { guards, now_ms: 2 }
+            } else {
+                WindowIntent::HideSaveCompleted {
+                    now_ms: 2,
+                    succeeded,
+                    guards,
+                }
+            });
+            assert!(!effects.contains(&WindowEffect::HideCancelled));
+            let state = coordinator.state();
+            assert_eq!(
+                state.visibility(),
+                VisibilityState::Presented(StableVisibility::Floating)
+            );
+            assert!(state.accepts_editor_mutation());
+            assert!(effects.contains(&WindowEffect::HideBlocked));
+            assert!(effects.contains(&WindowEffect::SetEditorInputEnabled(true)));
+            assert!(
+                !effects
+                    .iter()
+                    .any(|effect| matches!(effect, WindowEffect::RequestNoteSave(_)))
+            );
+        }
+    }
+
     #[test]
     fn recovery_or_conflict_blocks_hide_without_freezing_editor() {
         let mut coordinator = coordinator(StableVisibility::Floating);
@@ -1271,6 +1326,33 @@ mod phase8_window_tests {
                 WindowEffect::SetImeAllowed(true),
                 WindowEffect::SetEditorInputEnabled(true),
                 WindowEffect::QuitCancelled(QuitBarrier::NoteSave),
+            ]
+        );
+        assert_eq!(coordinator.state().lifecycle(), LifecycleState::Running);
+    }
+
+    #[test]
+    fn a_conflict_that_refuses_the_save_of_a_quit_blocks_it_as_a_conflict() {
+        let mut coordinator = coordinator(StableVisibility::Floating);
+        let dirty = WindowGuardSnapshot {
+            note_save_required: true,
+            ..Default::default()
+        };
+        coordinator.dispatch(WindowIntent::TrayQuitRequested { guards: dirty });
+        let effects = coordinator.dispatch(WindowIntent::QuitBarrierCompleted {
+            barrier: QuitBarrier::NoteSave,
+            succeeded: false,
+            guards: WindowGuardSnapshot {
+                conflict_or_recovery: true,
+                ..dirty
+            },
+        });
+        assert_eq!(
+            effects,
+            vec![
+                WindowEffect::SetImeAllowed(true),
+                WindowEffect::SetEditorInputEnabled(true),
+                WindowEffect::QuitBlocked,
             ]
         );
         assert_eq!(coordinator.state().lifecycle(), LifecycleState::Running);

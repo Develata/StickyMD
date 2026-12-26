@@ -39,6 +39,7 @@ impl ScrollApplication<'_> {
         // Whether the driver actually moved: a driver at its end that does not move leaves its
         // peer where it is, so the Preview in its end room is not pulled back (plan 09).
         let mut source_moved = false;
+        let preview_before = *self.preview_y;
         match driver {
             ScrollPane::Source => {
                 if let Some(source) = &mut self.source {
@@ -72,9 +73,8 @@ impl ScrollApplication<'_> {
                 }
             }
         }
-        let sync = mode == ViewMode::Split
-            && sync_enabled
-            && (driver == ScrollPane::Preview || source_moved);
+        let preview_moved = *self.preview_y != preview_before;
+        let sync = mode == ViewMode::Split && sync_enabled && (preview_moved || source_moved);
         if sync
             && let (Some(frame), Some(source)) =
                 (self.frame.filter(|_| preview_current), &mut self.source)
@@ -92,7 +92,7 @@ impl ScrollApplication<'_> {
                 }
             }
         }
-        driver == ScrollPane::Preview || sync
+        preview_moved || sync
     }
 }
 

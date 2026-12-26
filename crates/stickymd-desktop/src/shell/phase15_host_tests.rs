@@ -567,6 +567,7 @@ fn topology_change(app: &mut HeadlessApp, now_ms: u64) {
 fn phase15_a_topology_change_during_a_drag_reports_nothing() {
     let mut app = fixture("start");
     start_native_drag(&mut app);
+    app.host.take_calls();
     topology_change(&mut app, 10);
     let flow = app.app.window_flow.as_ref().unwrap();
     assert_eq!(flow.state().pending_placement_id(), None);

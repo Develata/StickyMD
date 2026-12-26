@@ -64,18 +64,19 @@ impl InstanceGuard {
             return Err(InstanceError::Lock(error));
         }
         // Holding the lock proves no other copy owns this path, so a socket there is stale. Any
-        // other kind of entry is left alone, and this copy runs without the wake listener.
+        // other kind of entry is left alone. Without a socket, whatever the reason, this copy runs
+        // without the wake listener: the lock alone keeps it the only one (plan 05).
         let socket_path = socket_path.filter(|path| match entry_at(path) {
             Some((_, true)) => std::fs::remove_file(path).is_ok(),
             Some((_, false)) => false,
             None => true,
         });
-        let listener = match &socket_path {
-            Some(path) => Some(UnixListener::bind(path).map_err(InstanceError::Socket)?),
-            None => None,
-        };
+        let listener = socket_path
+            .as_deref()
+            .and_then(|path| UnixListener::bind(path).ok());
         let bound = socket_path
             .as_deref()
+            .filter(|_| listener.is_some())
             .and_then(entry_at)
             .map(|(identity, _)| identity);
         Ok(InstanceDisposition::Primary(Self {

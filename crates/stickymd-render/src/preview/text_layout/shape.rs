@@ -4,20 +4,13 @@
 use cosmic_text::{Buffer, LayoutLine, LayoutRun};
 
 pub(super) struct TextShape {
-    lines: ShapedLines,
+    /// One entry for each logical line. Only this module reads them, through [`TextShape::run`].
+    lines: Vec<OwnedLine>,
     pub(super) rows: Vec<TextLayoutRow>,
     pub(super) max_glyph_y_offset: f32,
     /// How far below the first row's top a row of its text alone would start: zero unless an
     /// object taller than the text lowers the first row's baseline.
     pub(super) first_line_box_top: f32,
-}
-
-/// Where the laid-out rows live. Only this module reads them, through [`TextShape::run`].
-enum ShapedLines {
-    /// Text laid out by a cosmic-text buffer.
-    Buffer(Buffer),
-    /// Text laid out around atomic objects (`inline_objects`), one entry per logical line.
-    Owned(Vec<OwnedLine>),
 }
 
 pub(super) struct OwnedLine {
@@ -45,7 +38,9 @@ impl TextLayoutRow {
 }
 
 impl TextShape {
-    pub(super) fn new(buffer: Buffer) -> Self {
+    /// What `buffer` laid out. The buffer itself also holds the shaping it wrapped the rows from
+    /// and the attributes of the text, about as much again, which nothing asks for later.
+    pub(super) fn new(buffer: &Buffer) -> Self {
         // Cosmic Text owns all glyph geometry. Derive the paint margin once in
         // O(glyphs), then build fixed-width row locators in O(visual rows).
         let max_glyph_y_offset =
@@ -76,8 +71,17 @@ impl TextShape {
                 Some(row)
             })
             .collect();
+        let lines = buffer
+            .lines
+            .iter()
+            .map(|line| OwnedLine {
+                text: line.text().to_owned(),
+                rtl: line.shape_opt().is_some_and(|shape| shape.rtl),
+                layout: line.layout_opt().cloned().unwrap_or_default(),
+            })
+            .collect();
         Self {
-            lines: ShapedLines::Buffer(buffer),
+            lines,
             rows,
             max_glyph_y_offset,
             first_line_box_top: 0.0,
@@ -97,7 +101,7 @@ impl TextShape {
                 .flat_map(|layout| &layout.glyphs),
         );
         Self {
-            lines: ShapedLines::Owned(lines),
+            lines,
             rows,
             max_glyph_y_offset,
             first_line_box_top,
@@ -106,28 +110,12 @@ impl TextShape {
 
     /// `row` as cosmic-text draws it, or `None` when it names no laid-out line.
     pub(super) fn run(&self, row: &TextLayoutRow) -> Option<LayoutRun<'_>> {
-        let (text, rtl, layout) = match &self.lines {
-            ShapedLines::Buffer(buffer) => {
-                let line = buffer.lines.get(row.logical_line)?;
-                (
-                    line.text(),
-                    line.shape_opt()?.rtl,
-                    line.layout_opt()?.get(row.layout_row)?,
-                )
-            }
-            ShapedLines::Owned(lines) => {
-                let line = lines.get(row.logical_line)?;
-                (
-                    line.text.as_str(),
-                    line.rtl,
-                    line.layout.get(row.layout_row)?,
-                )
-            }
-        };
+        let line = self.lines.get(row.logical_line)?;
+        let layout = line.layout.get(row.layout_row)?;
         Some(LayoutRun {
             line_i: row.logical_line,
-            text,
-            rtl,
+            text: &line.text,
+            rtl: line.rtl,
             glyphs: &layout.glyphs,
             decorations: &layout.decorations,
             line_y: row.baseline,
@@ -135,14 +123,6 @@ impl TextShape {
             line_height: row.height,
             line_w: layout.w,
         })
-    }
-
-    #[cfg(test)]
-    pub(super) fn buffer_mut(&mut self) -> &mut Buffer {
-        match &mut self.lines {
-            ShapedLines::Buffer(buffer) => buffer,
-            ShapedLines::Owned(_) => panic!("this text was laid out around objects"),
-        }
     }
 }
 

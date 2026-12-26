@@ -7,6 +7,8 @@
 
 use std::fmt;
 
+use stickymd_core::{DocumentError, MAX_NOTE_BYTES};
+
 use super::timed::MessageClass;
 use crate::flow::window::state::QuitBarrier;
 use crate::flow::{ClipboardError, EditorFlowError};
@@ -41,6 +43,8 @@ pub enum Notice {
     HideNeedsDecision,
     QuitNeedsDecision,
     BlockedLinkScheme,
+    /// The edit would make the note larger than the program loads (plan 05 #note-size-limit).
+    NoteTooLarge,
 
     // Reminder, a failure the user can retry at once.
     MoveResizeFailed(String),
@@ -128,6 +132,7 @@ impl Notice {
             | Self::HideNeedsDecision
             | Self::QuitNeedsDecision
             | Self::BlockedLinkScheme
+            | Self::NoteTooLarge
             | Self::MoveResizeFailed(_)
             | Self::OpacityPreviewFailed(_)
             | Self::PlacementMissed(_)
@@ -186,6 +191,7 @@ impl Notice {
         match error {
             EditorFlowError::Clipboard(error) => Self::clipboard_failure(error),
             EditorFlowError::SearchRangeMismatch => Self::SearchReplaceFailed,
+            EditorFlowError::Document(DocumentError::TooLarge) => Self::NoteTooLarge,
             EditorFlowError::Document(_) | EditorFlowError::SemanticConversion(_) => {
                 Self::EditFailed(error.to_string())
             }
@@ -245,6 +251,9 @@ impl fmt::Display for Notice {
             Self::HideNeedsDecision => f.write_str("恢复或外部冲突未解决，窗口不会隐藏。"),
             Self::QuitNeedsDecision => f.write_str("退出前必须先解决恢复或外部修改冲突。"),
             Self::BlockedLinkScheme => f.write_str("链接使用了不支持的协议，未打开。"),
+            Self::NoteTooLarge => {
+                write!(f, "编辑未执行：便签最多 {} MiB。", MAX_NOTE_BYTES >> 20)
+            }
 
             Self::MoveResizeFailed(error) => write!(f, "无法开始窗口拖动或缩放：{error}"),
             Self::OpacityPreviewFailed(error) => write!(f, "无法预览透明度：{error}"),

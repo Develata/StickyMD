@@ -22,6 +22,8 @@ pub enum DocumentError {
     },
     #[error("the text to be replaced no longer matches the recorded delta")]
     DeletedTextMismatch,
+    #[error("the note's file would be larger than the program loads")]
+    TooLarge,
     #[error("document generation space is exhausted")]
     GenerationExhausted,
     #[error("persisted generation is ahead of the current document")]

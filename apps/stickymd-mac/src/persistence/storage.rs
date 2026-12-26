@@ -9,8 +9,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use stickymd_app::flow::{NoteObservation, PublishVerdict, guarded_publish_verdict};
 use stickymd_app::ports::{PersistMode, PersistRequest, PersistResult, PreserveOutcome};
 use stickymd_core::{
-    DiskFingerprint, ExternalFileState, LoadedDocument, NoteDecodeError, PreserveExpectation,
-    RecoveryInspection, hash_bytes,
+    DiskFingerprint, ExternalFileState, LoadedDocument, MAX_NOTE_BYTES, NoteDecodeError,
+    PreserveExpectation, RecoveryInspection, hash_bytes,
 };
 use thiserror::Error;
 
@@ -18,7 +18,6 @@ use crate::platform::macos::child_directory::is_not_a_plain_directory;
 use crate::platform::macos::file::{DirectoryHandle, FileObservation, full_sync};
 use crate::platform::macos::metadata::keep_metadata;
 
-pub const MAX_NOTE_LOAD: u64 = 16 * 1024 * 1024;
 pub const NOTE_NAME: &str = "note.md";
 pub const TEMPORARY_NAME: &str = "note.md.tmp";
 
@@ -182,10 +181,10 @@ impl NoteFiles {
         };
         let before = FileObservation::of(&file).map_err(NoteStorageError::Metadata)?;
         let mut bytes = Vec::new();
-        if before.size() <= MAX_NOTE_LOAD {
+        if before.size() <= MAX_NOTE_BYTES {
             bytes.reserve(before.size() as usize);
             Read::by_ref(&mut file)
-                .take(MAX_NOTE_LOAD + 1)
+                .take(MAX_NOTE_BYTES + 1)
                 .read_to_end(&mut bytes)
                 .map_err(NoteStorageError::Read)?;
         }
@@ -202,7 +201,7 @@ impl NoteFiles {
         if before != after || after != at_name {
             return Err(NoteStorageError::ObservationChanged);
         }
-        if before.size() > MAX_NOTE_LOAD || bytes.len() as u64 > MAX_NOTE_LOAD {
+        if before.size() > MAX_NOTE_BYTES || bytes.len() as u64 > MAX_NOTE_BYTES {
             return Ok(Some(NoteObservation {
                 state: ExternalFileState::TooLarge {
                     bytes: before.size().max(bytes.len() as u64),
@@ -483,12 +482,12 @@ fn content_matches(
     size: u64,
     expected: DiskFingerprint,
 ) -> Result<bool, NoteStorageError> {
-    if size > MAX_NOTE_LOAD {
+    if size > MAX_NOTE_BYTES {
         return Ok(false);
     }
     let mut bytes = Vec::with_capacity(size as usize);
     Read::by_ref(file)
-        .take(MAX_NOTE_LOAD + 1)
+        .take(MAX_NOTE_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(NoteStorageError::Read)?;
     Ok(hash_bytes(&bytes) == expected)
@@ -583,7 +582,7 @@ mod tests {
         assert_eq!(fs::read(&note).unwrap(), b"changed");
 
         // A file over the size limit is compared by its length alone.
-        let large = MAX_NOTE_LOAD + 2;
+        let large = MAX_NOTE_BYTES + 2;
         let too_large = PersistMode::StillTooLarge { bytes: large };
         fs::File::create(&note).unwrap().set_len(large + 1).unwrap();
         let outcome = files.persist(&request("mine", too_large)).unwrap();
@@ -602,7 +601,7 @@ mod tests {
         for mode in [
             guarded(b"external"),
             PersistMode::StillTooLarge {
-                bytes: MAX_NOTE_LOAD + 1,
+                bytes: MAX_NOTE_BYTES + 1,
             },
         ] {
             let (root, mut files) = fixture("persist-keep-flush");
@@ -759,12 +758,12 @@ mod tests {
     fn a_too_large_note_is_reported_without_being_read() {
         let (root, files) = fixture("inspect-large");
         let file = fs::File::create(root.join(NOTE_NAME)).unwrap();
-        file.set_len(MAX_NOTE_LOAD + 1).unwrap();
+        file.set_len(MAX_NOTE_BYTES + 1).unwrap();
         let observed = files.inspect_note().unwrap().unwrap();
         assert_eq!(
             observed.state,
             ExternalFileState::TooLarge {
-                bytes: MAX_NOTE_LOAD + 1
+                bytes: MAX_NOTE_BYTES + 1
             }
         );
         assert!(observed.recovery.bytes.is_empty());

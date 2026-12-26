@@ -346,20 +346,10 @@ fn replace_existing(target: &Path, temporary: &Path) -> Result<(), AtomicPublish
     if let Err(source) = result {
         let raw_code = (source.code().0 as u32) & 0xffff;
         let kind = classify_replace_error(raw_code);
-        let target_exists =
-            target
-                .try_exists()
-                .map_err(|source| AtomicPublishError::StateInspection {
-                    path: target.to_path_buf(),
-                    source,
-                })?;
-        let temporary_exists =
-            temporary
-                .try_exists()
-                .map_err(|source| AtomicPublishError::StateInspection {
-                    path: temporary.to_path_buf(),
-                    source,
-                })?;
+        // A name that cannot be looked up counts as the worst case, the old file gone and the new
+        // text only under its temporary name: whoever cleans up then keeps it.
+        let target_exists = target.try_exists().unwrap_or(false);
+        let temporary_exists = temporary.try_exists().unwrap_or(true);
         return Err(AtomicPublishError::Replace {
             kind,
             raw_code,

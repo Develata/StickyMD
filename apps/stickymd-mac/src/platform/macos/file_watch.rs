@@ -2,7 +2,7 @@
 //!
 //! plan_ref: docs/plan/05_document_persistence.md#external-file-watch
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -28,7 +28,10 @@ impl NoteDirectoryWatcher {
     {
         let hint_pending = Arc::new(AtomicBool::new(false));
         let callback_pending = Arc::clone(&hint_pending);
-        let watched: PathBuf = note_dir.to_owned();
+        // FSEvents reports real paths, also below a home directory that is reached by a link.
+        let watched = note_dir
+            .canonicalize()
+            .unwrap_or_else(|_| note_dir.to_owned());
         let mut watcher = RecommendedWatcher::new(
             move |result: notify::Result<Event>| match result {
                 Ok(event) if names_the_watched_directory(&event, &watched) && !watched.exists() => {
@@ -88,6 +91,7 @@ mod tests {
     use super::*;
     use crate::test_support::unique_temp_path;
     use std::fs;
+    use std::path::PathBuf;
     use std::sync::mpsc;
     use std::time::Duration;
 
@@ -125,20 +129,35 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    #[test]
-    fn moving_the_directory_away_is_a_watch_failure() {
-        let root = canonical_directory("watch-moved");
+    fn reports_a_move(root: &Path, watched: &Path) {
         let (sender, receiver) = mpsc::channel();
-        let watcher = NoteDirectoryWatcher::start(&root, move |signal| {
+        let watcher = NoteDirectoryWatcher::start(watched, move |signal| {
             let _ = sender.send(signal);
         })
         .unwrap();
         std::thread::sleep(Duration::from_millis(300));
         let moved = root.with_extension("moved");
-        fs::rename(&root, &moved).unwrap();
+        fs::rename(root, &moved).unwrap();
         let signal = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(matches!(signal, FileWatchSignal::Failed(_)), "{signal:?}");
         drop(watcher);
         fs::remove_dir_all(moved).unwrap();
+    }
+
+    #[test]
+    fn moving_the_directory_away_is_a_watch_failure() {
+        let root = canonical_directory("watch-moved");
+        reports_a_move(&root, &root);
+    }
+
+    /// As with a home directory that is itself a link.
+    #[test]
+    fn moving_a_directory_reached_by_a_link_is_a_watch_failure() {
+        let parent = canonical_directory("watch-linked");
+        let real = parent.join("real");
+        fs::create_dir_all(real.join("note")).unwrap();
+        std::os::unix::fs::symlink(&real, parent.join("link")).unwrap();
+        reports_a_move(&real.join("note"), &parent.join("link/note"));
+        fs::remove_dir_all(parent).unwrap();
     }
 }

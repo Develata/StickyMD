@@ -6,6 +6,7 @@
 pub mod app;
 pub mod caret_layer;
 pub mod clipboard;
+pub mod desktop_space;
 pub mod dialog;
 pub mod file_watch;
 pub mod frame_presenter;

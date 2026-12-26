@@ -137,6 +137,35 @@ fn phase11_identical_relayout_only_repaints_but_image_source_change_rebuilds() {
 }
 
 #[test]
+fn a_new_theme_repaints_the_same_layout_as_a_fresh_one() {
+    let text = "# 标题\n\ntext with $x^2$ and `code`\n\n$$\\frac{a}{b}$$\n\n| a | $y$ |\n|---|---|\n| 1 | 2 |\n";
+    let snapshot = snapshot(text, Generation::initial());
+    let build = |pipeline: &mut PreviewPipeline, theme| {
+        let selection = PreviewSelection::default();
+        pipeline
+            .build(&snapshot, 600, 300, 1.0, 0.0, selection, theme)
+            .unwrap()
+    };
+    let mut pipeline = PreviewPipeline::new();
+    let light = build(&mut pipeline, PreviewTheme::Light);
+    let dark = pipeline
+        .relayout(
+            snapshot.generation,
+            600,
+            300,
+            1.0,
+            0.0,
+            PreviewSelection::default(),
+            PreviewTheme::Dark,
+        )
+        .unwrap();
+    assert_eq!(pipeline.counters().layouts, 1);
+    assert_ne!(light.rgba(), dark.rgba());
+    let fresh = build(&mut PreviewPipeline::new(), PreviewTheme::Dark);
+    assert!(dark.rgba() == fresh.rgba(), "as if built in the new theme");
+}
+
+#[test]
 fn stale_relayout_and_paint_preserve_the_current_projection() {
     let current = Generation::initial();
     let stale = current.checked_next().unwrap();
@@ -1074,7 +1103,6 @@ fn measure_math_source(source: &str, repeats: usize) -> StageSamples {
         &tree,
         900,
         1.0,
-        PreviewTheme::Light,
     );
 
     let mut samples = StageSamples::default();
@@ -1098,7 +1126,6 @@ fn measure_math_source(source: &str, repeats: usize) -> StageSamples {
             &tree,
             900,
             1.0,
-            PreviewTheme::Light,
         );
         let layout_duration = layout_started.elapsed();
         let paint_started = Instant::now();
@@ -1186,7 +1213,6 @@ fn measure_fixture(bytes: usize, repeats: usize) -> StageSamples {
             &tree,
             900,
             1.0,
-            PreviewTheme::Light,
         );
         let layout_duration = layout_started.elapsed();
         let paint_started = Instant::now();

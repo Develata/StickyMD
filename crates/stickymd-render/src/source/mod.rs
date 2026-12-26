@@ -4,6 +4,7 @@
 
 mod fonts;
 mod geometry;
+mod layout_window;
 mod lines;
 mod paint;
 mod projection;

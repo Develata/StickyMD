@@ -15,7 +15,7 @@ use crate::math::MathEngine;
 use crate::preview::layout::{LayoutResources, layout_document};
 use crate::preview::selection::PreviewDocumentProjection;
 use crate::preview::{
-    PreviewHorizontalOffsets, PreviewParser, PreviewSelection, PreviewTheme, RenderTreeBuilder,
+    PreviewHorizontalOffsets, PreviewParser, PreviewSelection, RenderTreeBuilder,
 };
 use crate::source::FontSelection;
 
@@ -46,7 +46,6 @@ fn project_snapshot(snapshot: &DocumentSnapshot) -> Arc<PreviewDocumentProjectio
             &tree,
             640,
             1.0,
-            PreviewTheme::Light,
         )
         .projection
     })

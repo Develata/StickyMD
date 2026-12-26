@@ -15,6 +15,9 @@ use crate::{Generation, Hash32, LineEnding};
 /// Durable byte fingerprint used by optimistic concurrency checks.
 pub type DiskFingerprint = Hash32;
 
+/// The largest note file the program loads, and so the largest an edit may make.
+pub const MAX_NOTE_BYTES: u64 = 16 * 1024 * 1024;
+
 /// Compute the SHA-256 digest of the exact durable bytes.
 pub fn hash_bytes(bytes: &[u8]) -> DiskFingerprint {
     DiskFingerprint::new(Sha256::digest(bytes).into())

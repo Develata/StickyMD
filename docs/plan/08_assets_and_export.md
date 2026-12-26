@@ -294,8 +294,14 @@ D:\Export\my-note-assets\
   range 做互不重叠、逆序应用的局部替换。reference-style 图片 occurrence 可以
   规范化为 inline image，但共享 reference definition 与普通链接不得被改写。
 - 先在 StickyMD 独占 staging 目录构建并验证 assets，再发布 assets 目录，最后
-  原子发布 Markdown；清理只限本次拥有的 staging。若目标 assets 目录已存在，
+  原子发布 Markdown；清理只限本次拥有的 staging，以及 Markdown 未能发布时本次刚发布的 assets 目录（逐个核对
+  身份后删除自己的文件，目录空了才删）。若目标 assets 目录已存在，
   选择 `-2` 等不冲突名称，不覆盖用户目录。
+- Windows 替换失败而旧的目标文件已经不在时（`05` 错误 1176），准备好的临时文件是唯一的一份：它与 assets 目录都保留，不清理。
+
+<a id="macos-export-metadata"></a>
+**macOS 导出覆盖已有文件时保留用户设在它上面的信息（USER 批准 2026-12-26）：** 保留的内容、顺序与失败处理同
+`05` #macos-kept-metadata，仍是原子替换。目标不存在或是一个链接时用默认权限：链接本身被替换，它指向的文件不变。
 
 ---
 

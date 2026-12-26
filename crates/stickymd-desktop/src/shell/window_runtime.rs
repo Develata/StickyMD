@@ -261,6 +261,9 @@ impl<H: Host> DesktopShell<H> {
                 self.app.release_hidden_preview();
                 self.source_frame = None;
                 self.source_paint_key = None;
+                if let Some(source) = &mut self.projection {
+                    source.release_glyphs();
+                }
                 self.release_hidden_frames();
             }
             WindowEffect::ReportTrayUnavailable => {
@@ -287,6 +290,8 @@ impl<H: Host> DesktopShell<H> {
             WindowEffect::QuitBlocked => {
                 self.notify(Notice::QuitNeedsDecision);
                 self.host.quit_abandoned();
+                // A conflict can also end a quit that had begun, and had stopped the dock timers.
+                self.refresh_window_guards();
             }
             WindowEffect::QuitTimedOut => {
                 self.notify(Notice::QuitTimedOut);

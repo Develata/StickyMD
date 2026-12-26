@@ -843,6 +843,17 @@ impl World {
         }
         self.trace.push(format!("receipt {seen:?} {replaced:?}"));
         let effects = self.note.io().on_receipt(receipt, 0);
+        // No receipt starts a save over an open conflict, but the one that was chosen.
+        for effect in &effects.0 {
+            if let NoteEffect::SubmitSave(request) = effect {
+                assert!(
+                    self.conflict().is_none()
+                        || self.note.persistence.keep_local_mode() == Some(request.mode),
+                    "saved over an open conflict: {:?}",
+                    self.trace
+                );
+            }
+        }
         self.take(effects);
         // An open conflict ends only when what it is about is gone: overwritten by a save,
         // back to what the app knew, missing, or taken into a clean document.

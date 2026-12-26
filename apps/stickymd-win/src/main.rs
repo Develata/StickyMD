@@ -27,13 +27,13 @@ mod test_support;
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
     use host::WinHost;
-    use persistence::{WinAssetStore, win_io_ports};
+    use persistence::{WinAssetStore, save_crash_record_in, win_io_ports};
     use platform::windows::program_dir::RuntimePaths;
     use platform::windows::single_instance::{InstanceDisposition, SingleInstanceGuard};
     use startup::StartupDiagnostics;
     use startup::{BootstrapMilestone, bootstrap_observed};
     use std::time::Instant;
-    use stickymd_app::execution::{IoCompletion, PersistenceWorker};
+    use stickymd_app::execution::{IoCompletion, PersistenceWorker, record_crashes};
     use stickymd_app::flow::reconcile_at_startup;
     use stickymd_desktop::host::{DesktopEvent, EventSink, HostSignal};
     use stickymd_desktop::shell::DesktopShell;
@@ -61,6 +61,8 @@ fn main() -> std::process::ExitCode {
     if let Err(error) = paths.ensure_layout() {
         fatal_startup(&format!("无法创建便签目录：{error}"));
     }
+    let note_dir = paths.note_dir.clone();
+    record_crashes(move |record| save_crash_record_in(&note_dir, record));
     startup_diagnostics.record("persistence_ready");
     let mut bootstrap = match bootstrap_observed(&paths, |milestone| match milestone {
         BootstrapMilestone::ConfigReady => startup_diagnostics.record("config_ready"),

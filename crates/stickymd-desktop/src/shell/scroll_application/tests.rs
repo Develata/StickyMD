@@ -131,6 +131,24 @@ fn pane_scroll_preserves_text_generation_selection_caret_and_preedit() {
     // helper: it borrows the two projections and Preview's offset only.
 }
 
+#[test]
+fn a_preview_at_its_end_asks_for_no_paint_and_leaves_its_peer() {
+    let (mut source, frame) = fixture();
+    source.scroll_to_fraction(0.3);
+    let before = source.scroll();
+    let mut preview_y = frame.end().max_scroll;
+    for request in [ScrollRequest::Pixels(120.0), ScrollRequest::Fraction(1.0)] {
+        let repaint = ScrollApplication {
+            source: Some(&mut source),
+            frame: Some(&frame),
+            preview_y: &mut preview_y,
+        }
+        .apply(ScrollPane::Preview, request, ViewMode::Split, true, true);
+        assert!(!repaint);
+        assert_eq!(source.scroll(), before);
+    }
+}
+
 /// P17-E02: the wheel and the thumb end where the frame's end is, half a viewport past the last
 /// line; frames that are missing keep the existing rules.
 #[test]

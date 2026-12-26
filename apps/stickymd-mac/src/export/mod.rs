@@ -3,6 +3,7 @@
 //! plan_ref: docs/plan/08_assets_and_export.md#export
 
 use std::fs::{self, OpenOptions};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -18,6 +19,7 @@ use stickymd_render::preview::{ImageKind, PreviewParser, collect_image_occurrenc
 use crate::assets::local_image_destination;
 use crate::platform::macos::atomic_file::{
     AtomicPublishError, move_file_no_replace, prepare_temporary_exclusive, publish_prepared,
+    remove_prepared,
 };
 use crate::platform::macos::file::{DirectoryHandle, FileObservation};
 
@@ -83,6 +85,7 @@ pub fn export_snapshot(request: ExportRequest) -> Result<ExportCompletion, Expor
     let mut plan = ExportPlan::new(&asset_leaf);
 
     let mut owned_staging_files = Vec::new();
+    let mut assets_published = false;
     let result = (|| {
         for (index, occurrence) in local.into_iter().enumerate() {
             let source = local_image_destination(&occurrence.destination)
@@ -144,6 +147,7 @@ pub fn export_snapshot(request: ExportRequest) -> Result<ExportCompletion, Expor
                 &asset_directory,
             )
             .map_err(ExportError::AssetPublish)?;
+            assets_published = true;
         }
         publish_prepared(
             &request.target,
@@ -163,18 +167,33 @@ pub fn export_snapshot(request: ExportRequest) -> Result<ExportCompletion, Expor
     // Only remove files this invocation created by create_new/rename; if the
     // directory contains anything else, remove_dir fails closed and leaves
     // recoverable clutter rather than touching the extra entry.
-    for owned in owned_staging_files.into_iter().rev() {
-        let _ = remove_owned_staging_file(&owned.path, owned.observation);
-    }
-    if let (Some(staging), Some(identity)) = (&staging, &staging_identity)
-        && FileObservation::of_path(staging).is_ok_and(|now| now.same_file_as(identity))
+    // The published folder is taken back only while the Markdown that names it did not arrive: a
+    // publish that fails after the replacement has used the temporary up.
+    let abandoned = if !assets_published {
+        staging.as_deref()
+    } else if result.is_err()
+        && markdown_temporary
+            .as_ref()
+            .is_some_and(|owned| fs::symlink_metadata(&owned.path).is_ok())
     {
-        let _ = fs::remove_dir(staging);
+        Some(asset_directory.as_path())
+    } else {
+        None
+    };
+    if let (Some(folder), Some(identity)) = (abandoned, &staging_identity)
+        && FileObservation::of_path(folder).is_ok_and(|now| now.same_file_as(identity))
+    {
+        for owned in owned_staging_files.iter().rev() {
+            if let Some(name) = owned.path.file_name() {
+                let _ = remove_owned_staging_file(&folder.join(name), owned.observation);
+            }
+        }
+        let _ = fs::remove_dir(folder);
     }
     if result.is_err()
         && let Some(markdown_temporary) = &markdown_temporary
     {
-        let _ = remove_owned_staging_file(&markdown_temporary.path, markdown_temporary.observation);
+        let _ = remove_prepared(&markdown_temporary.path, markdown_temporary.observation);
     }
     result
 }
@@ -279,41 +298,48 @@ fn copy_and_hash(
             path: source.to_owned(),
             source: source_error,
         })?;
+    let (hash, observation) = staged_copy(&mut input, source, destination)?;
+    Ok((hash, export_asset_extension(source), observation))
+}
+
+/// Copies `input` to a new file at `destination`. A copy that fails half way is removed here:
+/// nobody else knows of it yet.
+fn staged_copy(
+    input: &mut impl Read,
+    source: &Path,
+    destination: &Path,
+) -> Result<(Hash32, FileObservation), ExportError> {
+    let failed = |path: &Path, source: std::io::Error| ExportError::LocalImage {
+        path: path.to_owned(),
+        source,
+    };
     let mut output = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(destination)
-        .map_err(|source_error| ExportError::LocalImage {
-            path: destination.to_owned(),
-            source: source_error,
-        })?;
+        .map_err(|error| failed(destination, error))?;
     // A read failure names the source image, a write failure the copy.
-    let hash = copy_hashing(&mut input, &mut output).map_err(|failure| {
-        let (path, source_error) = match failure {
-            CopyFailure::Read(error) => (source, error),
-            CopyFailure::Write(error) => (destination, error),
-        };
-        ExportError::LocalImage {
-            path: path.to_owned(),
-            source: source_error,
-        }
-    })?;
-    output
-        .sync_all()
-        .map_err(|source_error| ExportError::LocalImage {
-            path: destination.to_owned(),
-            source: source_error,
-        })?;
-    let observation =
-        FileObservation::of(&output).map_err(|source_error| ExportError::LocalImage {
-            path: destination.to_owned(),
-            source: source_error,
-        })?;
-    Ok((hash, export_asset_extension(source), observation))
+    let copied = copy_hashing(input, &mut output)
+        .map_err(|failure| match failure {
+            CopyFailure::Read(error) => failed(source, error),
+            CopyFailure::Write(error) => failed(destination, error),
+        })
+        .and_then(|hash| {
+            output
+                .sync_all()
+                .and_then(|()| FileObservation::of(&output))
+                .map(|observation| (hash, observation))
+                .map_err(|error| failed(destination, error))
+        });
+    if copied.is_err()
+        && let Ok(partial) = FileObservation::of(&output)
+    {
+        drop(output);
+        let _ = remove_owned_staging_file(destination, partial);
+    }
+    copied
 }
 
-/// The file is identified by what it is, not by the moment it was seen: moving it into place
-/// changed its metadata but not its identity.
 fn remove_owned_staging_file(path: &Path, expected: FileObservation) -> std::io::Result<()> {
     if !FileObservation::of_path(path)?.same_file_as(&expected) {
         return Err(std::io::Error::other(
@@ -328,6 +354,7 @@ mod tests {
     use super::*;
     use crate::assets::resolve_local_image;
     use crate::test_support::unique_temp_path;
+    use std::os::unix::fs::MetadataExt as _;
     use std::sync::Arc;
     use stickymd_core::{Generation, LineEnding};
     use stickymd_desktop::testing::contracts;
@@ -336,6 +363,32 @@ mod tests {
         let root = unique_temp_path("export");
         fs::create_dir(&root).unwrap();
         root
+    }
+
+    #[test]
+    fn a_copy_that_fails_half_way_leaves_no_file() {
+        struct Broken(bool);
+        impl Read for Broken {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                if std::mem::replace(&mut self.0, true) {
+                    return Err(std::io::Error::other("the disk went away"));
+                }
+                buffer[0] = b'x';
+                Ok(1)
+            }
+        }
+        let root = fixture();
+        let result = staged_copy(
+            &mut Broken(false),
+            Path::new("a.png"),
+            &root.join("asset-0.tmp"),
+        );
+        assert!(matches!(
+            result,
+            Err(ExportError::LocalImage { path, .. }) if path == Path::new("a.png")
+        ));
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -422,6 +475,101 @@ mod tests {
                 })
             },
         );
+    }
+
+    #[test]
+    fn export_that_cannot_publish_takes_its_assets_back() {
+        contracts::export_that_cannot_publish_takes_its_assets_back(
+            fixture(),
+            |note_dir, snapshot, target| {
+                export_snapshot(ExportRequest {
+                    snapshot,
+                    note_directory: &DirectoryHandle::open(note_dir).unwrap(),
+                    target,
+                })
+            },
+        );
+    }
+
+    fn run(program: &str, arguments: &[&str], path: &Path) -> String {
+        let output = std::process::Command::new(program)
+            .args(arguments)
+            .arg(path)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{program} {arguments:?}");
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    fn export_text(root: &Path, target: &Path) -> Result<ExportCompletion, ExportError> {
+        export_snapshot(ExportRequest {
+            snapshot: DocumentSnapshot {
+                text: Arc::from("new"),
+                generation: Generation::initial(),
+                line_ending: LineEnding::Lf,
+            },
+            note_directory: &DirectoryHandle::open(root).unwrap(),
+            target: target.to_owned(),
+        })
+    }
+
+    /// Plan 08 #macos-export-metadata.
+    #[test]
+    fn export_over_a_file_keeps_what_the_user_set_on_it() {
+        const TAGS: &str = "com.apple.metadata:_kMDItemUserTags";
+        let root = fixture();
+        let target = root.join("copy.md");
+        fs::write(&target, "old").unwrap();
+        run("/usr/bin/xattr", &["-w", TAGS, "tag"], &target);
+        run("/bin/chmod", &["640"], &target);
+        let before = fs::metadata(&target).unwrap();
+
+        export_text(&root, &target).unwrap();
+
+        let after = fs::metadata(&target).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+        assert_ne!(after.ino(), before.ino(), "still an atomic replacement");
+        assert_eq!(after.mode() & 0o777, 0o640);
+        assert_eq!(after.created().unwrap(), before.created().unwrap());
+        assert_eq!(run("/usr/bin/xattr", &["-p", TAGS], &target), "tag\n");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A link is replaced itself: neither the file it names nor its access is taken over.
+    #[test]
+    fn export_over_a_link_or_nothing_makes_an_ordinary_file() {
+        let root = fixture();
+        let named = root.join("named.md");
+        fs::write(&named, "old").unwrap();
+        run("/bin/chmod", &["600"], &named);
+        let (link, fresh) = (root.join("link.md"), root.join("fresh.md"));
+        std::os::unix::fs::symlink(&named, &link).unwrap();
+
+        export_text(&root, &fresh).unwrap();
+        export_text(&root, &link).unwrap();
+
+        assert_eq!(fs::read(&named).unwrap(), b"old");
+        let made = fs::symlink_metadata(&link).unwrap();
+        assert!(made.is_file());
+        assert_eq!(made.mode(), fs::metadata(&fresh).unwrap().mode());
+        assert_ne!(made.mode() & 0o777, 0o600);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The copied rule forbids to delete the temporary too; it goes all the same.
+    #[test]
+    fn a_failed_export_over_a_file_that_may_not_be_deleted_leaves_nothing_behind() {
+        let root = fixture();
+        let target = root.join("copy.md");
+        fs::write(&target, "old").unwrap();
+        run("/bin/chmod", &["+a", "everyone deny delete"], &target);
+
+        export_text(&root, &target).unwrap_err();
+
+        assert_eq!(fs::read(&target).unwrap(), b"old");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        run("/bin/chmod", &["-N"], &target);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -244,7 +244,7 @@ opt-level = 3、lto = fat、codegen-units = 1、panic = abort、strip symbols
 | 恢复 | 崩溃残留 temp 可被发现并供用户选择 |
 | 资产 | 用户文件永不自动删除；GC 仅作用于可证明拥有的 managed 文件 |
 | 退出 | 保存失败时保持运行并报错 |
-| 观测 | 崩溃/关键故障记录 crash.log（架构内建，不事后补） |
+| 观测 | panic 记录到 crash.log（`05` #crash-record；架构内建，不事后补） |
 
 ---
 

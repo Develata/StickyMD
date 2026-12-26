@@ -10,22 +10,13 @@ use stickymd_app::ports::{
 };
 use winit::window::Window;
 
+use super::monitor_source::work_area;
 use super::{MacHost, failed};
+use crate::platform::macos::desktop_space::UNITS_PER_POINT;
 use crate::platform::macos::window::{
-    ABOVE_MENU_BAR_LEVEL, FLOATING_LEVEL, NORMAL_LEVEL, level, set_alpha, set_frame, set_level,
-    use_regular_activation_policy,
+    ABOVE_MENU_BAR_LEVEL, FLOATING_LEVEL, NORMAL_LEVEL, frame as native_frame, level, set_alpha,
+    set_frame, set_level, use_regular_activation_policy,
 };
-
-/// The grid AppKit places this window's frame on, in physical pixels: the origin lands on whole
-/// points, so one point at the backing scale (plan 04 #window-action-receipts). A scale that is not
-/// a positive finite number reads as 1.
-fn frame_grid(scale: f64) -> u32 {
-    if scale.is_finite() && scale >= 1.0 {
-        scale.round() as u32
-    } else {
-        1
-    }
-}
 
 fn visibility_of(window: &Window) -> Visibility {
     Visibility {
@@ -48,11 +39,7 @@ impl MacHost {
         else {
             return false;
         };
-        let Some(insets) = crate::platform::macos::monitor::display_insets(&monitor) else {
-            return false;
-        };
-        let work_top = f64::from(monitor.position().y) + insets.top * monitor.scale_factor();
-        f64::from(frame.y) < work_top - 0.5
+        frame.y < work_area(&monitor).y
     }
 
     fn apply_level(&self, window: &Window, frame: PhysicalRect) {
@@ -66,17 +53,6 @@ impl MacHost {
         if level(window) != Some(wanted) {
             set_level(window, wanted);
         }
-    }
-
-    fn current_frame(window: &Window) -> Option<PhysicalRect> {
-        let position = window.outer_position().ok()?;
-        let size = window.outer_size();
-        Some(PhysicalRect::new(
-            position.x,
-            position.y,
-            size.width,
-            size.height,
-        ))
     }
 }
 
@@ -114,7 +90,7 @@ impl WindowHost for MacHost {
         let Some(window) = self.window.clone() else {
             return Ok(TopmostFact { topmost: None });
         };
-        let Some(frame) = Self::current_frame(&window) else {
+        let Some(frame) = native_frame(&window) else {
             return Err(failed("the window has no position"));
         };
         self.apply_level(&window, frame);
@@ -150,28 +126,13 @@ impl WindowHost for MacHost {
 
     fn observe_frame(&self) -> Result<FrameFact, FailureKind> {
         let window = self.existing_window()?;
-        Self::current_frame(window)
-            .map(|outer| FrameFact::on_grid(outer, frame_grid(window.scale_factor())))
+        // AppKit places a window's origin on whole points (plan 04 #window-action-receipts).
+        native_frame(window)
+            .map(|outer| FrameFact::on_grid(outer, UNITS_PER_POINT))
             .ok_or(FailureKind::Unsupported)
     }
 
     fn restore_ordinary_entry(&mut self) {
         use_regular_activation_policy();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::frame_grid;
-
-    /// One point at the backing scale; anything that is not a usable scale is a 1 px grid.
-    #[test]
-    fn the_frame_grid_is_one_point_at_the_backing_scale() {
-        assert_eq!(frame_grid(1.0), 1);
-        assert_eq!(frame_grid(2.0), 2);
-        assert_eq!(frame_grid(3.0), 3);
-        for unusable in [0.0, 0.5, -2.0, f64::NAN, f64::INFINITY] {
-            assert_eq!(frame_grid(unusable), 1, "{unusable}");
-        }
     }
 }

@@ -47,6 +47,8 @@ pub(super) const ROWS: &[(&str, Class, &str)] = &[
     ("S13", Class::Source, "Automated"),
     ("S14", Class::Source, "Automated"),
     ("S15", Class::Source, "Automated"),
+    ("S16", Class::Source, "Automated"),
+    ("S17", Class::Source, "Automated"),
     ("W01", Class::Manual, "Manual"),
     ("W02", Class::Gui, "Automated"),
     ("W03", Class::Gui, "Automated"),

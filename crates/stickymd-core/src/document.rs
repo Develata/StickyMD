@@ -20,6 +20,7 @@ use crate::assets::{
     apply_reference_count_changes, reference_changes_after_replace, scan_managed_asset_references,
 };
 use crate::edit::{EditOutcome, RedoOutcome, TextDelta, UndoOutcome};
+use crate::persistence::MAX_NOTE_BYTES;
 use crate::selection::position_is_valid;
 use crate::text_store::{StringTextStore, TextStore, validate_range};
 use crate::undo::{MAX_UNDO_BYTES, UndoEntry, UndoManager, entry_bytes};
@@ -119,6 +120,9 @@ impl DocumentState {
     /// not for a kind that is grouped: `edit` records no entry past the history's budget, and
     /// clears the rest. O(the text replaced and inserted).
     pub fn can_undo_replacing(&self, range: Range<usize>, inserted: &str) -> bool {
+        if validate_range(self.store.as_str(), &range).is_err() {
+            return false;
+        }
         let (_, asset_effects) = reference_changes_after_replace(
             self.store.as_str(),
             &range,
@@ -126,6 +130,20 @@ impl DocumentState {
             &self.managed_ref_counts,
         );
         entry_bytes(range.len(), inserted.len(), &asset_effects) <= MAX_UNDO_BYTES
+    }
+
+    /// Whether the replacement makes the note's file larger than it is and than the program loads
+    /// (plan 05 #note-size-limit). One that makes a too large note smaller is let through.
+    fn outgrows_the_file(&self, range: &Range<usize>, inserted: &str) -> bool {
+        let text = self.store.as_str();
+        let length = text.len() - range.len() + inserted.len();
+        // The file has at most one byte more for each byte of the text: most notes need no count.
+        if length as u64 <= MAX_NOTE_BYTES / 2 {
+            return false;
+        }
+        let style = self.line_ending;
+        let file = style.applied_len([&text[..range.start], inserted, &text[range.end..]]);
+        file as u64 > MAX_NOTE_BYTES && file > style.applied_len([text])
     }
 
     /// Apply one typed edit request.
@@ -164,6 +182,9 @@ impl DocumentState {
                 delta: None,
                 asset_effects: Vec::new(),
             });
+        }
+        if self.outgrows_the_file(&request.range, &request.inserted) {
+            return Err(DocumentError::TooLarge);
         }
 
         let next_generation = self
@@ -220,6 +241,9 @@ impl DocumentState {
             inverse.cursor_after,
         ) {
             return Err(DocumentError::InvalidTextPosition);
+        }
+        if self.outgrows_the_file(&inverse.range, &inverse.inserted) {
+            return Err(DocumentError::TooLarge);
         }
         let next_generation = self
             .generation
@@ -545,6 +569,68 @@ mod tests {
         assert_eq!(doc.edit(edit), Err(DocumentError::GenerationExhausted));
         assert_eq!(doc.text(), "");
         assert!(!doc.can_undo());
+    }
+
+    #[test]
+    fn an_edit_may_fill_the_largest_file_but_not_pass_it() {
+        let limit = MAX_NOTE_BYTES as usize;
+        // Each line break is two bytes in a CRLF file.
+        for (style, breaks) in [(LineEnding::Lf, 0), (LineEnding::Crlf, 1000)] {
+            let text = "\n".repeat(1000) + &"a".repeat(limit - 1000 - breaks - 2);
+            let mut doc = DocumentState::loaded(&text, style, None);
+            let end = text.len();
+            let insert = |doc: &DocumentState, at: usize, inserted: &str| {
+                request(
+                    doc,
+                    at..at,
+                    inserted,
+                    CursorSnapshot::caret(at),
+                    CursorSnapshot::caret(at + inserted.len()),
+                    EditKind::Paste,
+                    0,
+                )
+            };
+            assert_eq!(
+                doc.edit(insert(&doc, end, "abc")),
+                Err(DocumentError::TooLarge)
+            );
+            assert_eq!(doc.text().len(), end);
+            assert!(!doc.can_undo());
+            doc.edit(insert(&doc, end, "ab")).unwrap();
+            assert_eq!(doc.text_for_disk().len(), limit);
+            assert_eq!(doc.edit(insert(&doc, 0, "a")), Err(DocumentError::TooLarge));
+        }
+    }
+
+    /// Mixed line endings: the file loads at the limit, but saved in one style it is longer.
+    #[test]
+    fn an_undo_does_not_pass_the_largest_file_either() {
+        let text = "a".repeat(MAX_NOTE_BYTES as usize - 5) + "\n\n\n";
+        let mut doc = DocumentState::loaded(&text, LineEnding::Crlf, None);
+        assert_eq!(doc.text_for_disk().len() as u64, MAX_NOTE_BYTES + 1);
+        let caret = CursorSnapshot::caret(0);
+        let edit = request(&doc, 0..1, "", caret, caret, EditKind::Other, 0);
+        doc.edit(edit).unwrap();
+        assert_eq!(doc.undo(), Err(DocumentError::TooLarge));
+        assert_eq!(doc.text().len(), text.len() - 1);
+        assert!(doc.can_undo());
+    }
+
+    #[test]
+    fn a_note_already_too_large_can_still_be_made_smaller() {
+        let text = "a".repeat(MAX_NOTE_BYTES as usize + 10);
+        let mut doc = DocumentState::loaded(&text, LineEnding::Lf, None);
+        let delete = request(
+            &doc,
+            0..1,
+            "",
+            CursorSnapshot::caret(1),
+            CursorSnapshot::caret(0),
+            EditKind::DeleteForward,
+            0,
+        );
+        doc.edit(delete).unwrap();
+        assert_eq!(doc.text().len(), text.len() - 1);
     }
 
     #[test]

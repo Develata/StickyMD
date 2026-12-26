@@ -6,6 +6,7 @@ use stickymd_core::{
     DiskFingerprint, ExternalFileFact, ExternalFileState, FileConflict, Generation,
 };
 
+use super::conflict::ConflictState;
 use super::{
     AutosaveAction, AutosaveScheduler, ExternalDecision, SaveTrigger, decide_external_change,
 };
@@ -52,15 +53,11 @@ pub struct SaveFault {
 pub struct PersistenceCoordinator {
     autosave: AutosaveScheduler,
     external_deadline_ms: Option<u64>,
-    conflict: Option<FileConflict>,
+    conflict: ConflictState,
     recovery_pending: bool,
     note_save_in_flight: bool,
     required_write_in_flight: bool,
     durability_required: bool,
-    /// "Keep local" from the choice until its save is settled: the mode of that save, which
-    /// names the version the choice was made on. `Some` only while the open conflict is about
-    /// that version; anything else that becomes of the conflict ends the choice.
-    keep_local: Option<PersistMode>,
     /// Set by any failed save and by a stopped worker; only a later successful save clears it.
     unresolved_failure: Option<SaveFault>,
     /// The generation a manual save (Ctrl+S) asked for. The worker coalesces note writes and a
@@ -122,7 +119,7 @@ impl PersistenceCoordinator {
     /// starts.
     pub fn worker_stopped(&mut self, text: String) -> bool {
         self.worker_stopped = true;
-        self.keep_local = None;
+        self.conflict.reopen();
         self.note_save_in_flight = false;
         self.required_write_in_flight = false;
         self.record_save_failure(SaveFaultKind::WorkerUnavailable, text)
@@ -133,7 +130,7 @@ impl PersistenceCoordinator {
     }
 
     pub fn on_document_changed(&mut self, now_ms: u64, generation: Generation) {
-        if self.conflict.is_none() {
+        if self.conflict().is_none() {
             self.autosave.on_document_changed(now_ms, generation);
         }
     }
@@ -203,13 +200,7 @@ impl PersistenceCoordinator {
         generation: Generation,
         external: ExternalFileState,
     ) -> ReconciliationAction {
-        // With "keep local" chosen the text is one the user asked to keep, dirty or not. The
-        // choice ends with another version, but a conflict over readable text is then open, and
-        // it stays theirs to answer.
-        let keeps_text = dirty
-            || self.keep_local.is_some()
-            || matches!(&self.conflict, Some(conflict)
-                if matches!(conflict.external, ExternalFileState::Present(_)));
+        let keeps_text = dirty || self.conflict.holds_text();
         match decide_external_change(keeps_text, base_disk_hash, external) {
             ExternalDecision::IgnoreKnown => {
                 self.confirm_durable_present();
@@ -222,69 +213,46 @@ impl PersistenceCoordinator {
             }
             ExternalDecision::ReloadClean(fact) => ReconciliationAction::ReloadClean(fact),
             ExternalDecision::EnterConflict(external) => {
-                let conflict = FileConflict {
+                self.enter_conflict(FileConflict {
                     external,
                     detected_at_generation: generation,
                     previous_disk_fingerprint: base_disk_hash,
-                };
-                if self.conflict.is_some() {
-                    self.update_conflict(conflict);
-                } else {
-                    self.enter_conflict(conflict);
-                }
+                });
                 ReconciliationAction::ConflictChanged
             }
         }
     }
 
+    /// Opens a conflict, or takes in what the open one is about now.
     pub fn enter_conflict(&mut self, conflict: FileConflict) {
-        self.end_keep_local_over_another_version(&conflict);
-        self.conflict = Some(conflict);
+        self.conflict.observe(conflict);
         self.refresh_autosave_pause();
     }
 
-    pub fn update_conflict(&mut self, conflict: FileConflict) {
-        debug_assert!(self.conflict.is_some());
-        self.end_keep_local_over_another_version(&conflict);
-        self.conflict = Some(conflict);
-    }
-
-    pub fn conflict(&self) -> Option<&FileConflict> {
-        self.conflict.as_ref()
+    pub const fn conflict(&self) -> Option<&FileConflict> {
+        self.conflict.conflict()
     }
 
     pub fn clear_conflict(&mut self) {
-        self.conflict = None;
-        self.keep_local = None;
+        self.conflict = ConflictState::None;
         self.refresh_autosave_pause();
     }
 
     /// Chooses "keep local" on the open conflict: the mode of the save that carries it out.
     pub fn begin_keep_local(&mut self) -> Option<PersistMode> {
-        self.keep_local = self
-            .conflict
-            .as_ref()
-            .map(|conflict| PersistMode::expecting(&conflict.external));
-        self.keep_local
+        self.conflict.keep_local()
     }
 
     pub fn end_keep_local(&mut self) {
-        self.keep_local = None;
+        self.conflict.reopen();
     }
 
     pub fn keep_local_in_progress(&self) -> bool {
-        self.keep_local.is_some()
+        self.keep_local_mode().is_some()
     }
 
     pub fn keep_local_mode(&self) -> Option<PersistMode> {
-        self.keep_local
-    }
-
-    /// The same version reported again leaves the choice standing.
-    fn end_keep_local_over_another_version(&mut self, conflict: &FileConflict) {
-        if self.keep_local != Some(PersistMode::expecting(&conflict.external)) {
-            self.keep_local = None;
-        }
+        self.conflict.keep_local_mode()
     }
 
     pub fn set_recovery_pending(&mut self, pending: bool) {
@@ -294,7 +262,7 @@ impl PersistenceCoordinator {
 
     fn refresh_autosave_pause(&mut self) {
         self.autosave
-            .set_paused(self.recovery_pending || self.conflict.is_some());
+            .set_paused(self.recovery_pending || self.conflict().is_some());
     }
 
     /// Record an actual hand-off to the bounded note worker. A recreate request

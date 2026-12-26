@@ -118,7 +118,6 @@ fn phase5_preview_release_baseline_text_reuse() {
                 &tree,
                 640,
                 1.0,
-                PreviewTheme::Light,
             );
             let elapsed = started.elapsed();
             if iteration >= 4 {

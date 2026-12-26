@@ -40,6 +40,8 @@ macro_rules! press_probe {
     };
 }
 
+#[cfg(test)]
+mod caret_overlay_tests;
 mod caret_runtime;
 #[cfg(test)]
 mod common_editing_tests;

@@ -76,9 +76,19 @@ pub struct SourceProjection {
     pub(super) scale_factor: f32,
     pub(super) preedit: Option<PreeditVisual>,
     pub(super) scroll_extent: Option<super::scrollbar::SourceScrollExtent>,
+    /// The top line when layouts far from the view were last given back (`layout_window`).
+    pub(super) layouts_kept_around: usize,
+    /// The lines that kept their layouts then; empty before the first time.
+    pub(super) kept_layouts: std::ops::Range<usize>,
     /// How many times the end boundary was measured rather than reused.
     #[cfg(test)]
     pub(super) extent_measures: usize,
+    /// How many layouts were given back, to count what one scroll laid out.
+    #[cfg(test)]
+    pub(super) released_layouts: usize,
+    /// How many lines were looked at to give layouts back.
+    #[cfg(test)]
+    pub(super) release_visits: usize,
 }
 
 impl SourceProjection {
@@ -120,8 +130,14 @@ impl SourceProjection {
             scale_factor: scale.max(0.5),
             preedit: None,
             scroll_extent: None,
+            layouts_kept_around: 0,
+            kept_layouts: 0..0,
             #[cfg(test)]
             extent_measures: 0,
+            #[cfg(test)]
+            released_layouts: 0,
+            #[cfg(test)]
+            release_visits: 0,
         };
         projection.rebuild_buffer(snapshot);
         observe(SourceInitializationMilestone::SourceBufferReady);
@@ -469,6 +485,12 @@ impl SourceProjection {
         Ok(())
     }
 
+    /// Lets go of the drawn glyphs; the next paint draws those it needs again.
+    pub fn release_glyphs(&mut self) {
+        self.swash_cache = SwashCache::new();
+        self.glyph_budget = Default::default();
+    }
+
     pub fn set_viewport(&mut self, width_px: u32, height_px: u32, scale: f32) -> bool {
         let scale = scale.max(0.5);
         if self.width_px == width_px
@@ -478,8 +500,7 @@ impl SourceProjection {
             return false;
         }
         if self.scale_factor.to_bits() != scale.to_bits() {
-            self.swash_cache = SwashCache::new();
-            self.glyph_budget = Default::default();
+            self.release_glyphs();
         }
         self.width_px = width_px;
         self.height_px = height_px;

@@ -10,6 +10,7 @@ use std::path::Path;
 use thiserror::Error;
 
 use super::file::{DirectoryHandle, FileObservation, full_sync, rename_path_no_replace};
+use super::metadata::keep_metadata;
 
 #[derive(Debug, Error)]
 pub enum AtomicPublishError {
@@ -55,10 +56,10 @@ fn site(target: &Path, temporary: &Path) -> Result<Site, AtomicPublishError> {
     })
 }
 
-fn write_durably(mut file: fs::File, bytes: &[u8]) -> Result<(), AtomicPublishError> {
+fn write_durably(mut file: &fs::File, bytes: &[u8]) -> Result<(), AtomicPublishError> {
     file.write_all(bytes)
         .map_err(AtomicPublishError::TempWrite)?;
-    full_sync(&file).map_err(AtomicPublishError::TempFlush)
+    full_sync(file).map_err(AtomicPublishError::TempFlush)
 }
 
 fn publish(
@@ -91,25 +92,96 @@ pub fn atomic_publish_in(
     let file = directory
         .create_or_truncate(temporary)
         .map_err(AtomicPublishError::TempCreate)?;
-    write_durably(file, bytes)?;
+    write_durably(&file, bytes)?;
     publish(directory, temporary, target)
 }
 
-/// Fails with `TempCreate(AlreadyExists)` when the name is taken. The result identifies the file
-/// for whoever has to clean it up.
+/// The same for a file that only its owner may read.
+pub fn atomic_publish_private_in(
+    directory: &DirectoryHandle,
+    target: &str,
+    temporary: &str,
+    bytes: &[u8],
+) -> Result<(), AtomicPublishError> {
+    let file = directory
+        .create_fresh(temporary, true)
+        .map_err(AtomicPublishError::TempCreate)?;
+    write_durably(&file, bytes)?;
+    publish(directory, temporary, target)
+}
+
+/// What the publish will replace.
+enum Replaced {
+    /// No file: nothing, or a link, which says nothing about who may read what it stood for.
+    Nothing,
+    File(fs::File),
+    /// Something that cannot be read, so nothing is known about who may read it.
+    Unknown,
+}
+
+fn replaced_by_publish(site: &Site) -> Replaced {
+    match site.directory.open_read(&site.target) {
+        Ok(file) => Replaced::File(file),
+        Err(error)
+            if error.kind() == io::ErrorKind::NotFound
+                || error.raw_os_error() == Some(libc::ELOOP) =>
+        {
+            Replaced::Nothing
+        }
+        Err(_) => Replaced::Unknown,
+    }
+}
+
+/// Fails with `TempCreate(AlreadyExists)` when the name is taken; no other failure leaves a file
+/// there. What the user set on the target goes to the temporary, which is then private from its
+/// creation, as in a save of the note (plan 08 #macos-export-metadata). The result identifies the
+/// file for [`remove_prepared`].
 pub fn prepare_temporary_exclusive(
     target: &Path,
     temporary: &Path,
     bytes: &[u8],
 ) -> Result<FileObservation, AtomicPublishError> {
     let site = site(target, temporary)?;
-    let file = site
-        .directory
-        .create_new(&site.temporary)
-        .map_err(AtomicPublishError::TempCreate)?;
-    let created = FileObservation::of(&file).map_err(AtomicPublishError::TempCreate)?;
-    write_durably(file, bytes)?;
-    Ok(created)
+    let replaced = replaced_by_publish(&site);
+    let file = match replaced {
+        Replaced::Nothing => site.directory.create_new(&site.temporary),
+        Replaced::File(_) | Replaced::Unknown => site.directory.create_private(&site.temporary),
+    }
+    .map_err(AtomicPublishError::TempCreate)?;
+    let prepared = FileObservation::of(&file)
+        .map_err(AtomicPublishError::TempCreate)
+        .and_then(|created| {
+            (&file)
+                .write_all(bytes)
+                .map_err(AtomicPublishError::TempWrite)?;
+            if let Replaced::File(old) = &replaced {
+                // What cannot be carried over is given up, never the export.
+                let _ = keep_metadata(old, &file);
+            }
+            full_sync(&file).map_err(AtomicPublishError::TempFlush)?;
+            Ok(created)
+        });
+    if prepared.is_err() {
+        let _ = site.directory.remove_own(&site.temporary);
+    }
+    prepared
+}
+
+/// Removes a prepared temporary that is still the file `created` names, also one whose copied ACL
+/// forbids to delete it.
+pub fn remove_prepared(temporary: &Path, created: FileObservation) -> io::Result<()> {
+    let missing = || io::Error::other("the path names no file in a directory");
+    let parent = temporary.parent().ok_or_else(missing)?;
+    let name = temporary
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(missing)?;
+    let directory = DirectoryHandle::open(&fs::canonicalize(parent)?)?;
+    let found = FileObservation::of(&directory.open_read(name)?)?;
+    if !found.same_file_as(&created) {
+        return Err(io::Error::other("another file has the temporary's name"));
+    }
+    directory.remove_own(name)
 }
 
 pub fn publish_prepared(target: &Path, temporary: &Path) -> Result<(), AtomicPublishError> {

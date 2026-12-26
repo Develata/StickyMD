@@ -2,7 +2,8 @@
 //!
 //! plan_ref: docs/plan/08_assets_and_export.md#export
 
-use std::fs::{self, OpenOptions};
+use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -22,7 +23,9 @@ use crate::platform::windows::atomic_file::{
 use crate::platform::windows::file_identity::{
     OpenFileObservation, observe_open_file, same_existing_file,
 };
-use crate::platform::windows::managed_file::{delete_open_file, open_for_managed_mutation};
+use crate::platform::windows::managed_file::{
+    create_new_for_managed_publish, delete_open_file, open_for_managed_mutation,
+};
 
 static EXPORT_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
@@ -80,6 +83,7 @@ pub fn export_snapshot(request: ExportRequest) -> Result<ExportCompletion, Expor
     let mut plan = ExportPlan::new(&asset_leaf);
 
     let mut owned_staging_files = Vec::new();
+    let mut assets_published = false;
     let result = (|| {
         for (index, occurrence) in local.into_iter().enumerate() {
             let source = resolve_local_image(&request.note_dir, &occurrence.destination)
@@ -140,6 +144,7 @@ pub fn export_snapshot(request: ExportRequest) -> Result<ExportCompletion, Expor
                 &asset_directory,
             )
             .map_err(ExportError::AssetPublish)?;
+            assets_published = true;
         }
         publish_prepared(
             &request.target,
@@ -158,18 +163,49 @@ pub fn export_snapshot(request: ExportRequest) -> Result<ExportCompletion, Expor
     // Only remove files this invocation created by create_new/rename; if the
     // directory contains anything else, remove_dir fails closed and leaves
     // recoverable clutter rather than touching the extra entry.
-    for owned in owned_staging_files.into_iter().rev() {
-        let _ = remove_owned_staging_file(&owned.path, owned.observation);
-    }
-    if let Some(staging) = &staging {
-        let _ = fs::remove_dir(staging);
+    // The published folder is taken back only while the Markdown that names it did not arrive: a
+    // publish that fails after the replacement has used the temporary up.
+    // Windows may also have taken the old Markdown away and not put the new one there. What was
+    // prepared is then the only copy, and it stays with its images (plan 05, code 1176).
+    let only_copy = result.as_ref().is_err_and(left_only_the_temporary);
+    let abandoned = if !assets_published {
+        staging.as_deref()
+    } else if result.is_err()
+        && !only_copy
+        && markdown_temporary
+            .as_ref()
+            .is_some_and(|temporary| fs::symlink_metadata(temporary).is_ok())
+    {
+        Some(asset_directory.as_path())
+    } else {
+        None
+    };
+    if let Some(folder) = abandoned {
+        for owned in owned_staging_files.iter().rev() {
+            if let Some(name) = owned.path.file_name() {
+                let _ = remove_owned_staging_file(&folder.join(name), owned.observation);
+            }
+        }
+        let _ = fs::remove_dir(folder);
     }
     if result.is_err()
+        && !only_copy
         && let Some(markdown_temporary) = &markdown_temporary
     {
         let _ = fs::remove_file(markdown_temporary);
     }
     result
+}
+
+const fn left_only_the_temporary(error: &ExportError) -> bool {
+    matches!(
+        error,
+        ExportError::MarkdownPublish(AtomicPublishError::Replace {
+            target_exists: false,
+            temporary_exists: true,
+            ..
+        })
+    )
 }
 
 fn create_unique_export_staging(parent: &Path) -> Result<PathBuf, ExportError> {
@@ -254,37 +290,40 @@ fn copy_and_hash(
         path: source.to_owned(),
         source: source_error,
     })?;
-    let mut output = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(destination)
-        .map_err(|source_error| ExportError::LocalImage {
-            path: destination.to_owned(),
-            source: source_error,
-        })?;
-    // A read failure names the source image, a write failure the copy.
-    let hash = copy_hashing(&mut input, &mut output).map_err(|failure| {
-        let (path, source_error) = match failure {
-            CopyFailure::Read(error) => (source, error),
-            CopyFailure::Write(error) => (destination, error),
-        };
-        ExportError::LocalImage {
-            path: path.to_owned(),
-            source: source_error,
-        }
-    })?;
-    output
-        .sync_all()
-        .map_err(|source_error| ExportError::LocalImage {
-            path: destination.to_owned(),
-            source: source_error,
-        })?;
-    let observation =
-        observe_open_file(&output).map_err(|source_error| ExportError::LocalImage {
-            path: destination.to_owned(),
-            source: source_error,
-        })?;
+    let (hash, observation) = staged_copy(&mut input, source, destination)?;
     Ok((hash, export_asset_extension(source), observation))
+}
+
+/// Copies `input` to a new file at `destination`. A copy that fails half way is removed here:
+/// nobody else knows of it yet.
+fn staged_copy(
+    input: &mut impl Read,
+    source: &Path,
+    destination: &Path,
+) -> Result<(Hash32, OpenFileObservation), ExportError> {
+    let failed = |path: &Path, source: std::io::Error| ExportError::LocalImage {
+        path: path.to_owned(),
+        source,
+    };
+    let mut output =
+        create_new_for_managed_publish(destination).map_err(|error| failed(destination, error))?;
+    // A read failure names the source image, a write failure the copy.
+    let copied = copy_hashing(input, &mut output)
+        .map_err(|failure| match failure {
+            CopyFailure::Read(error) => failed(source, error),
+            CopyFailure::Write(error) => failed(destination, error),
+        })
+        .and_then(|hash| {
+            output
+                .sync_all()
+                .and_then(|()| observe_open_file(&output))
+                .map(|observation| (hash, observation))
+                .map_err(|error| failed(destination, error))
+        });
+    if copied.is_err() {
+        let _ = delete_open_file(output);
+    }
+    copied
 }
 
 fn remove_owned_staging_file(path: &Path, expected: OpenFileObservation) -> std::io::Result<()> {
@@ -310,6 +349,32 @@ mod tests {
         let root = unique_temp_path("export");
         fs::create_dir(&root).unwrap();
         root
+    }
+
+    #[test]
+    fn a_copy_that_fails_half_way_leaves_no_file() {
+        struct Broken(bool);
+        impl Read for Broken {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                if std::mem::replace(&mut self.0, true) {
+                    return Err(std::io::Error::other("the disk went away"));
+                }
+                buffer[0] = b'x';
+                Ok(1)
+            }
+        }
+        let root = fixture();
+        let result = staged_copy(
+            &mut Broken(false),
+            Path::new("a.png"),
+            &root.join("asset-0.tmp"),
+        );
+        assert!(matches!(
+            result,
+            Err(ExportError::LocalImage { path, .. }) if path == Path::new("a.png")
+        ));
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -386,6 +451,20 @@ mod tests {
     #[test]
     fn phase7_export_missing_local_image_fails_before_any_publish() {
         contracts::export_missing_local_image_fails_before_any_publish(
+            fixture(),
+            |note_dir, snapshot, target| {
+                export_snapshot(ExportRequest {
+                    snapshot,
+                    note_dir: note_dir.to_owned(),
+                    target,
+                })
+            },
+        );
+    }
+
+    #[test]
+    fn export_that_cannot_publish_takes_its_assets_back() {
+        contracts::export_that_cannot_publish_takes_its_assets_back(
             fixture(),
             |note_dir, snapshot, target| {
                 export_snapshot(ExportRequest {

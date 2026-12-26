@@ -5,6 +5,7 @@
 mod asset_io;
 mod asset_paste;
 mod clipboard;
+mod conflict;
 mod editor;
 mod export;
 mod export_plan;
