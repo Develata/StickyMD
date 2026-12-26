@@ -39,6 +39,10 @@ impl SourceProjection {
         for (index, line) in self.buffer.lines.iter_mut().enumerate() {
             if !kept.contains(&index) && holds_layout(line) {
                 *line = without_layout(line);
+                #[cfg(test)]
+                {
+                    self.released_layouts += 1;
+                }
             }
         }
     }
@@ -71,6 +75,7 @@ mod tests {
     use tiny_skia::Pixmap;
 
     use super::*;
+    use crate::scroll::ScrollAnchor;
     use crate::source::SourceTheme;
 
     const VIEW: (u32, u32) = (420, 300);
@@ -140,11 +145,30 @@ mod tests {
     fn scrolling_far_and_back_between_two_paints_keeps_nothing_on_the_way() {
         let mut source = projection(&mixed_note());
         painted(&mut source);
-        source.scroll_by(20_000.0);
-        source.scroll_by(-20_000.0);
-        assert_eq!(source.scroll().line, 0);
-        painted(&mut source);
-        assert!(holding(&source) < 200, "{}", holding(&source));
+        let end = source.canonical.len();
+        let ways: [fn(&mut SourceProjection, usize); 3] = [
+            |source, _| {
+                source.scroll_by(20_000.0);
+                source.scroll_by(-20_000.0);
+            },
+            |source, _| {
+                for step in (0..60).rev() {
+                    source.scroll_to_fraction(f64::from(step) / 59.0);
+                }
+            },
+            |source, end| {
+                for step in (0..60).rev() {
+                    let byte = source.nearest_grapheme_boundary(end / 60 * step);
+                    source.scroll_to_anchor(ScrollAnchor::point(byte)).unwrap();
+                }
+            },
+        ];
+        for (index, way) in ways.iter().enumerate() {
+            way(&mut source, end);
+            assert_eq!(source.scroll().line, 0, "{index}");
+            painted(&mut source);
+            assert!(holding(&source) < 200, "{index}: {}", holding(&source));
+        }
     }
 
     /// What was given back is laid out again exactly as in a view that never left it.

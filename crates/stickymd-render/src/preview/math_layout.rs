@@ -63,7 +63,6 @@ pub(super) fn make_mixed_chunk(
     align: Align,
     selection_text: &mut SelectionText,
     formula_count: &mut usize,
-    theme: super::PreviewTheme,
     mut image_source: Option<&mut ImageRequests<'_>>,
     image_cache: &mut DecodedImageCache,
     image_band: (f32, f32),
@@ -86,7 +85,6 @@ pub(super) fn make_mixed_chunk(
             align,
             selection_text,
             formula_count,
-            theme,
             image_source.as_deref_mut(),
             image_cache,
             image_band,
@@ -116,7 +114,6 @@ fn layout_mixed(
     align: Align,
     selection_text: &mut SelectionText,
     formula_count: &mut usize,
-    _theme: super::PreviewTheme,
     mut image_source: Option<&mut ImageRequests<'_>>,
     image_cache: &mut DecodedImageCache,
     image_band: (f32, f32),
@@ -406,7 +403,7 @@ mod tests {
     use crate::preview::layout::LayoutContent;
     use crate::preview::render_tree::{RenderMath, SpanAction};
     use crate::preview::text_layout::TextLayoutCache;
-    use crate::preview::{LinkKind, PreviewTheme, RenderSpan, RenderStyle, SourceRange};
+    use crate::preview::{LinkKind, RenderSpan, RenderStyle, SourceRange};
     use crate::source::FontSelection;
 
     fn text_span(text: &str, style: RenderStyle) -> RenderSpan {
@@ -458,7 +455,6 @@ mod tests {
             Align::Left,
             &mut selection_text,
             &mut formula_count,
-            PreviewTheme::Light,
             None,
             &mut crate::image::DecodedImageCache::default(),
             (0.0, f32::MAX),
@@ -507,7 +503,6 @@ mod tests {
             Align::Left,
             &mut selection_text,
             &mut formula_count,
-            PreviewTheme::Light,
             None,
             &mut crate::image::DecodedImageCache::default(),
             (0.0, f32::MAX),

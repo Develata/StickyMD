@@ -261,6 +261,9 @@ impl<H: Host> DesktopShell<H> {
                 self.app.release_hidden_preview();
                 self.source_frame = None;
                 self.source_paint_key = None;
+                if let Some(source) = &mut self.projection {
+                    source.release_glyphs();
+                }
                 self.release_hidden_frames();
             }
             WindowEffect::ReportTrayUnavailable => {

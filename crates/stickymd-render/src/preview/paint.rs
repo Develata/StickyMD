@@ -69,6 +69,8 @@ pub(super) fn paint_document(
             height,
         })?;
     let palette = Palette::for_theme(theme);
+    let math_color = palette.text.as_rgba();
+    math_engine.prepare_projection(document.scale, math_color);
     pixmap.fill(palette.background);
     let scroll_end = PreviewEnd::new(document.height_px, height as f32, notice_bar_px);
     let scroll_y = scroll_end.clamp(requested_scroll_y);
@@ -250,7 +252,7 @@ pub(super) fn paint_document(
                         Arc::clone(&formula.source),
                         formula.kind,
                         formula.font_size,
-                        super::layout::math_foreground(theme),
+                        math_color,
                         |raster| {
                             if let Some(source) =
                                 PixmapRef::from_bytes(&raster.pixels, raster.width, raster.height)
@@ -417,7 +419,6 @@ mod tests {
             &tree,
             520,
             1.0,
-            PreviewTheme::Light,
         );
         (font_system, layout)
     }

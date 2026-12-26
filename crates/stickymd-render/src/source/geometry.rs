@@ -82,7 +82,6 @@ impl SourceProjection {
         ));
         self.buffer.shape_until_scroll(&mut self.font_system, false);
         self.clamp_scroll_to_end();
-        self.release_far_layouts();
         self.buffer.scroll()
     }
 
@@ -96,7 +95,6 @@ impl SourceProjection {
             .set_scroll(Scroll::new(line, vertical, horizontal));
         self.buffer.shape_until_scroll(&mut self.font_system, false);
         self.clamp_scroll_to_end();
-        self.release_far_layouts();
     }
 
     /// Maps the viewport top to a generation-local canonical source byte.

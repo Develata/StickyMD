@@ -37,7 +37,6 @@ pub(super) struct LaidOutDocument {
     pub image_slots: super::image_resources::ImageSlots,
     pub projection: Arc<super::selection::PreviewDocumentProjection>,
     pub scale: f32,
-    pub theme: super::PreviewTheme,
 }
 
 pub(super) struct LaidOutBlock {
@@ -142,7 +141,6 @@ pub(super) fn layout_document(
     tree: &RenderTree,
     width_px: u32,
     scale: f32,
-    theme: super::PreviewTheme,
 ) -> LaidOutDocument {
     let LayoutResources {
         font_system,
@@ -163,8 +161,6 @@ pub(super) fn layout_document(
     let mut scroll_anchors = Vec::with_capacity(tree.blocks.len());
     let mut formula_count = 0usize;
     let mut text_layout_cache = super::text_layout::TextLayoutCache::default();
-    let foreground = math_foreground(theme);
-    math_engine.prepare_projection(scale, foreground);
     let mut image_requests = image_source.map(ImageRequests::new);
     let horizontal_offsets = horizontal_offsets.for_layout(tree.generation, width_px, scale);
 
@@ -203,7 +199,6 @@ pub(super) fn layout_document(
                 scale,
                 &mut selection_text,
                 &mut formula_count,
-                theme,
                 image_requests.as_mut(),
                 image_cache,
                 image_band,
@@ -239,7 +234,6 @@ pub(super) fn layout_document(
                 scale,
                 &mut selection_text,
                 &mut formula_count,
-                theme,
                 image_requests.as_mut(),
                 image_cache,
                 image_band,
@@ -287,7 +281,6 @@ pub(super) fn layout_document(
             scroll_anchors,
         )),
         scale,
-        theme,
     }
 }
 
@@ -311,7 +304,6 @@ fn layout_text_block(
     scale: f32,
     selection_text: &mut SelectionText,
     formula_count: &mut usize,
-    theme: super::PreviewTheme,
     mut image_source: Option<&mut ImageRequests<'_>>,
     image_cache: &mut DecodedImageCache,
     image_band: (f32, f32),
@@ -373,7 +365,6 @@ fn layout_text_block(
             },
             selection_text,
             formula_count,
-            theme,
             image_source,
             image_cache,
             image_band,
@@ -457,7 +448,6 @@ pub(super) fn make_chunk(
     align: Align,
     selection_text: &mut SelectionText,
     formula_count: &mut usize,
-    theme: super::PreviewTheme,
     image_source: Option<&mut ImageRequests<'_>>,
     image_cache: &mut DecodedImageCache,
     image_band: (f32, f32),
@@ -494,20 +484,12 @@ pub(super) fn make_chunk(
         align,
         selection_text,
         formula_count,
-        theme,
         image_source,
         image_cache,
         image_band,
         text_layout_cache,
         embedded_math,
     )
-}
-
-pub(super) fn math_foreground(theme: super::PreviewTheme) -> [u8; 4] {
-    match theme {
-        super::PreviewTheme::Light => [40, 38, 34, 255],
-        super::PreviewTheme::Dark => [226, 223, 214, 255],
-    }
 }
 
 fn metrics_for(kind: &RenderBlockKind, scale: f32) -> Metrics {
@@ -563,7 +545,6 @@ mod tests {
             &tree,
             width,
             1.0,
-            crate::preview::PreviewTheme::Light,
         )
     }
 

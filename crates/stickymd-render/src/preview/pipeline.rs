@@ -181,7 +181,7 @@ impl PreviewPipeline {
         self.tree = Some(tree);
         self.prepare_text_scale(scale);
         let band = self.initial_image_band(scroll_y, height_px, scale);
-        self.lay_out(width_px, scale, theme, image_source, band)?;
+        self.lay_out(width_px, scale, image_source, band)?;
         self.paint_with_image_source(
             snapshot.generation,
             height_px,
@@ -239,7 +239,6 @@ impl PreviewPipeline {
             layout.generation == generation
                 && layout.width_px == width_px
                 && layout.scale.to_bits() == normalized_scale.to_bits()
-                && layout.theme == theme
                 && (!self.tree_has_local_images
                     || self.layout_has_image_source == image_source.is_some())
         }) {
@@ -254,7 +253,7 @@ impl PreviewPipeline {
         }
         self.prepare_text_scale(scale);
         let band = self.initial_image_band(scroll_y, height_px, scale);
-        self.lay_out(width_px, scale, theme, image_source, band)?;
+        self.lay_out(width_px, scale, image_source, band)?;
         self.paint_with_image_source(
             generation,
             height_px,
@@ -271,7 +270,6 @@ impl PreviewPipeline {
         &mut self,
         width_px: u32,
         scale: f32,
-        theme: PreviewTheme,
         image_source: Option<&dyn PreviewImageSource>,
         band: (f32, f32),
     ) -> Result<&LaidOutDocument, PreviewPipelineError> {
@@ -300,7 +298,6 @@ impl PreviewPipeline {
             tree,
             width_px,
             scale,
-            theme,
         )))
     }
 
@@ -389,23 +386,22 @@ impl PreviewPipeline {
                 let fresh_layout = second || self.image_band == (0.0, 0.0);
                 let refreshed = (second || !needs_image_source_refresh)
                     && self.layout.as_mut().is_some_and(|layout| {
-                        layout.theme == theme
-                            && image_source.is_some_and(|source| {
-                                layout.image_slots.refresh(
-                                    &mut layout.blocks,
-                                    source,
-                                    &mut self.image_cache,
-                                    band,
-                                    &horizontal,
-                                    fresh_layout,
-                                )
-                            })
+                        image_source.is_some_and(|source| {
+                            layout.image_slots.refresh(
+                                &mut layout.blocks,
+                                source,
+                                &mut self.image_cache,
+                                band,
+                                &horizontal,
+                                fresh_layout,
+                            )
+                        })
                     });
                 if refreshed {
                     self.image_band = band;
                     break;
                 }
-                let layout = self.lay_out(width, scale, theme, image_source, band)?;
+                let layout = self.lay_out(width, scale, image_source, band)?;
                 if target.is_some() {
                     effective_scroll_y = effective_scroll(layout);
                 }
@@ -415,16 +411,6 @@ impl PreviewPipeline {
                 {
                     break;
                 }
-            }
-        }
-        if self
-            .layout
-            .as_ref()
-            .is_some_and(|layout| layout.theme != theme)
-        {
-            let layout = self.lay_out(width, scale, theme, image_source, self.image_band)?;
-            if target.is_some() {
-                effective_scroll_y = effective_scroll(layout);
             }
         }
         let layout = self
