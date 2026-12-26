@@ -3,6 +3,7 @@
 //! plan_ref: docs/plan/08_assets_and_export.md#export
 
 use std::fs::{self, OpenOptions};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -287,37 +288,46 @@ fn copy_and_hash(
         path: source.to_owned(),
         source: source_error,
     })?;
+    let (hash, observation) = staged_copy(&mut input, source, destination)?;
+    Ok((hash, export_asset_extension(source), observation))
+}
+
+/// Copies `input` to a new file at `destination`. A copy that fails half way is removed here:
+/// nobody else knows of it yet.
+fn staged_copy(
+    input: &mut impl Read,
+    source: &Path,
+    destination: &Path,
+) -> Result<(Hash32, OpenFileObservation), ExportError> {
+    let failed = |path: &Path, source: std::io::Error| ExportError::LocalImage {
+        path: path.to_owned(),
+        source,
+    };
     let mut output = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(destination)
-        .map_err(|source_error| ExportError::LocalImage {
-            path: destination.to_owned(),
-            source: source_error,
-        })?;
+        .map_err(|error| failed(destination, error))?;
     // A read failure names the source image, a write failure the copy.
-    let hash = copy_hashing(&mut input, &mut output).map_err(|failure| {
-        let (path, source_error) = match failure {
-            CopyFailure::Read(error) => (source, error),
-            CopyFailure::Write(error) => (destination, error),
-        };
-        ExportError::LocalImage {
-            path: path.to_owned(),
-            source: source_error,
-        }
-    })?;
-    output
-        .sync_all()
-        .map_err(|source_error| ExportError::LocalImage {
-            path: destination.to_owned(),
-            source: source_error,
-        })?;
-    let observation =
-        observe_open_file(&output).map_err(|source_error| ExportError::LocalImage {
-            path: destination.to_owned(),
-            source: source_error,
-        })?;
-    Ok((hash, export_asset_extension(source), observation))
+    let copied = copy_hashing(input, &mut output)
+        .map_err(|failure| match failure {
+            CopyFailure::Read(error) => failed(source, error),
+            CopyFailure::Write(error) => failed(destination, error),
+        })
+        .and_then(|hash| {
+            output
+                .sync_all()
+                .and_then(|()| observe_open_file(&output))
+                .map(|observation| (hash, observation))
+                .map_err(|error| failed(destination, error))
+        });
+    if copied.is_err()
+        && let Ok(partial) = observe_open_file(&output)
+    {
+        drop(output);
+        let _ = remove_owned_staging_file(destination, partial);
+    }
+    copied
 }
 
 fn remove_owned_staging_file(path: &Path, expected: OpenFileObservation) -> std::io::Result<()> {
@@ -343,6 +353,32 @@ mod tests {
         let root = unique_temp_path("export");
         fs::create_dir(&root).unwrap();
         root
+    }
+
+    #[test]
+    fn a_copy_that_fails_half_way_leaves_no_file() {
+        struct Broken(bool);
+        impl Read for Broken {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                if std::mem::replace(&mut self.0, true) {
+                    return Err(std::io::Error::other("the disk went away"));
+                }
+                buffer[0] = b'x';
+                Ok(1)
+            }
+        }
+        let root = fixture();
+        let result = staged_copy(
+            &mut Broken(false),
+            Path::new("a.png"),
+            &root.join("asset-0.tmp"),
+        );
+        assert!(matches!(
+            result,
+            Err(ExportError::LocalImage { path, .. }) if path == Path::new("a.png")
+        ));
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
