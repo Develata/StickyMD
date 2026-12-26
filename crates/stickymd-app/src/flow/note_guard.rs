@@ -2,7 +2,9 @@
 //!
 //! plan_ref: docs/plan/05_document_persistence.md#external-change-conflict
 
-use stickymd_core::{DiskFingerprint, ExternalFileState};
+use stickymd_core::ExternalFileState;
+
+use crate::ports::PersistMode;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PublishVerdict {
@@ -14,29 +16,16 @@ pub enum PublishVerdict {
     Conflict,
 }
 
-/// Decides a guarded save from the final observation made right before publishing. `expected` is
-/// the Durable Fingerprint the save was based on; `None` means it expected no file. A too-large
-/// file has no fingerprint, so it never matches.
-pub fn guarded_publish_verdict(
-    observed: &ExternalFileState,
-    expected: Option<DiskFingerprint>,
-) -> PublishVerdict {
-    let fingerprint = match observed {
-        ExternalFileState::Present(fact) => Some(fact.fingerprint),
-        ExternalFileState::InvalidUtf8 { fingerprint } => Some(*fingerprint),
-        ExternalFileState::TooLarge { .. } => return PublishVerdict::Conflict,
-        ExternalFileState::Missing => {
-            return if expected.is_none() {
-                PublishVerdict::PublishNew
-            } else {
-                PublishVerdict::Conflict
-            };
-        }
-    };
-    if expected.is_some() && fingerprint == expected {
-        PublishVerdict::ReplaceExisting
-    } else {
+/// Decides a save from the final observation made right before publishing: it replaces only
+/// what its mode names. A too-large file has no fingerprint, so only `StillTooLarge` of the same
+/// length matches it.
+pub fn guarded_publish_verdict(observed: &ExternalFileState, mode: PersistMode) -> PublishVerdict {
+    if PersistMode::expecting(observed) != mode {
         PublishVerdict::Conflict
+    } else if matches!(observed, ExternalFileState::Missing) {
+        PublishVerdict::PublishNew
+    } else {
+        PublishVerdict::ReplaceExisting
     }
 }
 
@@ -52,6 +41,10 @@ mod tests {
             line_ending: LineEnding::Lf,
             durable_len: text.len(),
         })
+    }
+
+    fn invalid_of(fingerprint: stickymd_core::DiskFingerprint) -> ExternalFileState {
+        ExternalFileState::InvalidUtf8 { fingerprint }
     }
 
     #[test]
@@ -82,14 +75,35 @@ mod tests {
             ),
             (invalid, Some(other), PublishVerdict::Conflict),
             (too_large.clone(), None, PublishVerdict::Conflict),
-            (too_large, Some(known), PublishVerdict::Conflict),
+            (too_large.clone(), Some(known), PublishVerdict::Conflict),
         ];
         for (observed, expected, verdict) in rows {
             assert_eq!(
-                guarded_publish_verdict(&observed, expected),
+                guarded_publish_verdict(&observed, PersistMode::Guarded { expected }),
                 verdict,
                 "{observed:?} against {expected:?}"
             );
+        }
+        // Only the length of a too large file can be compared.
+        let states = [
+            ExternalFileState::Missing,
+            present("known"),
+            invalid_of(known),
+            too_large,
+        ];
+        for observed in states {
+            for bytes in [8, 9] {
+                let replaces = matches!(observed, ExternalFileState::TooLarge { bytes: 9 });
+                assert_eq!(
+                    guarded_publish_verdict(&observed, PersistMode::StillTooLarge { bytes }),
+                    if replaces && bytes == 9 {
+                        PublishVerdict::ReplaceExisting
+                    } else {
+                        PublishVerdict::Conflict
+                    },
+                    "{observed:?} against {bytes}"
+                );
+            }
         }
     }
 }

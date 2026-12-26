@@ -59,13 +59,17 @@ impl LineEnding {
     }
 
     /// Convert internal `\n`-normalized text to this line ending style.
+    ///
+    /// A `\n` that follows a `\r` of the text is written as CRLF in both styles: LF style would
+    /// leave the two bytes of a CRLF behind, and the next decode would take the `\r` for part of
+    /// the line break. So `to_internal` of the result is always `normalized` again, although an
+    /// LF file with many such lines may be detected as CRLF next time.
     pub fn apply(self, normalized: &str) -> String {
-        let replacement = self.as_str();
         let bytes = normalized.as_bytes();
         let extra = if self == LineEnding::Crlf {
             bytes.iter().filter(|byte| **byte == b'\n').count()
         } else {
-            0
+            normalized.matches("\r\n").count()
         };
         let mut output = String::with_capacity(normalized.len() + extra);
         let mut segment = 0usize;
@@ -77,7 +81,12 @@ impl LineEnding {
             // immediately before it is still ordinary user content and must
             // not be consumed as if this were an unnormalized durable CRLF.
             output.push_str(&normalized[segment..index]);
-            output.push_str(replacement);
+            let after_body_cr = index > 0 && bytes[index - 1] == b'\r';
+            output.push_str(if after_body_cr {
+                LineEnding::Crlf.as_str()
+            } else {
+                self.as_str()
+            });
             segment = index + 1;
         }
         output.push_str(&normalized[segment..]);
@@ -120,9 +129,9 @@ mod tests {
         let text = "line1\nline2\n";
         assert_eq!(LineEnding::Crlf.apply(text), "line1\r\nline2\r\n");
         assert_eq!(LineEnding::Lf.apply(text), "line1\nline2\n");
-        // `apply` receives canonical text. An adjacent carriage return is
-        // content, not a second durable newline representation.
-        assert_eq!(LineEnding::Lf.apply("a\r\nb\n"), "a\r\nb\n");
+        // `apply` receives canonical text. An adjacent carriage return is content, so its line
+        // break is written as CRLF to keep the two apart on disk.
+        assert_eq!(LineEnding::Lf.apply("a\r\nb\n"), "a\r\r\nb\n");
     }
 
     #[test]
@@ -133,7 +142,7 @@ mod tests {
     #[test]
     fn adjacent_newline_does_not_consume_an_isolated_carriage_return() {
         let runtime = "a\r\nb";
-        assert_eq!(LineEnding::Lf.apply(runtime), "a\r\nb");
+        assert_eq!(LineEnding::Lf.apply(runtime), "a\r\r\nb");
         assert_eq!(LineEnding::Crlf.apply(runtime), "a\r\r\nb");
     }
 }

@@ -281,7 +281,7 @@ fn initialize_source(fixture: &Fixture) {
     fs::write(fixture.0.join("Cargo.lock"), "version = 4\n").unwrap();
     fs::write(fixture.0.join(".gitignore"), "/dist/\n/cache/\n/subdir/\n").unwrap();
     let git = |args: &[&str]| {
-        crate::repository::command_text(&fixture.0, "git", args).unwrap();
+        crate::git_environment::output(&fixture.0, args);
     };
     git(&["init", "--quiet"]);
     git(&["add", "."]);

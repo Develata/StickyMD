@@ -1,7 +1,6 @@
 //! Deduplicated task planning and subprocess execution.
 
 mod candidate_input;
-#[cfg(any(windows, test))]
 pub(crate) mod filtered_tasks;
 pub(crate) mod headless;
 mod package;
@@ -101,6 +100,7 @@ enum TaskId {
     RuntimePhase11B,
     RuntimeZoomResources,
     UnitTestOwners,
+    ContractProbe,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -236,6 +236,24 @@ pub(crate) fn execute(root: &Path, options: &Options) -> Result<(), String> {
         );
     }
 
+    run_plan(root, options, &label, &tasks)
+}
+
+/// The evidence contract without a phase: one command that does nothing, run and reported as
+/// phase tasks are. Every phase plan starts with governance, too slow to repeat where only the
+/// process contract is under test. It has its own suite name and takes no options, so it cannot
+/// stand for a phase run.
+pub(crate) fn contract_probe(root: &Path) -> Result<(), String> {
+    let options = Options::parse(["phase", "00", "--json"].map(str::to_owned))?;
+    let probe = cargo(
+        TaskId::ContractProbe,
+        "evidence contract probe",
+        &["--version"],
+    );
+    run_plan(root, &options, "contract-probe", &[probe])
+}
+
+fn run_plan(root: &Path, options: &Options, label: &str, tasks: &[Task]) -> Result<(), String> {
     // The evidence binds the source as it was when the run started.
     let identity = evidence::SourceIdentity::capture(root);
     let mut results = Vec::with_capacity(tasks.len() + 8);
@@ -243,8 +261,8 @@ pub(crate) fn execute(root: &Path, options: &Options) -> Result<(), String> {
     let mut outcome = execute_tasks(
         root,
         options,
-        &label,
-        &tasks,
+        label,
+        tasks,
         &identity,
         &mut results,
         &mut environment,
@@ -267,7 +285,7 @@ pub(crate) fn execute(root: &Path, options: &Options) -> Result<(), String> {
     let emitted = if options.json {
         evidence::emit(
             root,
-            &label,
+            label,
             &results,
             environment.as_ref(),
             options.evidence_file.as_deref(),
@@ -480,6 +498,10 @@ fn execute_tasks(
         if is_resource_stage(task) {
             resource_progress::emit(root, label, options, results, environment.as_ref())?;
         }
+    }
+    // A probe stops here: it may not report a task set or a phase readiness it did not run.
+    if tasks.iter().any(|task| task.id() == TaskId::ContractProbe) {
+        return Ok(());
     }
     if requires_full_readiness(options)
         && let Err(error) = governance::verify_ready_status(root, options.selection)
@@ -887,7 +909,10 @@ fn run_runtime(
 
 fn build_plan(options: &Options) -> Result<Vec<Task>, String> {
     let mut tasks = Vec::new();
-    push_unique(&mut tasks, governance());
+    // Only CI, which schedules the tests shard beside this one, leaves it out.
+    if !options.governance_in_tests_shard {
+        push_unique(&mut tasks, governance());
+    }
     if options.performance || options.runtime || options.resources {
         push_unique(&mut tasks, qualification_environment());
     }
@@ -1821,6 +1846,7 @@ mod tests {
                 selection: Selection::All,
                 ci: true,
                 ci_shard: None,
+                governance_in_tests_shard: false,
                 performance: false,
                 runtime: false,
                 resources: false,
@@ -1885,6 +1911,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -1934,6 +1961,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -1968,6 +1996,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2020,6 +2049,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2040,6 +2070,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2059,6 +2090,25 @@ mod tests {
             .chain(performance.iter())
             .map(super::Task::id)
             .collect();
+        assert_eq!(union, full);
+        // CI leaves governance to the tests shard; a shard run on its own keeps it.
+        let governance = |plan: &[super::Task]| plan.contains(&super::Task::Governance);
+        assert!(governance(&tests) && governance(&performance));
+        let in_ci = build_plan(&Options {
+            governance_in_tests_shard: true,
+            ..options(Some(CiShard::Performance))
+        })
+        .expect("performance shard beside the tests shard");
+        assert!(!governance(&in_ci));
+        assert_eq!(
+            in_ci,
+            performance
+                .iter()
+                .filter(|task| **task != super::Task::Governance)
+                .cloned()
+                .collect::<Vec<_>>()
+        );
+        let union: BTreeSet<_> = tests.iter().chain(&in_ci).map(super::Task::id).collect();
         assert_eq!(union, full);
         assert!(tests.iter().any(|task| task.id() == TaskId::WorkspaceTests));
         assert!(!tests.iter().any(|task| {
@@ -2103,6 +2153,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: Some(ResourceModule::Window),
             resource_resume: false,
             resource_plan: false,
@@ -2130,6 +2181,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2150,6 +2202,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2218,6 +2271,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2292,6 +2346,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2343,6 +2398,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2410,6 +2466,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2461,6 +2518,7 @@ mod tests {
             package: false,
             json: true,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2503,6 +2561,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2527,6 +2586,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2551,6 +2611,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2574,6 +2635,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2597,6 +2659,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2631,6 +2694,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2668,6 +2732,7 @@ mod tests {
             package: true,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,
@@ -2702,6 +2767,7 @@ mod tests {
             package: false,
             json: false,
             ci_shard: None,
+            governance_in_tests_shard: false,
             resource_module: None,
             resource_resume: false,
             resource_plan: false,

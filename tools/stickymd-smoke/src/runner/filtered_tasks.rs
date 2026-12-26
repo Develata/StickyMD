@@ -16,6 +16,7 @@ pub(crate) struct FilteredTask {
     pub(crate) label: &'static str,
     pub(crate) packages: BTreeSet<&'static str>,
     /// The product packages the task leaves out.
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
     pub(crate) unselected: BTreeSet<&'static str>,
     pub(crate) filter: &'static str,
     /// `--ignored`: only ignored tests run. Otherwise only the others do.
@@ -115,7 +116,7 @@ pub(super) fn plans() -> Result<Vec<Task>, String> {
 }
 
 /// Every distinct name-filtered test task of the whole plans.
-pub(super) fn all() -> Result<Vec<FilteredTask>, String> {
+pub(crate) fn all() -> Result<Vec<FilteredTask>, String> {
     let products = Module::ALL
         .iter()
         .filter(|module| **module != Module::Smoke)

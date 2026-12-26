@@ -755,3 +755,98 @@ fn a_caret_in_a_failed_formula_reveals_the_whole_row() {
         shown.scroll_y()
     );
 }
+
+/// The band two ways of summing place one rounding unit apart is still one row: it reads left to
+/// right, and a click inside a formula lands on that formula. The widths and scales are ones
+/// where ordering by the exact top missed.
+#[test]
+fn a_click_on_a_formula_in_a_wrapped_paragraph_stays_on_it() {
+    let paragraph = "这是一个用来检查点击的段落其中 $x$ 与后面的文字交替出现并且会折行，".repeat(8);
+    let note =
+        format!("# 标题\n\n{paragraph}\n\n短段 $y$ 文字\n\n{paragraph}\n\n- 列表 {paragraph}\n");
+    for (width, scale) in [(383_u16, 1.25_f32), (466, 1.25), (383, 1.5)] {
+        let frame = PreviewPipeline::new()
+            .build(
+                &snapshot(&note),
+                (f32::from(width) * scale) as u32,
+                8000,
+                scale,
+                0.0,
+                PreviewSelection::default(),
+                PreviewTheme::Light,
+            )
+            .unwrap();
+        let band =
+            |item: &PreviewTextBox| item.hit_row.unwrap_or((item.rect.y, item.rect.bottom()));
+        let boxes = frame.index().boxes();
+        for row in boxes.chunk_by(|left, right| (band(right).0 - band(left).0).abs() <= 0.5) {
+            assert!(
+                row.is_sorted_by(|left, right| left.rect.x <= right.rect.x),
+                "width {width} scale {scale}: row out of order at y {}",
+                band(&row[0]).0
+            );
+        }
+        let formulas: Vec<_> = boxes.iter().filter(|item| item.atomic).collect();
+        assert!(!formulas.is_empty());
+        for item in formulas {
+            let y = (band(item).0 + band(item).1) * 0.5;
+            let hits = [1.0, item.rect.width - 1.0].map(|dx| frame.hit_test(item.rect.x + dx, y));
+            assert_eq!(
+                hits,
+                [item.selection_range.start, item.selection_range.end],
+                "width {width} scale {scale}: {:?}",
+                item.rect
+            );
+        }
+    }
+}
+
+/// A tall formula in one cell makes its hit row reach past the later lines of the cell beside it.
+/// A point on any box still hits that box.
+#[test]
+fn a_tall_formula_in_a_table_cell_leaves_the_text_beside_it_clickable() {
+    let tall =
+        "$\\dfrac{\\dfrac{\\dfrac{a}{b}}{\\dfrac{c}{d}}}{\\dfrac{\\dfrac{e}{f}}{\\dfrac{g}{h}}}$";
+    let text = "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥";
+    for (left, right) in [(tall, text), (text, tall)] {
+        let source = format!("| a | b |\n|---|---|\n| {left} | {right} |\n");
+        for width in [250, 300, 400] {
+            let (_, frame) = frame(&source, width);
+            let missed: Vec<_> = frame
+                .index()
+                .boxes()
+                .iter()
+                .filter(|item| {
+                    let x = item.rect.x + item.rect.width * 0.25;
+                    let got = frame.hit_test(x, item.rect.y + item.rect.height * 0.5);
+                    got != item.selection_range.start && got != item.selection_range.end
+                })
+                .map(|item| item.selection_range.start)
+                .collect();
+            assert!(
+                missed.is_empty(),
+                "width {width}, formula first {}: {} of {} boxes missed: {missed:?}",
+                left == tall,
+                missed.len(),
+                frame.index().boxes().len()
+            );
+        }
+    }
+}
+
+/// A list marker is laid out on its own, a little lower than a first line made taller by a
+/// formula, so their rows overlap. The line stays clickable down to its bottom edge.
+#[test]
+fn a_list_item_with_a_tall_formula_is_clickable_over_its_whole_first_line() {
+    let (_, frame) = frame("- 嵌套 $\\dfrac{a}{b}$ 项\n\n下一段", 320);
+    for item in frame.index().boxes() {
+        let x = item.rect.x + item.rect.width * 0.25;
+        let got = frame.hit_test(x, item.rect.bottom() - 1.0);
+        assert!(
+            got == item.selection_range.start || got == item.selection_range.end,
+            "{got} for {:?} at {:?}",
+            item.selection_range,
+            item.rect
+        );
+    }
+}

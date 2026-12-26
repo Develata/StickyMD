@@ -4,6 +4,7 @@
 
 use stickymd_core::{
     CursorSnapshot, DocumentError, DocumentState, EditKind, EditMeta, EditRequest, LineEnding,
+    LoadedDocument,
 };
 
 struct Rng(u64);
@@ -230,4 +231,23 @@ fn one_mebibyte_common_edits_stay_below_smoke_threshold() {
     );
     assert!(append_ns < 1_000_000.0);
     assert!(middle_ns < 50_000_000.0);
+}
+
+/// Whatever the runtime text holds, decoding what was encoded gives it back, in both styles
+/// (plan 05 #text-encoding-newlines). A U+FEFF at the very start is outside this: on disk it is a
+/// byte order mark.
+#[test]
+fn what_is_encoded_decodes_to_the_same_text() {
+    let mut rng = Rng(0x0D0A_0D0A_0D0A_0D0A);
+    for case in 0..4_000 {
+        // Runtime text: whatever a decode can produce, and whatever an edit can leave.
+        let text: String = (0..rng.below(24))
+            .map(|_| ['\r', '\n', 'a'][rng.below(3)])
+            .collect();
+        for style in [LineEnding::Lf, LineEnding::Crlf] {
+            let bytes = LoadedDocument::encode_runtime(&text, style);
+            let loaded = LoadedDocument::from_durable_bytes(&bytes, style).unwrap();
+            assert_eq!(loaded.text, text, "case {case} {style}: {bytes:?}");
+        }
+    }
 }

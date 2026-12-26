@@ -44,9 +44,16 @@ impl<H: Host> DesktopShell<H> {
             && self.app.window_accepts_mutation()
     }
 
+    /// The projection shows the note's composition as it is now. One that went is still on screen,
+    /// so the whole frame is drawn again, whatever ended it.
     pub(super) fn sync_preedit(&mut self) {
-        if let Some(projection) = &mut self.projection {
-            projection.set_preedit(self.app.editor.preedit_visual());
+        let Some(projection) = &mut self.projection else {
+            return;
+        };
+        let shown = projection.preedit().is_some();
+        projection.set_preedit(self.app.editor.preedit_visual());
+        if shown && projection.preedit().is_none() {
+            self.request_redraw();
         }
     }
 

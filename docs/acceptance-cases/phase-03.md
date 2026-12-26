@@ -228,6 +228,21 @@ is verified by [P00-A11](phase-00.md); this does not change this phase's manual 
   150 px pane case and whole-frame caret composition checks. Physical candidate-window
   placement and DPI visual acceptance remain `NOT TESTED`.
 
+## 2026-12-25 paragraph separators in the source view
+
+- Preconditions: a note, a composition or a shell text field holding U+000D, U+001C to U+001E, U+0085 or U+2029, next to
+  CJK, combining marks, right-to-left text and line ends ([plan 07](../plan/07_editor_and_ime.md#source-separators)).
+- Action: open and click the lines, type below them, paste them before right-to-left text, step the caret, select, search
+  and delete; then apply seeded random edits.
+- Expected: lines end at LF only; each separator is one blank caret stop, also before a combining mark or an LF; the
+  incremental projection equals a full rebuild in lines, line starts, line texts and shaping attributes; the canonical text
+  keeps the original characters.
+- Failure signals: a panic, a click landing on another line, a caret stop that the layout and the editor do not share, or a
+  stand-in character reaching the document.
+- Automated entry: `source::projection::separator_tests`, `source::lines::tests` and
+  `interaction::navigation::tests` through the render and app module tests. The look of the blank in the real app is
+  `NOT TESTED`.
+
 ## C2d physical Search routing (2026-10-22)
 
 - Contract: plan 07 `source-find-replace`; plan 09 `dock-auto-hide`; plan 11

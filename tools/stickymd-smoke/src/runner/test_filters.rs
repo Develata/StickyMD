@@ -1,6 +1,5 @@
-//! Name-filtered `cargo test` tasks against the sources, on every platform. It reads the source of
-//! every product package, so it also sees tests another platform compiles. It scans literal
-//! declarations without expanding macros or evaluating cfg; Windows verifies the real test lists.
+//! Name-filtered `cargo test` tasks against the sources, on every platform: the scan of
+//! `governance/name_filters`, which also refuses a filter that selects nothing.
 //!
 //! plan_ref: docs/plan/11_testing_and_release.md#phase-15-shared-core-migration
 
@@ -9,169 +8,14 @@ use std::fs;
 use std::path::Path;
 
 use super::filtered_tasks::{FilteredTask, all};
-use crate::governance::rust_source;
+use crate::governance::name_filters::{declared_in, declares_test, products};
 use crate::headless::Module;
-
-fn declared_module(line: &str) -> Option<&str> {
-    let line = line.strip_prefix("pub ").unwrap_or(line);
-    line.strip_prefix("mod ")?
-        .split(|character: char| !character.is_alphanumeric() && character != '_')
-        .next()
-}
-
-/// Treat a conditional attribute as possible in Release. Only arguments after the predicate
-/// are attributes, and only commas outside nested delimiters separate them.
-fn has_attribute(tokens: &[&str], expected: &str) -> bool {
-    let tokens = tokens.strip_prefix(&["r", "#"]).unwrap_or(tokens);
-    if let ["cfg_attr", "(", arguments @ .., ")"] = tokens {
-        let mut depth = 0;
-        return arguments
-            .split(|token| match *token {
-                "(" | "[" | "{" => {
-                    depth += 1;
-                    false
-                }
-                ")" | "]" | "}" => {
-                    depth -= 1;
-                    false
-                }
-                "," => depth == 0,
-                _ => false,
-            })
-            .skip(1)
-            .any(|attribute| has_attribute(attribute, expected));
-    }
-    tokens.first() == Some(&expected)
-}
-
-fn opening_delimiter(tokens: &[&str], open: &str, close: &str) -> Option<usize> {
-    let mut depth = 0;
-    tokens.iter().rposition(|token| {
-        if *token == close {
-            depth += 1;
-        } else if *token == open {
-            if depth == 0 {
-                return true;
-            }
-            depth -= 1;
-        }
-        false
-    })
-}
-
-/// Whether a literal function declaration is a test and whether it may be ignored.
-fn test_mode(mut before: &[&str]) -> Option<bool> {
-    if let [prefix @ .., "extern", abi] = before
-        && abi.contains('"')
-    {
-        before = prefix;
-    }
-    while let [prefix @ .., "const" | "async" | "unsafe" | "extern"] = before {
-        before = prefix;
-    }
-    if let Some(prefix) = before.strip_suffix(&["pub"]) {
-        before = prefix;
-    } else if let Some(inner) = before.strip_suffix(&[")"])
-        && let Some(open) = opening_delimiter(inner, "(", ")")
-        && let Some(prefix) = inner[..open].strip_suffix(&["pub"])
-    {
-        before = prefix;
-    }
-    let mut test = false;
-    let mut ignored = false;
-    while let Some(inner) = before.strip_suffix(&["]"])
-        && let Some(open) = opening_delimiter(inner, "[", "]")
-        && let Some(prefix) = inner[..open].strip_suffix(&["#"])
-    {
-        let attribute = &inner[open + 1..];
-        test |= has_attribute(attribute, "test");
-        ignored |= has_attribute(attribute, "ignore");
-        before = prefix;
-    }
-    test.then_some(ignored)
-}
-
-/// Whether the module declared at `lines[index]` of `file` holds a test: in its own body, or in
-/// the file an out-of-line `mod name;` loads. A non-empty inline body is searched to the end of
-/// the file, which is one of this check's approximations.
-fn module_holds_test(file: &Path, lines: &[&str], index: usize, name: &str) -> bool {
-    if lines[index].ends_with("{}") {
-        return false;
-    }
-    if !lines[index].ends_with(';') {
-        return lines[index..].contains(&"#[test]");
-    }
-    let Some(directory) = file.parent() else {
-        return false;
-    };
-    let stem = file.file_stem().unwrap_or_default();
-    [
-        directory.join(format!("{name}.rs")),
-        directory.join(name).join("mod.rs"),
-        directory.join(stem).join(format!("{name}.rs")),
-    ]
-    .iter()
-    .any(|path| fs::read_to_string(path).is_ok_and(|text| text.contains("#[test]")))
-}
-
-/// Whether `text`, the source of `file`, declares a test a task would run: a `#[test]` function of
-/// the task's mode with `filter` in its name, or a module with it in its name that holds a test.
-fn declares_test(file: &Path, text: &str, filter: &str, ignored: bool) -> bool {
-    if !text.contains(filter) {
-        return false;
-    }
-    let tokens = rust_source::tokens(text).unwrap_or_else(|error| {
-        panic!(
-            "cannot inspect test attributes in {}: {error}",
-            file.display()
-        )
-    });
-    if tokens.iter().enumerate().any(|(index, token)| {
-        if *token != "fn" {
-            return false;
-        }
-        let name = &tokens[index + 1..];
-        let name = name.strip_prefix(&["r", "#"]).unwrap_or(name);
-        name.first().is_some_and(|name| name.contains(filter))
-            && test_mode(&tokens[..index]) == Some(ignored)
-    }) {
-        return true;
-    }
-    let lines = text.lines().map(str::trim).collect::<Vec<_>>();
-    lines.iter().enumerate().any(|(index, line)| {
-        declared_module(line).is_some_and(|name| {
-            name.contains(filter) && module_holds_test(file, &lines, index, name)
-        })
-    })
-}
-
-/// Whether a source under `directory` of the package at `root` declares a test `task` would run.
-/// A `--lib` task never runs the package's integration tests.
-fn declared_in(root: &Path, directory: &Path, task: &FilteredTask) -> bool {
-    let Ok(entries) = fs::read_dir(directory) else {
-        return false;
-    };
-    entries.flatten().any(|entry| {
-        let path = entry.path();
-        if path.is_dir() {
-            !(task.lib_only && path == root.join("tests")) && declared_in(root, &path, task)
-        } else {
-            path.extension().is_some_and(|extension| extension == "rs")
-                && fs::read_to_string(&path)
-                    .is_ok_and(|text| declares_test(&path, &text, task.filter, task.ignored))
-        }
-    })
-}
 
 #[test]
 fn every_name_filter_selects_all_of_its_tests() {
     let repository =
         crate::governance::find_repository_root(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
-    let products = Module::ALL
-        .into_iter()
-        .filter(|module| *module != Module::Smoke)
-        .filter_map(|module| module.package().map(|package| (package, module.root())))
-        .collect::<Vec<_>>();
+    let products = products().collect::<Vec<_>>();
     let tasks = all().unwrap();
     let mut errors = Vec::new();
     for task in &tasks {
@@ -179,7 +23,7 @@ fn every_name_filter_selects_all_of_its_tests() {
             .iter()
             .filter(|(_, root)| {
                 let root = repository.join(root);
-                declared_in(&root, &root, task)
+                declared_in(&root, &root, task, task.lib_only).unwrap()
             })
             .map(|(package, _)| *package)
             .collect::<BTreeSet<_>>();
@@ -221,7 +65,7 @@ fn integration_measurement_errors(repository: &Path, measurements: &[FilteredTas
     for package in Module::ALL.into_iter().filter(|m| m.package().is_some()) {
         let root = repository.join(package.root());
         for task in measurements {
-            if declared_in(&root, &root.join("tests"), task) {
+            if declared_in(&root, &root.join("tests"), task, false).unwrap() {
                 errors.push(format!(
                     "{}: `{}` also matches an ignored test in {}tests",
                     task.label,
@@ -235,11 +79,11 @@ fn integration_measurement_errors(repository: &Path, measurements: &[FilteredTas
 }
 
 fn declares(text: &str, filter: &str) -> bool {
-    declares_test(Path::new("no-such-directory/lib.rs"), text, filter, false)
+    declares_test(Path::new("no-such-directory/lib.rs"), text, filter, false).unwrap()
 }
 
 fn declares_ignored(text: &str, filter: &str) -> bool {
-    declares_test(Path::new("no-such-directory/lib.rs"), text, filter, true)
+    declares_test(Path::new("no-such-directory/lib.rs"), text, filter, true).unwrap()
 }
 
 const MULTILINE_IGNORE: &str = r#"

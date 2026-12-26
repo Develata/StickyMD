@@ -261,20 +261,16 @@ where
     // This is the final guard and deliberately occurs after temp write+flush,
     // immediately before the publish primitive. The watcher is only a UX hint;
     // this check is the correctness gate even when the watcher is unavailable.
-    let publish_existing = if let PersistMode::Guarded { expected } = request.mode {
-        let observed = inspect_note_state_with_retry(target)?;
-        match guarded_publish_verdict(&observed, expected) {
-            PublishVerdict::PublishNew => false,
-            PublishVerdict::ReplaceExisting => true,
-            PublishVerdict::Conflict => {
-                return Ok(PersistResult::Conflict {
-                    generation: request.generation,
-                    observed,
-                });
-            }
+    let observed = inspect_note_state_with_retry(target)?;
+    let publish_existing = match guarded_publish_verdict(&observed, request.mode) {
+        PublishVerdict::PublishNew => false,
+        PublishVerdict::ReplaceExisting => true,
+        PublishVerdict::Conflict => {
+            return Ok(PersistResult::Conflict {
+                generation: request.generation,
+                observed,
+            });
         }
-    } else {
-        target.try_exists().map_err(NoteStorageError::Metadata)?
     };
 
     before_publish(publish_existing);
@@ -455,16 +451,12 @@ mod tests {
         }
     }
 
-    fn request(text: &str, expected: Option<DiskFingerprint>, force: bool) -> PersistRequest {
+    fn request(text: &str, expected: Option<DiskFingerprint>) -> PersistRequest {
         PersistRequest {
             generation: Generation::initial(),
             text: text.into(),
             line_ending: LineEnding::Crlf,
-            mode: if force {
-                PersistMode::ForceOverwrite
-            } else {
-                PersistMode::Guarded { expected }
-            },
+            mode: PersistMode::Guarded { expected },
         }
     }
 
@@ -478,7 +470,7 @@ mod tests {
         let result = persist_note(
             &target,
             &temporary,
-            &request("local B", Some(hash_bytes(b"base A")), false),
+            &request("local B", Some(hash_bytes(b"base A"))),
         )
         .unwrap();
         assert!(matches!(result, PersistResult::Conflict { .. }));
@@ -488,23 +480,35 @@ mod tests {
     }
 
     #[test]
-    fn guarded_and_force_modes_have_distinct_authority() {
+    fn a_version_changed_before_the_publish_is_not_replaced() {
         let root = unique_dir();
         fs::create_dir(&root).unwrap();
         let target = root.join("note.md");
         let temporary = root.join("note.md.tmp");
-        fs::write(&target, b"base A").unwrap();
-        let guarded = persist_note(
-            &target,
-            &temporary,
-            &request("local B", Some(hash_bytes(b"base A")), false),
-        )
-        .unwrap();
-        assert!(matches!(guarded, PersistResult::Saved { .. }));
-        fs::write(&target, b"external X").unwrap();
-        let forced = persist_note(&target, &temporary, &request("local B", None, true)).unwrap();
-        assert!(matches!(forced, PersistResult::Saved { .. }));
-        assert_eq!(fs::read(&target).unwrap(), b"local B");
+        fs::write(&target, b"chosen").unwrap();
+        let chosen = request("local", Some(hash_bytes(b"chosen")));
+        fs::write(&target, b"changed").unwrap();
+        let result = persist_note(&target, &temporary, &chosen).unwrap();
+        assert!(matches!(result, PersistResult::Conflict { .. }));
+        assert_eq!(fs::read(&target).unwrap(), b"changed");
+
+        // A file over the size limit is compared by its length alone.
+        let large = MAX_NOTE_LOAD + 2;
+        let too_large = PersistRequest {
+            mode: PersistMode::StillTooLarge { bytes: large },
+            ..request("local", None)
+        };
+        fs::File::create(&target)
+            .unwrap()
+            .set_len(large + 1)
+            .unwrap();
+        let result = persist_note(&target, &temporary, &too_large).unwrap();
+        assert!(matches!(result, PersistResult::Conflict { .. }));
+        assert_eq!(fs::metadata(&target).unwrap().len(), large + 1);
+        fs::File::create(&target).unwrap().set_len(large).unwrap();
+        let result = persist_note(&target, &temporary, &too_large).unwrap();
+        assert!(matches!(result, PersistResult::Saved { .. }));
+        assert_eq!(fs::read(&target).unwrap(), b"local");
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -515,7 +519,7 @@ mod tests {
         let target = root.join("note.md");
         let temporary = root.join("note.md.tmp");
         fs::write(&target, b"appeared").unwrap();
-        let result = persist_note(&target, &temporary, &request("local", None, false)).unwrap();
+        let result = persist_note(&target, &temporary, &request("local", None)).unwrap();
         assert!(matches!(result, PersistResult::Conflict { .. }));
         assert_eq!(fs::read(&target).unwrap(), b"appeared");
         fs::remove_dir_all(root).unwrap();
@@ -530,7 +534,7 @@ mod tests {
         let result = persist_note_with_before_publish(
             &target,
             &temporary,
-            &request("local", None, false),
+            &request("local", None),
             |publish_existing| {
                 assert!(!publish_existing);
                 fs::write(&target, b"external appeared after guard").unwrap();
@@ -551,12 +555,7 @@ mod tests {
         let target = note.join("note.md");
         let temporary = note.join("note.md.tmp");
 
-        let result = persist_note(
-            &target,
-            &temporary,
-            &request("memory survives", None, false),
-        )
-        .unwrap();
+        let result = persist_note(&target, &temporary, &request("memory survives", None)).unwrap();
 
         assert!(matches!(result, PersistResult::Saved { .. }));
         assert_eq!(fs::read(&target).unwrap(), b"memory survives");
@@ -574,7 +573,7 @@ mod tests {
         let target = note.join("note.md");
         let temporary = note.join("note.md.tmp");
 
-        let result = persist_note(&target, &temporary, &request("local", None, false));
+        let result = persist_note(&target, &temporary, &request("local", None));
 
         assert!(matches!(
             result,

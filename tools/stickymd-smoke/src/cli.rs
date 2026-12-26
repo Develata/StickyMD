@@ -29,6 +29,8 @@ pub(crate) enum CommandLine {
     PhaseEntryPlan(Vec<String>),
     Release(crate::release::Command),
     Smoke(Options),
+    /// The evidence contract without a phase's tasks (see `runner::contract_probe`).
+    ContractProbe,
     PackagePath(PathBuf),
     Modules(crate::headless::Command),
     Ci(crate::ci::Command),
@@ -60,6 +62,8 @@ impl CommandLine {
             Some("phase-entry") => crate::phase_entry::parse(&args[1..], false),
             Some("phase-entry-plan") => crate::phase_entry::parse(&args[1..], true),
             Some("release") => crate::release::parse(&args[1..]).map(Self::Release),
+            Some("contract-probe") if args.len() == 1 => Ok(Self::ContractProbe),
+            Some("contract-probe") => Err("`contract-probe` takes no arguments".to_owned()),
             Some("package-path") => package_path_directory(&args[1..]).map(Self::PackagePath),
             Some("modules") => crate::headless::Command::parse(&args[1..]).map(Self::Modules),
             Some("ci") => crate::ci::Command::parse(&args[1..]).map(Self::Ci),

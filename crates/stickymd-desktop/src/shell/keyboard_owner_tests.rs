@@ -94,6 +94,12 @@ pub(super) fn compose_in_note(app: &mut HeadlessApp) {
     assert!(app.app.editor.is_composing());
 }
 
+/// The input method commits `text`: first the empty preedit that winit sends on every desktop.
+pub(super) fn commit_in_note(app: &mut HeadlessApp, text: &str) {
+    app.handle_ime(Ime::Preedit(String::new(), None));
+    app.handle_ime(Ime::Commit(text.into()));
+}
+
 /// A press on the note gives it the keys and the IME while the panel stays open; F3 still
 /// navigates, a press on the panel or Ctrl+F gives the keyboard back, and Ctrl+F then closes it.
 #[test]

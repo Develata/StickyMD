@@ -452,7 +452,7 @@ mod tests {
             generation: Generation::initial(),
             text: text.into(),
             line_ending: LineEnding::Crlf,
-            mode: PersistMode::ForceOverwrite,
+            mode: PersistMode::Guarded { expected: None },
         }
     }
 

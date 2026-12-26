@@ -10,6 +10,7 @@ mod development;
 #[cfg(any(windows, test))]
 mod dock_strip;
 mod evidence;
+mod git_environment;
 mod governance;
 mod headless;
 #[cfg(any(windows, test))]
@@ -97,6 +98,7 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         cli::CommandLine::Smoke(options) => runner::execute(&root, &options),
+        cli::CommandLine::ContractProbe => runner::contract_probe(&root),
         cli::CommandLine::Ci(command) => ci::execute(&root, &command),
         cli::CommandLine::Development(command) => development::execute(&root, &command),
         cli::CommandLine::Timings(options) => timing_summary::execute(&options),

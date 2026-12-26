@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::process::Command;
 
 use super::status::success_status;
@@ -642,9 +643,8 @@ fn production_registration_takes_only_the_run_on_head() {
 }
 
 fn head(root: &Path) -> String {
-    let output = Command::new("git")
+    let output = crate::git_environment::git(root)
         .args(["rev-parse", "HEAD"])
-        .current_dir(root)
         .output()
         .expect("start git");
     assert!(output.status.success());
@@ -700,9 +700,8 @@ fn write(root: &Path, relative: &str, contents: &str) {
 }
 
 fn git(directory: &Path, arguments: &[&str]) {
-    let status = Command::new("git")
+    let status = crate::git_environment::git(directory)
         .args(arguments)
-        .current_dir(directory)
         .status()
         .expect("start git");
     assert!(status.success(), "git {arguments:?} failed");

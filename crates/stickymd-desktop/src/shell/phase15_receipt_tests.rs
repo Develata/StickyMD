@@ -18,7 +18,7 @@ use crate::shell::headless_tests::{
 };
 use crate::shell::receipt_tests::recovering;
 use crate::shell::storage_conformance::{
-    FORCED, GUARDED, KEEPING_LOCAL, Outcome, deliver, enter_conflict, next, observed, press,
+    GUARDED, KEEPING_LOCAL, Outcome, chosen, deliver, enter_conflict, next, observed, press,
     saved_mode, settled,
 };
 use stickymd_app::execution::IoCompletion;
@@ -227,10 +227,10 @@ fn a_failed_save_ends_a_recovery_operation_but_not_the_candidate() {
     assert!(!outcome.operation_pending);
 }
 
-/// Keep local must be satisfied by a forced write, so any older receipt submits one; the bar
+/// Keep local is satisfied only by its own save, so any older receipt submits it again; the bar
 /// shows "keep local" in progress, under the fault display when the older save failed.
 #[test]
-fn an_older_receipt_during_keep_local_submits_the_forced_save() {
+fn an_older_receipt_during_keep_local_submits_the_chosen_save() {
     type Receipt = fn(&HeadlessApp, PersistMode) -> IoCompletion;
     let rows: [(Receipt, bool); 3] = [(saved, false), (conflicted, true), (failed, true)];
     for (receipt, dirty) in rows {
@@ -261,9 +261,9 @@ fn an_older_receipt_during_keep_local_submits_the_forced_save() {
 }
 
 #[test]
-fn a_forced_receipt_ends_keep_local() {
+fn the_receipt_of_the_chosen_save_ends_keep_local() {
     let mut app = keeping_local();
-    let receipt = saved(&app, FORCED);
+    let receipt = saved(&app, chosen());
     assert_eq!(
         deliver(&mut app, receipt),
         settled("已保留本地内容并覆盖外部文件。")
@@ -271,7 +271,7 @@ fn a_forced_receipt_ends_keep_local() {
 
     let mut app = keeping_local();
     let generation = app.app.coordinator.view().generation.value();
-    let receipt = failed(&app, FORCED);
+    let receipt = failed(&app, chosen());
     assert_eq!(
         deliver(&mut app, receipt),
         Outcome {
@@ -680,9 +680,9 @@ fn the_note_barriers_settle_by_receipt() {
     }
 }
 
-/// An older receipt that hands over to the forced save is not the end of that save.
+/// An older receipt that hands over to the chosen save is not the end of that save.
 #[test]
-fn a_superseded_keep_local_save_holds_the_barrier_until_the_forced_receipt() {
+fn a_superseded_keep_local_save_holds_the_barrier_until_the_chosen_receipt() {
     let mut app = edited();
     request_hide(&mut app);
     enter_conflict(&mut app);
@@ -690,7 +690,7 @@ fn a_superseded_keep_local_save_holds_the_barrier_until_the_forced_receipt() {
     let receipt = saved(&app, GUARDED);
     app.handle_io_completion(receipt);
     assert_eq!(hide_state(&app), Hide::Waiting);
-    let receipt = saved(&app, FORCED);
+    let receipt = saved(&app, chosen());
     app.handle_io_completion(receipt);
     assert_eq!(hide_state(&app), Hide::Hidden);
 }

@@ -245,8 +245,11 @@ pub enum WindowIntent {
         now_ms: u64,
         guards: WindowGuardSnapshot,
     },
-    /// The host stopped waiting for a quit that has not finished.
-    AbandonQuit,
+    /// The host stopped waiting for a quit that has not finished. `guards` are the facts of that
+    /// moment: the note may have needed a write again since the quit passed its save.
+    AbandonQuit {
+        guards: WindowGuardSnapshot,
+    },
     TrayQuitRequested {
         guards: WindowGuardSnapshot,
     },

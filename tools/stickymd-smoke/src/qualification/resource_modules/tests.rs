@@ -106,7 +106,7 @@ impl Fixture {
         fs::write(root.join("Cargo.lock"), "version = 4\n").unwrap();
         fs::write(root.join(".gitignore"), "/dist/\n").unwrap();
         let git = |args: &[&str]| {
-            receipt::command_text(&root, "git", args).unwrap();
+            crate::git_environment::output(&root, args);
         };
         git(&["init", "--quiet"]);
         git(&["add", "."]);

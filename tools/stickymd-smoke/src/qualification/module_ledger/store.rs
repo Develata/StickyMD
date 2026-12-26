@@ -18,6 +18,7 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::record::LedgerRecord;
+use crate::git_environment::refuse_redirection;
 use crate::integrity::{sha256_bytes, validate_sha256};
 use crate::qualification::file_lock::wait_for_lock;
 
@@ -38,7 +39,14 @@ pub(super) struct StoreGuard {
 impl LedgerStore {
     /// Resolve the store from a repository root. Fingerprinting already requires git,
     /// so a missing or broken checkout fails closed instead of using a private store.
+    /// A redirected Git would name another clone's store, so that is refused too.
     pub(super) fn for_repository(repository: &Path) -> Result<Self, String> {
+        Self::for_repository_in(repository, |name| std::env::var_os(name).is_some())
+    }
+
+    /// `set` answers whether the environment has a variable.
+    fn for_repository_in(repository: &Path, set: impl Fn(&str) -> bool) -> Result<Self, String> {
+        refuse_redirection(set)?;
         let output = Command::new("git")
             .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
             .current_dir(repository)

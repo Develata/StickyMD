@@ -196,7 +196,7 @@ fn the_git_index_records_paths_with_their_modes() {
     let root = directory.path();
     let git = |arguments: &[&str]| {
         assert!(
-            crate::release::platform_inputs::git(root)
+            crate::git_environment::isolate(&mut crate::release::platform_inputs::git(root))
                 .args(arguments)
                 .output()
                 .unwrap()

@@ -152,6 +152,8 @@ pub struct DesktopShell<H: Host> {
     /// The edge-autoscroll ticks of the selection drag in progress, while its pointer is past its
     /// pane's top or bottom edge and the pane can still move (`drag_autoscroll.rs`).
     drag_autoscroll: Option<crate::scroll::AutoscrollClock>,
+    /// Where the pointer was when a composition put the Source drag to rest (`drag_autoscroll.rs`).
+    source_drag_rest: Option<PhysicalPosition<f64>>,
     copy_rail: preview_copy_rail::CopyRailInteraction,
     /// The formula whose error the last frame showed beside it, in window pixels.
     formula_hint_shown: Option<stickymd_render::preview::PreviewRect>,
@@ -258,6 +260,7 @@ impl<H: Host> DesktopShell<H> {
             preview_press_position: None,
             preview_press_action: None,
             drag_autoscroll: None,
+            source_drag_rest: None,
             copy_rail: preview_copy_rail::CopyRailInteraction::default(),
             formula_hint_shown: None,
             app: session,

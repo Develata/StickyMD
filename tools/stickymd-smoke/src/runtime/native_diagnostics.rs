@@ -273,26 +273,23 @@ fn startup_failure_retains_completed_observations_without_fabricating_percentile
 #[test]
 fn diagnostic_output_stays_ignored_in_a_fresh_checkout_without_hiding_other_files() {
     let root = create_smoke_root().unwrap();
-    command_text(&root, "git", &["init", "--quiet"]).unwrap();
+    crate::git_environment::output(&root, &["init", "--quiet"]);
     // Do not let the user's global excludes mask a missing repository rule.
     let excludes = root.join(".git/empty-excludes");
     crate::atomic_evidence::write_new(&excludes, b"").unwrap();
-    command_text(
+    crate::git_environment::output(
         &root,
-        "git",
         &["config", "core.excludesFile", excludes.to_str().unwrap()],
-    )
-    .unwrap();
+    );
     assert!(require_ignored_output(&root).is_err());
     crate::atomic_evidence::write_new(
         &root.join(".gitignore"),
         include_bytes!("../../../../.gitignore"),
     )
     .unwrap();
-    command_text(&root, "git", &["add", ".gitignore"]).unwrap();
-    command_text(
+    crate::git_environment::output(&root, &["add", ".gitignore"]);
+    crate::git_environment::output(
         &root,
-        "git",
         &[
             "-c",
             "user.name=Smoke",
@@ -305,8 +302,7 @@ fn diagnostic_output_stays_ignored_in_a_fresh_checkout_without_hiding_other_file
             "-m",
             "fixture",
         ],
-    )
-    .unwrap();
+    );
     require_ignored_output(&root).unwrap();
     crate::atomic_evidence::write(
         &root.join(OUTPUT_DIRECTORY).join("probe/observations.json"),
@@ -321,23 +317,13 @@ fn diagnostic_output_stays_ignored_in_a_fresh_checkout_without_hiding_other_file
     .unwrap();
     archive_startup_traces(&fixture, &root.join(OUTPUT_DIRECTORY).join("probe")).unwrap();
     assert!(
-        command_text(
-            &root,
-            "git",
-            &["status", "--porcelain", "--untracked-files=all"]
-        )
-        .unwrap()
-        .is_empty()
+        crate::git_environment::output(&root, &["status", "--porcelain", "--untracked-files=all"])
+            .is_empty()
     );
     crate::atomic_evidence::write_new(&root.join("tmp/unrelated.txt"), b"keep visible").unwrap();
     assert!(
-        command_text(
-            &root,
-            "git",
-            &["status", "--porcelain", "--untracked-files=all"]
-        )
-        .unwrap()
-        .contains("tmp/unrelated.txt")
+        crate::git_environment::output(&root, &["status", "--porcelain", "--untracked-files=all"])
+            .contains("tmp/unrelated.txt")
     );
     cleanup_root(&root).unwrap();
 }

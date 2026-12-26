@@ -342,3 +342,22 @@ fn preedit_reveal_paints_at_candidate_and_clips_without_mutating_source() {
         }
     }
 }
+
+/// An LF in a composition is a blank on its one line, and the text after it is placed.
+#[test]
+fn a_composition_holding_an_lf_places_its_caret_after_all_of_it() {
+    let document = DocumentState::loaded("", LineEnding::Lf, None);
+    let snapshot = document.snapshot();
+    let mut projection = SourceProjection::new(&snapshot, 480, 240, 1.0);
+    let mut caret_x = |composition: &str| {
+        let preedit = PreeditVisual {
+            text: composition.into(),
+            cursor: None,
+            replacement: Selection::caret(0),
+        };
+        projection.set_preedit(Some(preedit));
+        projection.ime_caret_rect(0).unwrap().x
+    };
+    assert!(caret_x("ab\ncd") > caret_x("ab\n"));
+    assert!(caret_x("ab\n") > caret_x("ab"));
+}

@@ -208,10 +208,7 @@ impl<H: Host> DesktopShell<H> {
             self.track_drag_autoscroll();
             return;
         }
-        if self.app.editor.dragging_selection && !self.press_still_settles(position) {
-            self.extend_source_selection(position);
-            self.track_drag_autoscroll();
-        }
+        self.follow_source_drag(position);
     }
 
     pub(super) fn handle_scroll(&mut self, delta: MouseScrollDelta) {
