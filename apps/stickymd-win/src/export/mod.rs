@@ -2,7 +2,7 @@
 //!
 //! plan_ref: docs/plan/08_assets_and_export.md#export
 
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,7 +23,9 @@ use crate::platform::windows::atomic_file::{
 use crate::platform::windows::file_identity::{
     OpenFileObservation, observe_open_file, same_existing_file,
 };
-use crate::platform::windows::managed_file::{delete_open_file, open_for_managed_mutation};
+use crate::platform::windows::managed_file::{
+    create_new_for_managed_publish, delete_open_file, open_for_managed_mutation,
+};
 
 static EXPORT_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
@@ -303,11 +305,8 @@ fn staged_copy(
         path: path.to_owned(),
         source,
     };
-    let mut output = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(destination)
-        .map_err(|error| failed(destination, error))?;
+    let mut output =
+        create_new_for_managed_publish(destination).map_err(|error| failed(destination, error))?;
     // A read failure names the source image, a write failure the copy.
     let copied = copy_hashing(input, &mut output)
         .map_err(|failure| match failure {
@@ -321,11 +320,8 @@ fn staged_copy(
                 .map(|observation| (hash, observation))
                 .map_err(|error| failed(destination, error))
         });
-    if copied.is_err()
-        && let Ok(partial) = observe_open_file(&output)
-    {
-        drop(output);
-        let _ = remove_owned_staging_file(destination, partial);
+    if copied.is_err() {
+        let _ = delete_open_file(output);
     }
     copied
 }
