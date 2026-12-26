@@ -262,11 +262,7 @@ impl WindowShellCoordinator {
             && !self.state.guards.asset_transaction_pending
         {
             self.state.hide_save_pending = false;
-            if self.state.guards.note_save_required {
-                effects.push(WindowEffect::RequestNoteSave(WindowSaveReason::HideToTray));
-            } else if let VisibilityState::AwaitingHideSave { restore } = self.state.visibility {
-                self.complete_hide(restore, now_ms, effects);
-            }
+            self.advance_hide(now_ms, effects);
         }
         if self.state.lifecycle == LifecycleState::Quitting(QuitStage::AwaitingPaste) {
             self.advance_quit(effects);
@@ -283,21 +279,43 @@ impl WindowShellCoordinator {
             return;
         };
         if !succeeded {
-            self.state.visibility = VisibilityState::Presented(restore);
-            self.state.hide_save_pending = false;
-            self.return_hide_input(effects);
-            effects.push(WindowEffect::HideCancelled);
-            effects.push(WindowEffect::RequestRedraw);
-            self.arm_auto_collapse(now_ms, effects);
-            return;
-        }
-        if self.state.guards.paste_pending || self.state.guards.asset_transaction_pending {
+            self.abandon_hide(restore, WindowEffect::HideCancelled, now_ms, effects);
+        } else if self.state.guards.paste_pending || self.state.guards.asset_transaction_pending {
             self.state.hide_save_pending = true;
+        } else {
+            self.advance_hide(now_ms, effects);
+        }
+    }
+
+    /// The next step of a hide that waits for nothing now. A conflict that opened while it waited
+    /// ends it, as it refuses a new one: no save runs over a conflict, so none would ever answer.
+    fn advance_hide(&mut self, now_ms: u64, effects: &mut Vec<WindowEffect>) {
+        let VisibilityState::AwaitingHideSave { restore } = self.state.visibility else {
+            return;
+        };
+        if self.state.guards.conflict_or_recovery {
+            self.abandon_hide(restore, WindowEffect::HideBlocked, now_ms, effects);
         } else if self.state.guards.note_save_required {
             effects.push(WindowEffect::RequestNoteSave(WindowSaveReason::HideToTray));
         } else {
             self.complete_hide(restore, now_ms, effects);
         }
+    }
+
+    /// The window stays, with its input back; `reason` says why.
+    fn abandon_hide(
+        &mut self,
+        restore: StableVisibility,
+        reason: WindowEffect,
+        now_ms: u64,
+        effects: &mut Vec<WindowEffect>,
+    ) {
+        self.state.visibility = VisibilityState::Presented(restore);
+        self.state.hide_save_pending = false;
+        self.return_hide_input(effects);
+        effects.push(reason);
+        effects.push(WindowEffect::RequestRedraw);
+        self.arm_auto_collapse(now_ms, effects);
     }
 
     fn complete_hide(
