@@ -120,6 +120,9 @@ impl DocumentState {
     /// not for a kind that is grouped: `edit` records no entry past the history's budget, and
     /// clears the rest. O(the text replaced and inserted).
     pub fn can_undo_replacing(&self, range: Range<usize>, inserted: &str) -> bool {
+        if validate_range(self.store.as_str(), &range).is_err() {
+            return false;
+        }
         let (_, asset_effects) = reference_changes_after_replace(
             self.store.as_str(),
             &range,
@@ -239,6 +242,9 @@ impl DocumentState {
         ) {
             return Err(DocumentError::InvalidTextPosition);
         }
+        if self.outgrows_the_file(&inverse.range, &inverse.inserted) {
+            return Err(DocumentError::TooLarge);
+        }
         let next_generation = self
             .generation
             .checked_next()
@@ -284,6 +290,9 @@ impl DocumentState {
             forward.cursor_after,
         ) {
             return Err(DocumentError::InvalidTextPosition);
+        }
+        if self.outgrows_the_file(&forward.range, &forward.inserted) {
+            return Err(DocumentError::TooLarge);
         }
         let next_generation = self
             .generation
@@ -594,6 +603,20 @@ mod tests {
             assert_eq!(doc.text_for_disk().len(), limit);
             assert_eq!(doc.edit(insert(&doc, 0, "a")), Err(DocumentError::TooLarge));
         }
+    }
+
+    /// Mixed line endings: the file loads at the limit, but saved in one style it is longer.
+    #[test]
+    fn an_undo_does_not_pass_the_largest_file_either() {
+        let text = "a".repeat(MAX_NOTE_BYTES as usize - 5) + "\n\n\n";
+        let mut doc = DocumentState::loaded(&text, LineEnding::Crlf, None);
+        assert_eq!(doc.text_for_disk().len() as u64, MAX_NOTE_BYTES + 1);
+        let caret = CursorSnapshot::caret(0);
+        let edit = request(&doc, 0..1, "", caret, caret, EditKind::Other, 0);
+        doc.edit(edit).unwrap();
+        assert_eq!(doc.undo(), Err(DocumentError::TooLarge));
+        assert_eq!(doc.text().len(), text.len() - 1);
+        assert!(doc.can_undo());
     }
 
     #[test]

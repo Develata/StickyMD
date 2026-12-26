@@ -77,16 +77,23 @@ pub struct LiteralReplacement {
     pub caret: usize,
 }
 
-/// Builds Replace All output in one forward pass, following the caret at byte `at`.
+/// What Replace All would write is longer than `limit`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReplacementTooLong;
+
+/// Builds Replace All output in one forward pass, following the caret at byte `at`. It gives up
+/// once the output passes `limit` bytes: a long replacement for a short match can ask for more
+/// memory than there is.
 pub fn replace_all_literal(
     text: &str,
     query: &str,
     replacement: &str,
     options: LiteralSearchOptions,
     at: usize,
-) -> Option<LiteralReplacement> {
+    limit: usize,
+) -> Result<Option<LiteralReplacement>, ReplacementTooLong> {
     if query.is_empty() {
-        return None;
+        return Ok(None);
     }
     // Keep only the output and the current source cursor. Retaining every range
     // would make Replace All consume O(match count) auxiliary memory on inputs
@@ -114,18 +121,21 @@ pub fn replace_all_literal(
             caret = Some(start + output.len());
         }
         count += 1;
-        true
+        output.len() <= limit
     });
     if count == 0 {
-        return None;
+        return Ok(None);
+    }
+    if output.len() > limit {
+        return Err(ReplacementTooLong);
     }
     let caret = caret.unwrap_or_else(|| start + output.len() + (at.min(text.len()) - copied));
-    Some(LiteralReplacement {
+    Ok(Some(LiteralReplacement {
         range: start..copied,
         text: output,
         count,
         caret,
-    })
+    }))
 }
 
 pub fn literal_range_matches(
@@ -317,7 +327,9 @@ mod tests {
                 "🙂",
                 LiteralSearchOptions::default(),
                 at,
+                usize::MAX,
             )
+            .unwrap()
             .unwrap();
             assert_eq!(replaced.range, 1..14, "the unmatched ends are not replaced");
             assert_eq!(replaced.text, "🙂a🙂");
@@ -367,8 +379,15 @@ mod tests {
     #[test]
     fn replace_all_does_not_require_retaining_match_ranges() {
         let source = "a".repeat(100_000);
-        let replaced =
-            replace_all_literal(&source, "a", "bb", LiteralSearchOptions::default(), 0).unwrap();
+        let replace = |replacement: &str, limit| {
+            let options = LiteralSearchOptions::default();
+            replace_all_literal(&source, "a", replacement, options, 0, limit)
+        };
+        // 6.4 GB if it were written out.
+        let long = "b".repeat(64 * 1024);
+        assert_eq!(replace(&long, 1 << 20), Err(ReplacementTooLong));
+        assert_eq!(replace("bb", 199_999), Err(ReplacementTooLong));
+        let replaced = replace("bb", 200_000).unwrap().unwrap();
         assert_eq!(replaced.count, 100_000);
         assert_eq!(replaced.text.len(), 200_000);
         assert!(replaced.text.bytes().all(|byte| byte == b'b'));

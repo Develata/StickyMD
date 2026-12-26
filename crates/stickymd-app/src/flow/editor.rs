@@ -7,7 +7,8 @@ use std::ops::Range;
 
 use stickymd_core::{
     AssetEffect, CursorSnapshot, DocumentError, DocumentSnapshot, DocumentState, EditKind,
-    EditMeta, EditRequest, ExternalFileFact, Generation, Hash32, Selection, TextDelta,
+    EditMeta, EditRequest, ExternalFileFact, Generation, Hash32, MAX_NOTE_BYTES, Selection,
+    TextDelta,
 };
 use stickymd_render::list_continuation::{ListEnter, list_enter};
 use stickymd_render::math_action::run_math_action;
@@ -17,7 +18,7 @@ use thiserror::Error;
 use super::{ClipboardError, ClipboardPaste, ClipboardPort, PendingAssetPaste};
 use crate::instruction::AppIntent;
 use crate::line_shift::shift_lines;
-use crate::source_search::{literal_range_matches, replace_all_literal};
+use crate::source_search::{ReplacementTooLong, literal_range_matches, replace_all_literal};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppEffect {
@@ -310,13 +311,18 @@ impl<C: ClipboardPort> EditorCoordinator<C> {
                 // One delta covers every match, but the undo step keeps the user's own selection:
                 // restoring the replaced range would leave it all selected, and the next key would
                 // replace it.
-                let Some(replaced) = replace_all_literal(
-                    self.document.text(),
+                let text = self.document.text();
+                let replaced = replace_all_literal(
+                    text,
                     &query,
                     &normalize_runtime_newlines(replacement),
                     options,
                     selection.normalized_range().end,
-                ) else {
+                    // A longer one makes a note that the document refuses anyway.
+                    text.len().max(MAX_NOTE_BYTES as usize),
+                )
+                .map_err(|ReplacementTooLong| DocumentError::TooLarge)?;
+                let Some(replaced) = replaced else {
                     return Ok(AppEffect::NoOp);
                 };
                 self.commit(EditRequest::new(
@@ -336,6 +342,7 @@ impl<C: ClipboardPort> EditorCoordinator<C> {
                 timestamp_ms,
             } => {
                 self.require_generation(expected_generation)?;
+                self.require_selection(selection)?;
                 let Some(shifted) = shift_lines(self.document.text(), selection, shift) else {
                     return Ok(AppEffect::NoOp);
                 };
@@ -354,6 +361,7 @@ impl<C: ClipboardPort> EditorCoordinator<C> {
                 timestamp_ms,
             } => {
                 self.require_generation(expected_generation)?;
+                self.require_selection(selection)?;
                 let special = selection
                     .is_collapsed()
                     .then(|| list_enter(self.document.text(), selection.active.byte))
@@ -585,6 +593,14 @@ impl<C: ClipboardPort> EditorCoordinator<C> {
             .text()
             .get(range)
             .ok_or(DocumentError::InvalidTextPosition.into())
+    }
+
+    /// For the intents that read the text at the selection to decide what to edit.
+    fn require_selection(&self, selection: Selection) -> Result<(), EditorFlowError> {
+        if !CursorSnapshot::new(selection).is_valid_for(self.document.text()) {
+            return Err(DocumentError::InvalidTextPosition.into());
+        }
+        Ok(())
     }
 
     fn require_generation(&self, expected: Generation) -> Result<(), EditorFlowError> {
@@ -1382,6 +1398,34 @@ mod tests {
         assert_eq!(coordinator.dispatch(AppIntent::Redo), Ok(AppEffect::NoOp));
         edit(&mut coordinator, "a");
         assert_eq!(coordinator.dispatch(AppIntent::Redo), Ok(AppEffect::NoOp));
+    }
+
+    #[test]
+    fn a_selection_outside_the_text_is_an_error_and_changes_nothing() {
+        let mut coordinator = EditorCoordinator::empty(MockClipboard::default());
+        edit(&mut coordinator, "中文");
+        let expected_generation = coordinator.view().generation;
+        for selection in [Selection::new(0, 7), Selection::caret(1)] {
+            for intent in [
+                AppIntent::ShiftLines {
+                    expected_generation,
+                    selection,
+                    shift: LineShift::Indent,
+                    timestamp_ms: 1,
+                },
+                AppIntent::InsertNewline {
+                    expected_generation,
+                    selection,
+                    timestamp_ms: 1,
+                },
+            ] {
+                assert_eq!(
+                    coordinator.dispatch(intent),
+                    Err(DocumentError::InvalidTextPosition.into())
+                );
+            }
+        }
+        assert_eq!(coordinator.view().text, "中文");
     }
 
     #[test]

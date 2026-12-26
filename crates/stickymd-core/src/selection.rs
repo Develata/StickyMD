@@ -89,7 +89,8 @@ impl CursorSnapshot {
         self.selection.active.byte
     }
 
-    pub(crate) fn is_valid_for(self, text: &str) -> bool {
+    /// Whether both ends are character boundaries inside `text`.
+    pub fn is_valid_for(self, text: &str) -> bool {
         self.selection.is_valid_for(text)
     }
 }
