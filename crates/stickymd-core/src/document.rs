@@ -291,9 +291,6 @@ impl DocumentState {
         ) {
             return Err(DocumentError::InvalidTextPosition);
         }
-        if self.outgrows_the_file(&forward.range, &forward.inserted) {
-            return Err(DocumentError::TooLarge);
-        }
         let next_generation = self
             .generation
             .checked_next()

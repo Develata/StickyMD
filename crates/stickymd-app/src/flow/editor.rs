@@ -1401,6 +1401,28 @@ mod tests {
     }
 
     #[test]
+    fn a_replace_all_past_the_largest_note_changes_nothing() {
+        let text = "a\n".repeat(1000);
+        let mut coordinator = EditorCoordinator::new(
+            DocumentState::loaded(&text, stickymd_core::LineEnding::Lf, None),
+            MockClipboard::default(),
+        );
+        let before = coordinator.view().generation;
+        let result = coordinator.dispatch(AppIntent::ReplaceAllLiteral {
+            expected_generation: before,
+            selection: Selection::caret(1),
+            query: "a".into(),
+            replacement: "b".repeat(20 * 1024),
+            options: crate::instruction::LiteralSearchOptions::default(),
+            timestamp_ms: 1,
+        });
+        assert_eq!(result, Err(DocumentError::TooLarge.into()));
+        assert!(coordinator.view().text == text);
+        assert_eq!(coordinator.view().generation, before);
+        assert_eq!(coordinator.dispatch(AppIntent::Undo), Ok(AppEffect::NoOp));
+    }
+
+    #[test]
     fn a_selection_outside_the_text_is_an_error_and_changes_nothing() {
         let mut coordinator = EditorCoordinator::empty(MockClipboard::default());
         edit(&mut coordinator, "中文");
