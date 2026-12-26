@@ -80,7 +80,7 @@ USER 批准（2026-11-10，[决定报告](../report/2026-11-09-macos-platform-de
 - 复制失败不使保存失败，也不提示：失败只会让新文件更严。组或 ACL 没有复制成功时只保留所有者的权限位；扩展属性或创建时间丢失则照常保存。
 - 没有 `note.md` 可依时（首次创建、外部删除后的重建、移走 invalid canonical 后的恢复）用默认权限。
 - 不复制所有者与 BSD 文件标志（锁定、隐藏）。
-- 其他整体写入的文件不照做：`config.toml` 是程序拥有的状态，不含正文；受管图片只以不覆盖方式新建，没有被替换的旧文件；导出写到用户指定位置，不属于本条的“保存”。
+- 其他整体写入的文件不照做：`config.toml` 是程序拥有的状态，不含正文；受管图片只以不覆盖方式新建，没有被替换的旧文件。导出覆盖已有文件时按 `08` #macos-export-metadata。
 
 比 Windows 弱的保证，USER 已逐项接受：
 
@@ -109,8 +109,17 @@ USER 批准（2026-11-10，[决定报告](../report/2026-11-09-macos-platform-de
    ├─ images/          managed + user 图片
    ├─ .trash/          逻辑删除的 managed 图片
    ├─ note.md.tmp      仅在写入事务/崩溃残留中存在
-   └─ crash.log        仅在 panic/关键故障时创建
+   └─ crash.log        仅在 panic 时写入（#crash-record）
 ```
+
+<a id="crash-record"></a>
+### 崩溃记录（USER 批准 2026-12-26）
+
+- 任何线程 panic 时，在进程结束之前把一条记录写到 `note/crash.log`：程序版本与平台、线程名、代码位置、panic 信息。
+  启动时 `note/` 打开之后才有记录；更早的失败由启动错误对话框说明。
+- 只留最近一次：经 `crash.log.tmp` 整体原子替换，不追加。写不成时没有别的去处，不再处理。
+- panic 信息可能带有一小段便签文字，所以最多保留 1000 个字符；文件只在本机，程序不读取、不上传。macOS 上它只对所有者可读。
+- 不是日志：正常运行、保存失败与其他有提示的故障都不写它。
 
 <a id="startup-sequence"></a>
 ### 启动顺序与可写检查
@@ -273,6 +282,12 @@ pending 被更新 generation 覆盖；中间 generation 无需落盘。成功回
 写入并完整 flush 同目录 temp 后，使用 `MoveFileExW(MOVEFILE_WRITE_THROUGH)` publish，
 不带 `MOVEFILE_REPLACE_EXISTING`。不得先创建空 target。竞争中若 target 突然出现，必须
 返回 conflict，不能覆盖未知外部内容。
+
+<a id="note-size-limit"></a>
+### 便签大小上限（USER 批准 2026-12-26）
+
+程序不载入超过 16 MiB 的 `note.md`，所以也不让编辑产生这样的文件：一次编辑若使保存后的文件（换行按记录的样式计算）
+既超过 16 MiB 又比编辑前更大，就整个不执行，正文、选区与撤销历史不变，并提示原因。使文件变小的编辑总是允许。
 
 ### 乐观并发控制（OCC）
 

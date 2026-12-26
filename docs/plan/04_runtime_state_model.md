@@ -439,7 +439,8 @@ struct ConfigState {
 
 - delta apply 失败（非 char boundary 等）：状态回滚，输入被拒绝并可见。
 - 保存失败：SaveState::Failed，用户可见错误，内存文本不丢。
-- 后台任务 panic/超限：结果丢弃，主流程不受影响（保护性限制见各能力章节）。
+- 后台任务超限或返回失败：结果丢弃，主流程不受影响（保护性限制见各能力章节）。
+- 任何线程 panic：Release 用 `panic = abort`，整个进程立即结束，先写 `crash.log`（`05` #crash-record）。已保存的正文不受影响。
 - 配置解析失败：默认配置启动，损坏文件改名保留。
 
 ## Configuration
