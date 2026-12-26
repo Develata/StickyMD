@@ -177,6 +177,17 @@ impl Tier {
 }
 
 impl SearchLayout {
+    /// What the panel covers: x, y, width and height.
+    pub fn panel_bounds(&self) -> [f32; 4] {
+        let SearchRect {
+            x,
+            y,
+            width,
+            height,
+        } = self.popup;
+        [x, y, width, height]
+    }
+
     pub fn new(pane: crate::geometry::PaneRect, scale: f32, replace_visible: bool) -> Self {
         let scale = scale.max(0.5);
         let row = 28.0 * scale;

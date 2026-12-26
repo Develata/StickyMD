@@ -112,14 +112,9 @@ impl<H: Host> DesktopShell<H> {
         let Some(damage) = caret_damage_rect(pane, caret) else {
             return false;
         };
-        // The notice bar floats over the pane: repainting the caret's rows under it would paint
-        // over the bar, so that caret goes with a full frame.
-        if self.notice_bar_covers(NoticeRect {
-            x: damage.x as f32,
-            y: damage.y as f32,
-            width: damage.width as f32,
-            height: damage.height as f32,
-        }) {
+        // Repainting the caret's rows under a panel would paint over it, so that caret goes with a
+        // full frame.
+        if self.panel_covers(damage) {
             return false;
         }
         let (Some(source_frame), Some(surface)) = (&self.source_frame, &mut self.surface) else {
@@ -149,6 +144,36 @@ impl<H: Host> DesktopShell<H> {
         true
     }
 
+    /// Whether a panel that floats over the pane shows on any part of `damage`: the notice bar,
+    /// Search, or the opacity popup.
+    fn panel_covers(&self, damage: DamageRect) -> bool {
+        let damage = NoticeRect {
+            x: damage.x as f32,
+            y: damage.y as f32,
+            width: damage.width as f32,
+            height: damage.height as f32,
+        };
+        let search = self.app.search.open.then(|| self.search_layout()).flatten();
+        let search = search.map(|layout| layout.panel_bounds());
+        let popup = self.control_layout.as_ref().map(|layout| {
+            let popup = layout.opacity_popup;
+            [popup.x, popup.y, popup.width, popup.height].map(|value| value as f32)
+        });
+        let popup = popup.filter(|_| self.controls.opacity_popup_open);
+        self.notice_bar_covers(damage)
+            || [search, popup]
+                .into_iter()
+                .flatten()
+                .any(|[x, y, width, height]| {
+                    damage.intersects(NoticeRect {
+                        x,
+                        y,
+                        width,
+                        height,
+                    })
+                })
+    }
+
     /// New pixels replaced whatever the overlay had inverted.
     pub(super) fn forget_native_caret(&mut self) {
         self.native_caret_overlay = None;
@@ -164,18 +189,11 @@ impl<H: Host> DesktopShell<H> {
             .projection
             .as_ref()
             .and_then(|projection| projection.caret_rect(self.app.editor.selection.active.byte));
-        // The overlay inverts the pixels under it, the bar's too: under the bar it stays off.
+        // The overlay inverts the pixels under it, a panel's too: under one it stays off.
         let desired_overlay = desired
             .then(|| caret_overlay_damage(pane, caret))
             .flatten()
-            .filter(|damage| {
-                !self.notice_bar_covers(NoticeRect {
-                    x: damage.x as f32,
-                    y: damage.y as f32,
-                    width: damage.width as f32,
-                    height: damage.height as f32,
-                })
-            })
+            .filter(|damage| !self.panel_covers(*damage))
             .map(caret_overlay_rect)
             .transpose()?;
         if desired_overlay == self.native_caret_overlay {
