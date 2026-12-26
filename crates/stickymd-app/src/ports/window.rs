@@ -53,7 +53,7 @@ pub struct FrameFact {
     pub outer: PhysicalRect,
     /// The grid the host places frames on, in physical pixels (at least 1): a window asked to be
     /// between two grid lines lands on one of them (plan 04 #window-action-receipts). AppKit puts a
-    /// window's origin on whole points, so on macOS it is the backing scale; Windows places any
+    /// window's origin on whole points, so on macOS it is what a point measures in the host's space; Windows places any
     /// pixel.
     pub grid_px: u32,
 }

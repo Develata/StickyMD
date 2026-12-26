@@ -7,12 +7,13 @@ use std::sync::Arc;
 use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool};
-use objc2_foundation::{NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSPoint, NSRect};
 use stickymd_app::flow::window::geometry::PhysicalRect;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
 use super::app::shared_application;
+use super::desktop_space;
 
 /// `NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary`.
 const ALL_DESKTOPS: usize = 1 | (1 << 8);
@@ -86,36 +87,36 @@ pub fn level(window: &Window) -> Option<isize> {
     Some(unsafe { msg_send![native, level] })
 }
 
-/// The screen edges in winit's coordinates, where y grows downward from the primary screen's top.
-fn primary_screen_height() -> f64 {
+/// The height that turns AppKit's upward y around; `None` while every display sleeps, when AppKit
+/// lists no screen and no place can be told.
+fn primary_screen_height() -> Option<f64> {
     // SAFETY: class methods without preconditions, on the main thread.
     unsafe {
         let screens: *mut AnyObject = msg_send![objc2::class!(NSScreen), screens];
         let count: usize = msg_send![screens, count];
         if count == 0 {
-            return 0.0;
+            return None;
         }
         let primary: *mut AnyObject = msg_send![screens, objectAtIndex: 0usize];
         let frame: NSRect = msg_send![primary, frame];
-        frame.size.height
+        Some(frame.size.height)
     }
+}
+
+/// Where the window is, in the space of [`super::desktop_space`].
+pub fn frame(window: &Window) -> Option<PhysicalRect> {
+    let native = ns_window(window)?;
+    // SAFETY: a live NSWindow on the main thread.
+    let frame: NSRect = unsafe { msg_send![native, frame] };
+    Some(desktop_space::from_appkit(frame, primary_screen_height()?))
 }
 
 /// One atomic move and resize: separate winit calls would show a frame of each half.
 pub fn set_frame(window: &Window, target: PhysicalRect) -> bool {
-    let Some(native) = ns_window(window) else {
+    let (Some(native), Some(primary_height)) = (ns_window(window), primary_screen_height()) else {
         return false;
     };
-    let scale = window.scale_factor();
-    let (width, height) = (
-        f64::from(target.width) / scale,
-        f64::from(target.height) / scale,
-    );
-    let origin = NSPoint::new(
-        f64::from(target.x) / scale,
-        primary_screen_height() - f64::from(target.y) / scale - height,
-    );
-    let frame = NSRect::new(origin, NSSize::new(width, height));
+    let frame = desktop_space::to_appkit(target, primary_height);
     // SAFETY: a live NSWindow on the main thread.
     let _: () = unsafe { msg_send![native, setFrame: frame, display: Bool::NO] };
     true

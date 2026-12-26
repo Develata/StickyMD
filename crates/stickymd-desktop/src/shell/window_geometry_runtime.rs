@@ -56,17 +56,9 @@ impl<H: Host> DesktopShell<H> {
         }
     }
 
-    /// Where the window stands now, frame included.
+    /// Where the window stands now, frame included, in the space the host's displays are in.
     pub(super) fn outer_frame(&self) -> Option<PhysicalRect> {
-        let window = self.window.as_ref()?;
-        let position = window.outer_position().ok()?;
-        let size = window.outer_size();
-        Some(PhysicalRect::new(
-            position.x,
-            position.y,
-            size.width,
-            size.height,
-        ))
+        self.host.observe_frame().ok().map(|fact| fact.outer)
     }
 
     pub(super) fn complete_window_drag(&mut self) {

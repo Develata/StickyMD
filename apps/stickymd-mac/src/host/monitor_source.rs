@@ -4,9 +4,11 @@
 
 use stickymd_app::flow::window::geometry::{MonitorGeometry, MonitorIdentity, PhysicalRect};
 use stickymd_app::ports::{FailureKind, MonitorSnapshot, MonitorSource};
+use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::monitor::MonitorHandle;
 
 use super::MacHost;
+use crate::platform::macos::desktop_space::{self, UNITS_PER_POINT};
 use crate::platform::macos::monitor::{DisplayInsets, display_insets, stable_identity};
 
 impl MonitorSource for MacHost {
@@ -38,24 +40,41 @@ fn identity_of(monitor: &MonitorHandle) -> MonitorIdentity {
     )
 }
 
-fn geometry_of(monitor: &MonitorHandle, primary: bool) -> MonitorGeometry {
-    let position = monitor.position();
-    let size = monitor.size();
+/// The whole display, in points; its y grows downward from the primary screen's top.
+fn bounds_in_points(monitor: &MonitorHandle) -> (LogicalPosition<f64>, LogicalSize<f64>) {
     let scale = monitor.scale_factor();
+    (
+        monitor.position().to_logical(scale),
+        monitor.size().to_logical(scale),
+    )
+}
+
+/// What the menu bar and the Dock leave of the display.
+pub(super) fn work_area(monitor: &MonitorHandle) -> PhysicalRect {
+    let (position, size) = bounds_in_points(monitor);
     let insets = display_insets(monitor).unwrap_or(DisplayInsets {
         left: 0.0,
         top: 0.0,
         right: 0.0,
         bottom: 0.0,
     });
-    let px = |points: f64| (points * scale).round() as i32;
-    let work_area = PhysicalRect::new(
-        position.x + px(insets.left),
-        position.y + px(insets.top),
-        (size.width as i32 - px(insets.left) - px(insets.right)).max(1) as u32,
-        (size.height as i32 - px(insets.top) - px(insets.bottom)).max(1) as u32,
-    );
+    desktop_space::from_points(
+        position.x + insets.left,
+        position.y + insets.top,
+        (size.width - insets.left - insets.right).max(1.0),
+        (size.height - insets.top - insets.bottom).max(1.0),
+    )
+}
+
+fn geometry_of(monitor: &MonitorHandle, primary: bool) -> MonitorGeometry {
+    let (position, size) = bounds_in_points(monitor);
+    let whole = desktop_space::from_points(position.x, position.y, size.width, size.height);
     // The pointer stops at the screen's edge, not under the menu bar (plan 09).
-    MonitorGeometry::new(identity_of(monitor), work_area, scale, primary)
-        .with_top_sensor_edge(position.y)
+    MonitorGeometry::new(
+        identity_of(monitor),
+        work_area(monitor),
+        f64::from(UNITS_PER_POINT),
+        primary,
+    )
+    .with_top_sensor_edge(whole.y)
 }
