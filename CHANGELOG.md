@@ -11,6 +11,11 @@ All notable changes are recorded here.
   `#fragment` is ignored; a link that is only a fragment does nothing.
 - macOS: saving keeps the note's permissions, Finder tags and other extended attributes, ACL and creation time; before,
   every save reset them.
+- macOS: with displays of different scales, the note comes back to the display it was on; before, it could open on
+  another one.
+- Hiding the window also frees the drawn characters of the source view, and changing the theme no longer lays the Preview
+  out again.
+- An export that fails while it copies an image leaves no temporary folder behind.
 - Windows: when Windows cannot describe one display, only that one is recognized by its temporary name; before, all
   displays were, and the note could move to the primary display.
 - A new note follows the system's light or dark theme; before, it started in Light. A theme already saved in `config.toml`
