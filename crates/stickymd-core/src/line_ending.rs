@@ -58,6 +58,24 @@ impl LineEnding {
         text.replace("\r\n", "\n")
     }
 
+    /// The length [`Self::apply`] gives the text that `pieces` make when joined.
+    pub fn applied_len<'a>(self, pieces: impl IntoIterator<Item = &'a str>) -> usize {
+        let mut length = 0;
+        let mut after_cr = false;
+        for piece in pieces.into_iter().filter(|piece| !piece.is_empty()) {
+            let added = match self {
+                Self::Crlf => piece.bytes().filter(|byte| *byte == b'\n').count(),
+                // A `\r\n` that two pieces share is in neither of them.
+                Self::Lf => {
+                    piece.matches("\r\n").count() + usize::from(after_cr && piece.starts_with('\n'))
+                }
+            };
+            length += piece.len() + added;
+            after_cr = piece.ends_with('\r');
+        }
+        length
+    }
+
     /// Convert internal `\n`-normalized text to this line ending style.
     ///
     /// A `\n` that follows a `\r` of the text is written as CRLF in both styles: LF style would
@@ -66,12 +84,7 @@ impl LineEnding {
     /// LF file with many such lines may be detected as CRLF next time.
     pub fn apply(self, normalized: &str) -> String {
         let bytes = normalized.as_bytes();
-        let extra = if self == LineEnding::Crlf {
-            bytes.iter().filter(|byte| **byte == b'\n').count()
-        } else {
-            normalized.matches("\r\n").count()
-        };
-        let mut output = String::with_capacity(normalized.len() + extra);
+        let mut output = String::with_capacity(self.applied_len([normalized]));
         let mut segment = 0usize;
         for (index, byte) in bytes.iter().enumerate() {
             if *byte != b'\n' {
@@ -106,6 +119,23 @@ impl fmt::Display for LineEnding {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_applied_length_is_the_length_of_what_is_written_however_the_text_is_cut() {
+        let text = "a\nb\r\nc\r\r\n\n中\r";
+        for style in [LineEnding::Lf, LineEnding::Crlf] {
+            let written = style.apply(text).len();
+            let cuts: Vec<_> = (0..=text.len())
+                .filter(|at| text.is_char_boundary(*at))
+                .collect();
+            for &first in &cuts {
+                for &second in cuts.iter().filter(|second| **second >= first) {
+                    let pieces = [&text[..first], &text[first..second], &text[second..]];
+                    assert_eq!(style.applied_len(pieces), written, "{style} {pieces:?}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn line_ending_detection_majority_wins() {

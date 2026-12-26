@@ -52,7 +52,8 @@ fn rule(notice: &Notice) -> Rule {
         | Notice::CanonicalNotLoadable
         | Notice::HideNeedsDecision
         | Notice::QuitNeedsDecision
-        | Notice::BlockedLinkScheme => Rule::Refusal,
+        | Notice::BlockedLinkScheme
+        | Notice::NoteTooLarge => Rule::Refusal,
 
         Notice::MoveResizeFailed(_)
         | Notice::OpacityPreviewFailed(_)
@@ -135,6 +136,7 @@ fn every_notice() -> Vec<Notice> {
         Notice::HideNeedsDecision,
         Notice::QuitNeedsDecision,
         Notice::BlockedLinkScheme,
+        Notice::NoteTooLarge,
         Notice::MoveResizeFailed(text()),
         Notice::OpacityPreviewFailed(text()),
         Notice::PlacementMissed(FailureKind::Failed),
@@ -269,4 +271,7 @@ fn an_editor_failure_is_reported_by_what_failed() {
         Notice::editor_failure(&EditorFlowError::SearchRangeMismatch).class(),
         MessageClass::Reminder
     );
+    let too_large = Notice::editor_failure(&EditorFlowError::Document(DocumentError::TooLarge));
+    assert_eq!(too_large, Notice::NoteTooLarge);
+    assert_eq!(too_large.to_string(), "编辑未执行：便签最多 16 MiB。");
 }

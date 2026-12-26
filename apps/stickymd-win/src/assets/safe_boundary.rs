@@ -7,10 +7,11 @@ use std::io::Read;
 use std::os::windows::fs::MetadataExt;
 use std::path::Path;
 
-use stickymd_core::{Hash32, LoadedDocument, ManagedAssetName, scan_managed_asset_references};
+use stickymd_core::{
+    Hash32, LoadedDocument, MAX_NOTE_BYTES, ManagedAssetName, scan_managed_asset_references,
+};
 
 use super::{AssetStorage, AssetStorageError};
-use crate::persistence::MAX_NOTE_LOAD;
 use crate::platform::windows::managed_file::open_guarded_note_read;
 use stickymd_app::ports::{AssetReconcileMode, AssetReconcileReport};
 
@@ -41,15 +42,15 @@ pub fn reconcile_safe_boundary(
         }
         _ => return reconcile_deferred(storage, runtime_references),
     };
-    if metadata.len() > MAX_NOTE_LOAD {
+    if metadata.len() > MAX_NOTE_BYTES {
         return reconcile_deferred(storage, runtime_references);
     }
     let mut bytes = Vec::with_capacity(metadata.len() as usize);
     if (&mut note)
-        .take(MAX_NOTE_LOAD + 1)
+        .take(MAX_NOTE_BYTES + 1)
         .read_to_end(&mut bytes)
         .is_err()
-        || bytes.len() as u64 > MAX_NOTE_LOAD
+        || bytes.len() as u64 > MAX_NOTE_BYTES
     {
         return reconcile_deferred(storage, runtime_references);
     }

@@ -38,7 +38,7 @@ pub use hash::Hash32;
 pub use line_ending::LineEnding;
 pub use persistence::{
     DiskFingerprint, ExternalFileFact, ExternalFileState, FileConflict, LoadedDocument,
-    NoteDecodeError, PreserveExpectation, RecoveryCandidate, RecoveryDisposition,
+    MAX_NOTE_BYTES, NoteDecodeError, PreserveExpectation, RecoveryCandidate, RecoveryDisposition,
     RecoveryInspection, hash_bytes, inspect_recovery,
 };
 pub use selection::{CursorSnapshot, Selection, TextPosition};

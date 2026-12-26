@@ -12,7 +12,7 @@ mod wiring_tests;
 pub use adapter::{WinAssetStore, win_io_ports};
 #[cfg(test)]
 pub use adapter::{WinConfigStorage, WinExportSink, WinNoteStorage};
-pub(crate) use storage::{MAX_NOTE_LOAD, inspect_note_state_with_retry};
+pub(crate) use storage::inspect_note_state_with_retry;
 
 /// The line ending of a note this host creates; a note read without line breaks, or with as many
 /// of each, takes it too (plan 05).

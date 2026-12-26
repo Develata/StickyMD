@@ -10,8 +10,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use stickymd_app::flow::{PublishVerdict, guarded_publish_verdict};
 use stickymd_app::ports::{PersistMode, PersistRequest, PersistResult, PreserveOutcome};
 use stickymd_core::{
-    ExternalFileState, LoadedDocument, NoteDecodeError, PreserveExpectation, RecoveryInspection,
-    hash_bytes,
+    ExternalFileState, LoadedDocument, MAX_NOTE_BYTES, NoteDecodeError, PreserveExpectation,
+    RecoveryInspection, hash_bytes,
 };
 use thiserror::Error;
 
@@ -21,7 +21,6 @@ use crate::platform::windows::atomic_file::{
 };
 use crate::platform::windows::file_identity::{OpenFileObservation, observe_open_file};
 
-pub const MAX_NOTE_LOAD: u64 = 16 * 1024 * 1024;
 const FILE_ATTRIBUTE_REPARSE_POINT_VALUE: u32 = 0x400;
 
 use stickymd_app::flow::NoteObservation;
@@ -65,7 +64,7 @@ fn quarantine_temporary_at(path: &Path, stamp: u64) -> Result<PathBuf, NoteStora
 /// file while its content is checked, and the rename moves that same file object. A changed or
 /// missing canonical is left in place and reported, so a change made while recovery waited
 /// becomes a conflict instead of being moved away (plan 05 recovery 8). An expected content comes
-/// from an invalid canonical within `MAX_NOTE_LOAD`, so a larger file is a change and is not read.
+/// from an invalid canonical within `MAX_NOTE_BYTES`, so a larger file is a change and is not read.
 pub fn preserve_canonical_if_unchanged(
     source: &Path,
     destination: &Path,
@@ -87,14 +86,14 @@ pub fn preserve_canonical_if_unchanged(
     };
     let length = file.metadata().map_err(NoteStorageError::Metadata)?.len();
     let mut bytes = Vec::new();
-    if length <= MAX_NOTE_LOAD {
+    if length <= MAX_NOTE_BYTES {
         bytes.reserve(length as usize);
         file.by_ref()
-            .take(MAX_NOTE_LOAD + 1)
+            .take(MAX_NOTE_BYTES + 1)
             .read_to_end(&mut bytes)
             .map_err(NoteStorageError::Read)?;
     }
-    if length > MAX_NOTE_LOAD || hash_bytes(&bytes) != expected {
+    if length > MAX_NOTE_BYTES || hash_bytes(&bytes) != expected {
         drop(file);
         return inspect_note_state_with_retry(source).map(PreserveOutcome::Changed);
     }
@@ -151,7 +150,7 @@ fn inspect_note_once(path: &Path) -> Result<Option<NoteObservation>, NoteStorage
         Err(error) => return Err(NoteStorageError::Metadata(error)),
     };
     let before_identity = observe_open_file(&file).map_err(NoteStorageError::Metadata)?;
-    if before.len() > MAX_NOTE_LOAD {
+    if before.len() > MAX_NOTE_BYTES {
         let path_after = stable_path_metadata(path, before_identity)?;
         if before.len() != path_after.len() || before.modified().ok() != path_after.modified().ok()
         {
@@ -167,12 +166,12 @@ fn inspect_note_once(path: &Path) -> Result<Option<NoteObservation>, NoteStorage
             },
         }));
     }
-    let mut bytes = Vec::with_capacity(before.len().min(MAX_NOTE_LOAD) as usize);
+    let mut bytes = Vec::with_capacity(before.len().min(MAX_NOTE_BYTES) as usize);
     file.by_ref()
-        .take(MAX_NOTE_LOAD + 1)
+        .take(MAX_NOTE_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(NoteStorageError::Read)?;
-    if bytes.len() as u64 > MAX_NOTE_LOAD {
+    if bytes.len() as u64 > MAX_NOTE_BYTES {
         let after = file.metadata().map_err(NoteStorageError::Metadata)?;
         let after_identity = observe_open_file(&file).map_err(NoteStorageError::Metadata)?;
         let path_after = stable_path_metadata(path, after_identity)?;
@@ -493,7 +492,7 @@ mod tests {
         assert_eq!(fs::read(&target).unwrap(), b"changed");
 
         // A file over the size limit is compared by its length alone.
-        let large = MAX_NOTE_LOAD + 2;
+        let large = MAX_NOTE_BYTES + 2;
         let too_large = PersistRequest {
             mode: PersistMode::StillTooLarge { bytes: large },
             ..request("local", None)
@@ -721,7 +720,7 @@ mod tests {
         };
         assert_eq!(fact.text, "valid external text");
         let mut large = original.clone();
-        large.resize(MAX_NOTE_LOAD as usize + 1, b'a');
+        large.resize(MAX_NOTE_BYTES as usize + 1, b'a');
         fs::write(&source, &large).unwrap();
         assert_eq!(
             preserve_canonical_if_unchanged(&source, &destination, expected).unwrap(),
