@@ -79,6 +79,18 @@ All notable changes are recorded here.
   longer scroll the source view during a composition; the drag goes on once the text is in.
 - Text composed while the note takes no edits (images being checked, a recovery choice open) is given up; once the note took
   edits again, it could replace what had been selected meanwhile.
+- Scrolling through a long note no longer keeps the layout of everything it passed: a 1 MiB English note scrolled to its
+  end takes about 79 MiB instead of 437. Preview keeps about a third of what it kept for the same text.
+- An edit that would make the note larger than 16 MiB, the largest file StickyMD opens, is refused with a notice; before,
+  the note was saved and could not be opened again.
+- When StickyMD crashes it writes the error and its place in the code to `note/crash.log`, only for the last crash. The
+  message may hold a short piece of the note; nothing is sent anywhere.
+- macOS: exporting over an existing file keeps its permissions, Finder tags and creation time.
+- An export that fails after its image folder was put in place takes the folder away again.
+- Hiding or quitting while a conflict with the file opens gives the keyboard back to the note and names the conflict; it
+  could leave the note without input, or say that saving failed.
+- With the caret in the area that Find or the opacity popup covers, it no longer shows through.
+- macOS: StickyMD starts also when the socket that a second start uses to bring it forward cannot be made.
 
 ## 0.3.0 - 2026-12-20
 

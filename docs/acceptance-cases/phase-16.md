@@ -30,6 +30,8 @@
 | P16-S13 | 临时文件另有名称（硬链接）时拒绝，正文不被清空 | Automated | `stickymd-posix::file::tests` | AUTOMATED PASS |
 | P16-S14 | 运行中 `note/` 被换成另一个目录：资产与配置仍落在原目录，不写入新目录；目录被删除重建后两者保持失败，不写入重建的目录（本行的通过限于便携版与开发构建；安装版见 [Phase 18](phase-18.md) P18-L10） | Automated | `persistence::adapter::tests`；删除重建：`persistence::storage::tests::a_deleted_note_directory_is_recreated_for_the_save` | AUTOMATED PASS |
 | P16-S15 | 资产临时名已被占用时不删除；失败只清理本次创建的文件 | Automated | `assets::storage::tests` | AUTOMATED PASS |
+| P16-S16 | 导出覆盖已有文件：权限、访达标签与创建时间不变，仍是原子替换；目标是链接或不存在时用默认权限；失败时不留下临时文件 | Automated | `export::tests` | AUTOMATED PASS |
+| P16-S17 | 崩溃记录：任何线程 panic 都写下平台、线程、位置与信息，长信息截断；`crash.log` 只留最近一次，只对所有者可读 | Automated | `persistence::crash_record::tests`；`stickymd-app` 的 `execution::crash_record::tests` | AUTOMATED PASS |
 
 ## M2 窗口
 
