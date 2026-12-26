@@ -653,18 +653,25 @@ fn request_quit(app: &mut HeadlessApp) {
 fn the_note_barriers_settle_by_receipt() {
     use LifecycleState::{Quitting, Running};
     type Receipt = fn(&HeadlessApp) -> IoCompletion;
-    let rows: [(Receipt, Hide, LifecycleState); 5] = [
+    // The last column: whether the title says that the save failed. A conflict says so itself.
+    let rows: [(Receipt, Hide, LifecycleState, bool); 5] = [
         (
             |app| saved(app, GUARDED),
             Hide::Hidden,
             Quitting(QuitStage::AwaitingAssetGc),
+            false,
         ),
-        (|app| failed(app, GUARDED), Hide::Cancelled, Running),
-        (|app| conflicted(app, GUARDED), Hide::Cancelled, Running),
-        (mismatched, Hide::Cancelled, Running),
-        (from_the_future, Hide::Cancelled, Running),
+        (|app| failed(app, GUARDED), Hide::Cancelled, Running, true),
+        (
+            |app| conflicted(app, GUARDED),
+            Hide::Cancelled,
+            Running,
+            false,
+        ),
+        (mismatched, Hide::Cancelled, Running, true),
+        (from_the_future, Hide::Cancelled, Running, true),
     ];
-    for (receipt, hide, quit) in rows {
+    for (receipt, hide, quit, save_failed) in rows {
         let mut app = edited();
         request_hide(&mut app);
         let completion = receipt(&app);
@@ -676,7 +683,7 @@ fn the_note_barriers_settle_by_receipt() {
         let completion = receipt(&app);
         app.handle_io_completion(completion);
         assert_eq!(lifecycle(&app), quit);
-        assert_eq!(app.quit_notice.active(), quit == Running);
+        assert_eq!(app.quit_notice.active(), save_failed);
     }
 }
 

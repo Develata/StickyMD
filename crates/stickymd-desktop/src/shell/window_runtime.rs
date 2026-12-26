@@ -287,6 +287,8 @@ impl<H: Host> DesktopShell<H> {
             WindowEffect::QuitBlocked => {
                 self.notify(Notice::QuitNeedsDecision);
                 self.host.quit_abandoned();
+                // A conflict can also end a quit that had begun, and had stopped the dock timers.
+                self.refresh_window_guards();
             }
             WindowEffect::QuitTimedOut => {
                 self.notify(Notice::QuitTimedOut);
