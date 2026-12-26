@@ -171,7 +171,7 @@ mod tests {
                 None,
             );
             buffer.shape_until_scroll(&mut fonts, false);
-            let mut layout = TextLayout::new(buffer, Vec::new());
+            let layout = TextLayout::new(&buffer, Vec::new());
             for left in [0.0_f32, 137.25, 310.5, 580.75, 900.0] {
                 let mut render = |clipped: bool| {
                     let mut pixels = vec![0u8; 184 * 160 * 4];
@@ -199,10 +199,7 @@ mod tests {
                             &mut callback,
                         );
                     } else {
-                        std::sync::Arc::get_mut(&mut layout.shaped)
-                            .unwrap()
-                            .buffer_mut()
-                            .draw(&mut fonts, &mut cache, color, &mut callback);
+                        buffer.draw(&mut fonts, &mut cache, color, &mut callback);
                     }
                     pixels
                 };
@@ -232,7 +229,7 @@ mod tests {
             None,
         );
         buffer.shape_until_scroll(&mut fonts, false);
-        let mut layout = TextLayout::new(buffer, Vec::new());
+        let layout = TextLayout::new(&buffer, Vec::new());
         let mut render = |visible: bool, scroll: i32| {
             let mut pixels = vec![0u8; 260 * 104 * 4];
             let mut callback = |x: i32, y: i32, w: u32, h: u32, color: Color| {
@@ -253,10 +250,7 @@ mod tests {
                     &mut callback,
                 );
             } else {
-                std::sync::Arc::get_mut(&mut layout.shaped)
-                    .unwrap()
-                    .buffer_mut()
-                    .draw(&mut fonts, &mut cache, color, &mut callback);
+                buffer.draw(&mut fonts, &mut cache, color, &mut callback);
             }
             pixels
         };
@@ -304,12 +298,9 @@ mod tests {
                 None,
             );
             buffer.shape_until_scroll(&mut fonts, false);
-            let mut layout = TextLayout::new(buffer, Vec::new());
+            let layout = TextLayout::new(&buffer, Vec::new());
             for scroll in [0.0, 25.5 * scale, 312.75 * scale, 805.5 * scale] {
-                let render = |visible: bool,
-                              layout: &mut TextLayout,
-                              fonts: &mut FontSystem,
-                              cache: &mut SwashCache| {
+                let mut render = |visible: bool, fonts: &mut FontSystem, cache: &mut SwashCache| {
                     let mut pixels = vec![0u8; (width * height * 4) as usize];
                     let origin_y = (-scroll).round() as i32;
                     let mut callback = |x: i32, y: i32, w: u32, h: u32, color: Color| {
@@ -332,15 +323,12 @@ mod tests {
                             &mut callback,
                         );
                     } else {
-                        std::sync::Arc::get_mut(&mut layout.shaped)
-                            .unwrap()
-                            .buffer_mut()
-                            .draw(fonts, cache, color, &mut callback);
+                        buffer.draw(fonts, cache, color, &mut callback);
                     }
                     pixels
                 };
-                let full = render(false, &mut layout, &mut fonts, &mut cache);
-                let visible = render(true, &mut layout, &mut fonts, &mut cache);
+                let full = render(false, &mut fonts, &mut cache);
+                let visible = render(true, &mut fonts, &mut cache);
                 assert!(full.iter().any(|byte| *byte != 0));
                 assert_eq!(visible, full, "scale={scale}, scroll={scroll}");
             }

@@ -136,7 +136,7 @@ impl TextLayout {
     }
 
     #[cfg(test)]
-    fn new(buffer: Buffer, segments: Vec<TextSegment>) -> Self {
+    fn new(buffer: &Buffer, segments: Vec<TextSegment>) -> Self {
         Self {
             shaped: Arc::new(TextShape::new(buffer)),
             segments,
@@ -349,7 +349,7 @@ pub(super) fn make_text_chunk(
                 Some(align),
             );
             buffer.shape_until_scroll(font_system, false);
-            Arc::new(TextShape::new(buffer))
+            Arc::new(TextShape::new(&buffer))
         },
     );
     let shaped = match reuse {
