@@ -278,7 +278,8 @@ impl WindowShellCoordinator {
         let VisibilityState::AwaitingHideSave { restore } = self.state.visibility else {
             return;
         };
-        if !succeeded {
+        // A save that a conflict refused did not fail: the conflict is what keeps the window.
+        if !succeeded && !self.state.guards.conflict_or_recovery {
             self.abandon_hide(restore, WindowEffect::HideCancelled, now_ms, effects);
         } else if self.state.guards.paste_pending || self.state.guards.asset_transaction_pending {
             self.state.hide_save_pending = true;
@@ -478,7 +479,8 @@ impl WindowShellCoordinator {
         }
         match barrier {
             QuitBarrier::Paste | QuitBarrier::NoteSave => {
-                if succeeded {
+                let refused = barrier == QuitBarrier::NoteSave && self.state.guards.blocks_quit();
+                if succeeded || refused {
                     self.advance_quit(effects);
                 } else {
                     self.state.lifecycle = LifecycleState::Running;

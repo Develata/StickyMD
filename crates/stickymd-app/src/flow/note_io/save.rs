@@ -136,7 +136,13 @@ impl<C: ClipboardPort> NoteIo<'_, C> {
             // The explicit conflict resolution owns the one latest-pending
             // slot. A generic stale-generation follow-up must not replace it.
         } else if self.editor.view().dirty {
-            self.submit(SaveTrigger::Debounce, None, effects);
+            if self.persistence.conflict().is_some() {
+                // Autosave stays paused. What this save put on the disk may have ended the
+                // conflict, which only a look at the file tells.
+                self.inspect(effects);
+            } else {
+                self.submit(SaveTrigger::Debounce, None, effects);
+            }
         } else if self.persistence.durability_required() && !completed_required {
             // A recreate hint overlapped a different save. Inspect the durable
             // path before deciding whether a second write is still needed.
