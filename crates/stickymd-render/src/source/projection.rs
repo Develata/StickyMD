@@ -78,12 +78,17 @@ pub struct SourceProjection {
     pub(super) scroll_extent: Option<super::scrollbar::SourceScrollExtent>,
     /// The top line when layouts far from the view were last given back (`layout_window`).
     pub(super) layouts_kept_around: usize,
+    /// The lines that kept their layouts then; empty before the first time.
+    pub(super) kept_layouts: std::ops::Range<usize>,
     /// How many times the end boundary was measured rather than reused.
     #[cfg(test)]
     pub(super) extent_measures: usize,
     /// How many layouts were given back, to count what one scroll laid out.
     #[cfg(test)]
     pub(super) released_layouts: usize,
+    /// How many lines were looked at to give layouts back.
+    #[cfg(test)]
+    pub(super) release_visits: usize,
 }
 
 impl SourceProjection {
@@ -126,10 +131,13 @@ impl SourceProjection {
             preedit: None,
             scroll_extent: None,
             layouts_kept_around: 0,
+            kept_layouts: 0..0,
             #[cfg(test)]
             extent_measures: 0,
             #[cfg(test)]
             released_layouts: 0,
+            #[cfg(test)]
+            release_visits: 0,
         };
         projection.rebuild_buffer(snapshot);
         observe(SourceInitializationMilestone::SourceBufferReady);

@@ -47,7 +47,7 @@ impl SourceProjection {
         let vertical = ((position - line as f64) as f32 * height).max(0.0);
         self.buffer.set_scroll(Scroll::new(line, vertical, 0.0));
         self.buffer.shape_until_scroll(&mut self.font_system, false);
-        self.release_far_layouts();
+        self.release_layouts_left_by_jump();
         self.buffer.scroll()
     }
 
@@ -219,12 +219,18 @@ mod tests {
         let mut inside_a_line = false;
         for step in 0..=60 {
             let fraction = f64::from(step) / 60.0;
+            let visits = source.release_visits;
             let before = laid_out_lines(&source) + source.released_layouts;
             let scroll = source.scroll_to_fraction(fraction);
             let added = laid_out_lines(&source) + source.released_layouts - before;
             assert!(
                 added <= 20,
                 "a jump to {fraction} laid out {added} more lines"
+            );
+            let visits = source.release_visits - visits;
+            assert!(
+                step < 2 || visits < 60,
+                "a jump to {fraction} looked at {visits} lines"
             );
             inside_a_line |= scroll.vertical > 0.0;
             let read_back = source.scroll_metrics().fraction;

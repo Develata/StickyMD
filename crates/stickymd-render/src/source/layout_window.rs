@@ -5,6 +5,8 @@
 //!
 //! plan_ref: docs/plan/07_editor_and_ime.md#source-editor
 
+use std::ops::Range;
+
 use cosmic_text::{BufferLine, Shaping};
 
 use super::SourceProjection;
@@ -20,6 +22,23 @@ impl SourceProjection {
     /// Each scroll calls it, not only the paint: the view may be back where it was by then, with
     /// all that it passed laid out.
     pub(super) fn release_far_layouts(&mut self) {
+        self.keep_layouts_around_view(0..self.buffer.lines.len());
+    }
+
+    /// The same after a jump, which lays out nothing on its way: only the lines kept so far are
+    /// looked at, since a drag of the thumb jumps on every pointer event (plan 09
+    /// #vertical-scrollbars).
+    pub(super) fn release_layouts_left_by_jump(&mut self) {
+        let left = if self.kept_layouts.is_empty() {
+            0..self.buffer.lines.len()
+        } else {
+            self.kept_layouts.clone()
+        };
+        self.keep_layouts_around_view(left);
+    }
+
+    /// Gives back the layouts among the lines `from` that are far from the view.
+    fn keep_layouts_around_view(&mut self, from: Range<usize>) {
         let top = self.buffer.scroll().line;
         if top == self.layouts_kept_around {
             return;
@@ -36,7 +55,14 @@ impl SourceProjection {
         }
         self.layouts_kept_around = top;
         let kept = top.saturating_sub(margin)..end + margin;
-        for (index, line) in self.buffer.lines.iter_mut().enumerate() {
+        let count = self.buffer.lines.len();
+        let from = from.start.min(count)..from.end.min(count);
+        #[cfg(test)]
+        {
+            self.release_visits += from.len();
+        }
+        for index in from {
+            let line = &mut self.buffer.lines[index];
             if !kept.contains(&index) && holds_layout(line) {
                 *line = without_layout(line);
                 #[cfg(test)]
@@ -45,6 +71,7 @@ impl SourceProjection {
                 }
             }
         }
+        self.kept_layouts = kept;
     }
 }
 
