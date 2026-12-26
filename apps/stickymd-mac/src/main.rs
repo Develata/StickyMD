@@ -111,12 +111,11 @@ fn main() -> std::process::ExitCode {
         let _ = proxy.send_event(event);
     });
     let wake_sink = sink.clone();
-    if let Err(error) = instance.start_listener(move || {
+    // Best effort (plan 05 #note-root, 9): without it a second start still finds the lock and
+    // leaves.
+    let _ = instance.start_listener(move || {
         wake_sink.post(DesktopEvent::Host(HostSignal::ShowRequested));
-    }) {
-        // Best effort (plan 05 #note-root, 9): a second start still finds the lock and leaves.
-        eprintln!("a second start cannot wake this one: {error}");
-    }
+    });
     let ports = match mac_io_ports(&note_root.handle, &note, &paths) {
         Ok(ports) => ports,
         Err(error) => fatal_startup(&format!("无法打开便签目录：{error}")),

@@ -260,7 +260,11 @@ impl<H: Host> DesktopShell<H> {
             let facts = PresentFacts {
                 width: surface_size.width,
                 height: surface_size.height,
-                view_complete: geometry.preview.is_none() || self.preview_frame.is_some(),
+                view_complete: geometry.preview.is_none_or(|pane| {
+                    self.preview_frame
+                        .as_ref()
+                        .is_some_and(|frame| fills_pane(frame, pane))
+                }),
                 ledger: surface.ledger_mut(),
                 draw: draw_started.elapsed(),
                 view: geometry.shown_view(),

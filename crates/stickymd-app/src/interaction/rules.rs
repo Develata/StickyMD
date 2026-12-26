@@ -111,7 +111,7 @@ pub fn replacement_end(effect: &AppEffect, matched: &Range<usize>) -> usize {
 }
 
 pub fn replacement_allowed(search: &SearchSession) -> bool {
-    search.replace_visible && !search.is_composing()
+    search.open && search.replace_visible && !search.is_composing()
 }
 
 /// A delimiter conversion follows the selection only where the note shows it: Preview has no

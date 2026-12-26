@@ -26,7 +26,12 @@ impl DirectoryHandle {
                 if stale.metadata()?.nlink() != 1 {
                     return Err(io::Error::other("the file has another name"));
                 }
-                self.remove_own(name)?;
+                // Gone by now is as good: a caller takes `NotFound` for the directory's own end.
+                if let Err(error) = self.remove_own(name)
+                    && error.kind() != io::ErrorKind::NotFound
+                {
+                    return Err(error);
+                }
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),

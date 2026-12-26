@@ -179,6 +179,10 @@ fn find_only_and_active_preedit_both_reject_replacement_commands() {
     assert!(replacement_allowed(&search));
     search.set_preedit("中".into(), Some((0, "中".len())));
     assert!(!replacement_allowed(&search));
+
+    // Closed, the replacement row is only remembered for the next time.
+    search.close();
+    assert!(search.replace_visible && !replacement_allowed(&search));
 }
 
 #[test]
