@@ -16,6 +16,9 @@ impl SourceProjection {
     /// Gives back the layouts far from the view, once it has moved past the kept screens since the
     /// last time: one pass over the lines for every two screens scrolled, and none for an edit in
     /// place. Changes nothing that shows. A line that comes back into view is laid out again.
+    ///
+    /// Each scroll calls it, not only the paint: the view may be back where it was by then, with
+    /// all that it passed laid out.
     pub(super) fn release_far_layouts(&mut self) {
         let top = self.buffer.scroll().line;
         if top == self.layouts_kept_around {
@@ -131,6 +134,17 @@ mod tests {
             paint(&mut source);
         }
         assert!(most < 200, "{most} lines held a layout");
+    }
+
+    #[test]
+    fn scrolling_far_and_back_between_two_paints_keeps_nothing_on_the_way() {
+        let mut source = projection(&mixed_note());
+        painted(&mut source);
+        source.scroll_by(20_000.0);
+        source.scroll_by(-20_000.0);
+        assert_eq!(source.scroll().line, 0);
+        painted(&mut source);
+        assert!(holding(&source) < 200, "{}", holding(&source));
     }
 
     /// What was given back is laid out again exactly as in a view that never left it.
