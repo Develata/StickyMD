@@ -110,7 +110,8 @@ fn main() -> std::process::ExitCode {
     if let Err(error) = instance.start_listener(move || {
         wake_sink.post(DesktopEvent::Host(HostSignal::ShowRequested));
     }) {
-        fatal_startup(&format!("无法监听第二实例唤醒请求：{error}"));
+        // Best effort (plan 05 #note-root, 9): a second start still finds the lock and leaves.
+        eprintln!("a second start cannot wake this one: {error}");
     }
     let ports = match mac_io_ports(&note_root.handle, &note, &paths) {
         Ok(ports) => ports,
