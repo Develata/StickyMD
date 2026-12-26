@@ -294,7 +294,8 @@ D:\Export\my-note-assets\
   range 做互不重叠、逆序应用的局部替换。reference-style 图片 occurrence 可以
   规范化为 inline image，但共享 reference definition 与普通链接不得被改写。
 - 先在 StickyMD 独占 staging 目录构建并验证 assets，再发布 assets 目录，最后
-  原子发布 Markdown；清理只限本次拥有的 staging。若目标 assets 目录已存在，
+  原子发布 Markdown；清理只限本次拥有的 staging，以及 Markdown 未能发布时本次刚发布的 assets 目录（逐个核对
+  身份后删除自己的文件，目录空了才删）。若目标 assets 目录已存在，
   选择 `-2` 等不冲突名称，不覆盖用户目录。
 
 ---

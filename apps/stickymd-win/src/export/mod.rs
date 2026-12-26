@@ -80,6 +80,7 @@ pub fn export_snapshot(request: ExportRequest) -> Result<ExportCompletion, Expor
     let mut plan = ExportPlan::new(&asset_leaf);
 
     let mut owned_staging_files = Vec::new();
+    let mut assets_published = false;
     let result = (|| {
         for (index, occurrence) in local.into_iter().enumerate() {
             let source = resolve_local_image(&request.note_dir, &occurrence.destination)
@@ -140,6 +141,7 @@ pub fn export_snapshot(request: ExportRequest) -> Result<ExportCompletion, Expor
                 &asset_directory,
             )
             .map_err(ExportError::AssetPublish)?;
+            assets_published = true;
         }
         publish_prepared(
             &request.target,
@@ -158,11 +160,26 @@ pub fn export_snapshot(request: ExportRequest) -> Result<ExportCompletion, Expor
     // Only remove files this invocation created by create_new/rename; if the
     // directory contains anything else, remove_dir fails closed and leaves
     // recoverable clutter rather than touching the extra entry.
-    for owned in owned_staging_files.into_iter().rev() {
-        let _ = remove_owned_staging_file(&owned.path, owned.observation);
-    }
-    if let Some(staging) = &staging {
-        let _ = fs::remove_dir(staging);
+    // The published folder is taken back only while the Markdown that names it did not arrive: a
+    // publish that fails after the replacement has used the temporary up.
+    let abandoned = if !assets_published {
+        staging.as_deref()
+    } else if result.is_err()
+        && markdown_temporary
+            .as_ref()
+            .is_some_and(|temporary| fs::symlink_metadata(temporary).is_ok())
+    {
+        Some(asset_directory.as_path())
+    } else {
+        None
+    };
+    if let Some(folder) = abandoned {
+        for owned in owned_staging_files.iter().rev() {
+            if let Some(name) = owned.path.file_name() {
+                let _ = remove_owned_staging_file(&folder.join(name), owned.observation);
+            }
+        }
+        let _ = fs::remove_dir(folder);
     }
     if result.is_err()
         && let Some(markdown_temporary) = &markdown_temporary
@@ -386,6 +403,20 @@ mod tests {
     #[test]
     fn phase7_export_missing_local_image_fails_before_any_publish() {
         contracts::export_missing_local_image_fails_before_any_publish(
+            fixture(),
+            |note_dir, snapshot, target| {
+                export_snapshot(ExportRequest {
+                    snapshot,
+                    note_dir: note_dir.to_owned(),
+                    target,
+                })
+            },
+        );
+    }
+
+    #[test]
+    fn export_that_cannot_publish_takes_its_assets_back() {
+        contracts::export_that_cannot_publish_takes_its_assets_back(
             fixture(),
             |note_dir, snapshot, target| {
                 export_snapshot(ExportRequest {

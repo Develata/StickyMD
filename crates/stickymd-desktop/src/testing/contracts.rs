@@ -388,6 +388,43 @@ pub fn export_missing_local_image_fails_before_any_publish<P: std::fmt::Debug>(
     fs::remove_dir_all(root).unwrap();
 }
 
+/// The assets go in place before the Markdown that names them; without it they are taken back.
+pub fn export_that_cannot_publish_takes_its_assets_back<P: std::fmt::Debug>(
+    root: PathBuf,
+    export_snapshot: impl Fn(
+        &Path,
+        DocumentSnapshot,
+        PathBuf,
+    ) -> Result<ExportCompletion, ExportError<P>>,
+) {
+    let (note, out) = (root.join("note"), root.join("out"));
+    fs::create_dir(&note).unwrap();
+    // A directory at the target makes the last step fail.
+    fs::create_dir_all(out.join("copy.md")).unwrap();
+    for name in ["a.png", "b.png"] {
+        fs::write(note.join(name), name).unwrap();
+    }
+    let result = export_snapshot(
+        &note,
+        DocumentSnapshot {
+            text: Arc::from("![a](a.png) ![b](b.png)"),
+            generation: Generation::initial(),
+            line_ending: LineEnding::Lf,
+        },
+        out.join("copy.md"),
+    );
+    assert!(
+        matches!(result, Err(ExportError::MarkdownPublish(_))),
+        "{result:?}"
+    );
+    let left: Vec<_> = fs::read_dir(&out)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["copy.md"]);
+    fs::remove_dir_all(root).unwrap();
+}
+
 pub fn export_denied_local_paths_preserve_existing_output<P: std::fmt::Debug>(
     root: PathBuf,
     export_snapshot: impl Fn(
