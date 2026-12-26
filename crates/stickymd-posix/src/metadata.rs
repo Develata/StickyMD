@@ -2,7 +2,7 @@
 //! group, ACL, extended attributes and creation time. Modification time is left alone, since the
 //! content is new.
 //!
-//! plan_ref: docs/plan/05_document_persistence.md#macos-storage
+//! plan_ref: docs/plan/05_document_persistence.md#macos-kept-metadata
 
 use std::fs::{File, Permissions};
 use std::io;
@@ -10,7 +10,7 @@ use std::os::fd::AsRawFd;
 use std::os::macos::fs::MetadataExt as _;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _, fchown};
 
-use crate::file::{DEFAULT_MODE, DirectoryHandle};
+use crate::file::DirectoryHandle;
 use crate::sys;
 
 impl DirectoryHandle {
@@ -31,11 +31,21 @@ impl DirectoryHandle {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
-        let mode = if private { 0o600 } else { DEFAULT_MODE };
-        let file = self.open_at(name, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, mode)?;
         if private {
-            // Entries the directory hands down could let others in despite the mode.
-            sys::clear_acl(file.as_raw_fd())?;
+            self.create_private(name)
+        } else {
+            self.create_new(name)
+        }
+    }
+
+    /// A new, empty file for its owner alone; `AlreadyExists` if anything is at `name`.
+    pub fn create_private(&self, name: &str) -> io::Result<File> {
+        let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL;
+        let file = self.open_at(name, flags, 0o600)?;
+        // Entries the directory hands down could let others in despite the mode.
+        if let Err(error) = sys::clear_acl(file.as_raw_fd()) {
+            let _ = self.remove_file(name);
+            return Err(error);
         }
         Ok(file)
     }

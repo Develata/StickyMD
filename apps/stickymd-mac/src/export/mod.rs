@@ -18,6 +18,7 @@ use stickymd_render::preview::{ImageKind, PreviewParser, collect_image_occurrenc
 use crate::assets::local_image_destination;
 use crate::platform::macos::atomic_file::{
     AtomicPublishError, move_file_no_replace, prepare_temporary_exclusive, publish_prepared,
+    remove_prepared,
 };
 use crate::platform::macos::file::{DirectoryHandle, FileObservation};
 
@@ -191,7 +192,7 @@ pub fn export_snapshot(request: ExportRequest) -> Result<ExportCompletion, Expor
     if result.is_err()
         && let Some(markdown_temporary) = &markdown_temporary
     {
-        let _ = remove_owned_staging_file(&markdown_temporary.path, markdown_temporary.observation);
+        let _ = remove_prepared(&markdown_temporary.path, markdown_temporary.observation);
     }
     result
 }
@@ -345,6 +346,7 @@ mod tests {
     use super::*;
     use crate::assets::resolve_local_image;
     use crate::test_support::unique_temp_path;
+    use std::os::unix::fs::MetadataExt as _;
     use std::sync::Arc;
     use stickymd_core::{Generation, LineEnding};
     use stickymd_desktop::testing::contracts;
@@ -453,6 +455,87 @@ mod tests {
                 })
             },
         );
+    }
+
+    fn run(program: &str, arguments: &[&str], path: &Path) -> String {
+        let output = std::process::Command::new(program)
+            .args(arguments)
+            .arg(path)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{program} {arguments:?}");
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    fn export_text(root: &Path, target: &Path) -> Result<ExportCompletion, ExportError> {
+        export_snapshot(ExportRequest {
+            snapshot: DocumentSnapshot {
+                text: Arc::from("new"),
+                generation: Generation::initial(),
+                line_ending: LineEnding::Lf,
+            },
+            note_directory: &DirectoryHandle::open(root).unwrap(),
+            target: target.to_owned(),
+        })
+    }
+
+    /// Plan 08 #macos-export-metadata.
+    #[test]
+    fn export_over_a_file_keeps_what_the_user_set_on_it() {
+        const TAGS: &str = "com.apple.metadata:_kMDItemUserTags";
+        let root = fixture();
+        let target = root.join("copy.md");
+        fs::write(&target, "old").unwrap();
+        run("/usr/bin/xattr", &["-w", TAGS, "tag"], &target);
+        run("/bin/chmod", &["640"], &target);
+        let before = fs::metadata(&target).unwrap();
+
+        export_text(&root, &target).unwrap();
+
+        let after = fs::metadata(&target).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+        assert_ne!(after.ino(), before.ino(), "still an atomic replacement");
+        assert_eq!(after.mode() & 0o777, 0o640);
+        assert_eq!(after.created().unwrap(), before.created().unwrap());
+        assert_eq!(run("/usr/bin/xattr", &["-p", TAGS], &target), "tag\n");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A link is replaced itself: neither the file it names nor its access is taken over.
+    #[test]
+    fn export_over_a_link_or_nothing_makes_an_ordinary_file() {
+        let root = fixture();
+        let named = root.join("named.md");
+        fs::write(&named, "old").unwrap();
+        run("/bin/chmod", &["600"], &named);
+        let (link, fresh) = (root.join("link.md"), root.join("fresh.md"));
+        std::os::unix::fs::symlink(&named, &link).unwrap();
+
+        export_text(&root, &fresh).unwrap();
+        export_text(&root, &link).unwrap();
+
+        assert_eq!(fs::read(&named).unwrap(), b"old");
+        let made = fs::symlink_metadata(&link).unwrap();
+        assert!(made.is_file());
+        assert_eq!(made.mode(), fs::metadata(&fresh).unwrap().mode());
+        assert_ne!(made.mode() & 0o777, 0o600);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The copied rule forbids to delete the temporary too; it goes all the same.
+    #[test]
+    fn a_failed_export_over_a_file_that_may_not_be_deleted_leaves_nothing_behind() {
+        let root = fixture();
+        let target = root.join("copy.md");
+        fs::write(&target, "old").unwrap();
+        run("/bin/chmod", &["+a", "everyone deny delete"], &target);
+
+        export_text(&root, &target).unwrap_err();
+
+        assert_eq!(fs::read(&target).unwrap(), b"old");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        run("/bin/chmod", &["-N"], &target);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
