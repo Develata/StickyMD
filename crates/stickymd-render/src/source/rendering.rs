@@ -421,6 +421,7 @@ impl SourceProjection {
         }
 
         self.glyph_budget.after_paint(&mut self.swash_cache);
+        self.release_far_layouts();
         Ok(())
     }
 

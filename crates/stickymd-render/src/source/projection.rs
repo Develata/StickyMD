@@ -76,6 +76,8 @@ pub struct SourceProjection {
     pub(super) scale_factor: f32,
     pub(super) preedit: Option<PreeditVisual>,
     pub(super) scroll_extent: Option<super::scrollbar::SourceScrollExtent>,
+    /// The top line when layouts far from the view were last given back (`layout_window`).
+    pub(super) layouts_kept_around: usize,
     /// How many times the end boundary was measured rather than reused.
     #[cfg(test)]
     pub(super) extent_measures: usize,
@@ -120,6 +122,7 @@ impl SourceProjection {
             scale_factor: scale.max(0.5),
             preedit: None,
             scroll_extent: None,
+            layouts_kept_around: 0,
             #[cfg(test)]
             extent_measures: 0,
         };
