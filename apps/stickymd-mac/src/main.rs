@@ -40,12 +40,12 @@ fn main() -> std::process::ExitCode {
     use host::MacHost;
     use note_root::NoteRoot;
     use paths::{RuntimePaths, open_note_directory, unwritable_advice, verify_writable};
-    use persistence::{MacAssetStore, mac_io_ports};
+    use persistence::{MacAssetStore, mac_io_ports, save_crash_record_in};
     use platform::macos::app::disable_press_and_hold;
     use platform::macos::clipboard::MacClipboard;
     use platform::macos::instance::{InstanceDisposition, InstanceGuard};
     use startup::bootstrap;
-    use stickymd_app::execution::{IoCompletion, PersistenceWorker};
+    use stickymd_app::execution::{IoCompletion, PersistenceWorker, record_crashes};
     use stickymd_app::flow::reconcile_at_startup;
     use stickymd_app::session::{AppSession, InstantClock, SessionParts};
     use stickymd_desktop::host::{DesktopEvent, EventSink, HostSignal};
@@ -77,6 +77,10 @@ fn main() -> std::process::ExitCode {
         Ok(note) => note,
         Err(error) => fatal_startup(&format!("无法创建便签目录：{error}")),
     };
+    match note.try_clone() {
+        Ok(directory) => record_crashes(move |record| save_crash_record_in(&directory, record)),
+        Err(error) => fatal_startup(&format!("无法打开便签目录：{error}")),
+    }
     let paths = RuntimePaths::of(&note_root.path);
     let mut outcome = match bootstrap(&note, &paths) {
         Ok(outcome) => outcome,

@@ -3,6 +3,7 @@
 //! plan_ref: docs/plan/05_document_persistence.md#atomic-save
 
 mod adapter;
+mod crash_record;
 #[cfg(test)]
 mod phase15_storage_conformance;
 mod storage;
@@ -12,6 +13,7 @@ mod wiring_tests;
 pub use adapter::{WinAssetStore, win_io_ports};
 #[cfg(test)]
 pub use adapter::{WinConfigStorage, WinExportSink, WinNoteStorage};
+pub use crash_record::save_crash_record_in;
 pub(crate) use storage::inspect_note_state_with_retry;
 
 /// The line ending of a note this host creates; a note read without line breaks, or with as many

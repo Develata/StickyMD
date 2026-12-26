@@ -385,6 +385,7 @@ const EVERY_SESSION: &[&str] = &[
     "crates/stickymd-app/src/lib.rs",
     "crates/stickymd-app/src/config/",
     "crates/stickymd-app/src/execution/mod.rs",
+    "crates/stickymd-app/src/execution/crash_record.rs",
     "crates/stickymd-app/src/execution/io_worker.rs",
     "crates/stickymd-app/src/flow/asset_io.rs",
     "crates/stickymd-app/src/flow/asset_io/",

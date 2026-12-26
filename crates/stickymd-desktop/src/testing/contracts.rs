@@ -29,6 +29,7 @@ use stickymd_app::config::{
     ConfigLoadOutcome, ConfigWarning, ContentZoomPercent, DockEdge, RuntimeConfig, ThemeMode,
     ViewMode,
 };
+use stickymd_app::execution::CRASH_LOG_NAME;
 use stickymd_app::flow::ExportError;
 use stickymd_app::ports::ExportCompletion;
 use stickymd_core::{
@@ -660,5 +661,15 @@ pub fn export_snapshot_cannot_mutate_document_authority_or_history<P: std::fmt::
         ),
         before
     );
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Plan 05 #crash-record: one whole record, of the last crash, and nothing beside it.
+pub fn the_newest_crash_record_replaces_the_one_before(root: &Path, save: impl Fn(&Path, &[u8])) {
+    fs::create_dir(root).unwrap();
+    save(root, b"the first record, a longer one");
+    save(root, b"the second");
+    assert_eq!(fs::read(root.join(CRASH_LOG_NAME)).unwrap(), b"the second");
+    assert_eq!(fs::read_dir(root).unwrap().count(), 1);
     fs::remove_dir_all(root).unwrap();
 }
