@@ -4,8 +4,8 @@
 
 - `Layer`: Capability
 - `Status`: Approved Contract
-- `Version`: 0.4.3
-- `Last Review`: 2026-12-22
+- `Version`: 0.4.4
+- `Last Review`: 2026-12-27
 - `Scope`: 窗口生命周期、托盘、置顶、透明度、主题、dock 状态机、多显示器、DPI、单实例唤醒；Windows 实现细节与核心行为契约分离
 
 ---
@@ -225,6 +225,19 @@ Phase 17 M1 起，提示由本节的提示条呈现，取代原先只画在 Sour
   悬停提示 → 普通。主窗口无标题栏，标题通常不可见；用户可见的错误经 #notices 的提示条呈现。该状态与标题供 exact
   自动化判定退出取消的因果；提示条不改变本条的窗口状态与标题函数。
 
+<a id="session-end"></a>
+### Windows 会话结束（USER 批准 2026-12-25）
+
+注销、关机与重启是 `05` 的立即保存点。macOS 走退出屏障（#macos-adapter-mapping）；Windows 只补一次限时保存，不阻止关机。
+
+- `WM_QUERYENDSESSION` 不处理：照常同意，也不为它保存，因为此后会话仍可能不结束。
+- 会话确定结束（`WM_ENDSESSION`，`wParam` 为真）时，正文还没有落盘就立即保存最新 generation；窗口过程在这条消息里等到没有保存在进行，
+  最多 3 秒，低于系统给每个程序的 5 秒。保存成功、失败或被拒绝都算答复；超时则照常返回。
+- 只保存正文：不清理图片、不写配置，未提交的组字不写入，也不退出进程，进程由系统结束。
+- 未答复的外部修改冲突与恢复选择不因此代替用户决定：不保存，也不等待，本地未保存的文字随进程丢失。
+- 等待期间事件循环继续处理已投递的消息，不处理键鼠输入。事件循环正忙（如导出对话框开着）时等不到答复，等满时限；
+  因此打开导出对话框之前先保存未落盘的正文。
+
 <a id="tool-window-identity"></a>
 ### 主窗口身份与可达性
 
@@ -318,7 +331,7 @@ floating_x_ratio、floating_y_ratio
 | 链接打开 | Windows Shell |
 | 系统主题变化 | 主题变化事件/注册表监听 |
 | 显示器变化 | 主窗口子类接收 `WM_DISPLAYCHANGE` 与 `WM_POWERBROADCAST`（`PBT_APMRESUMEAUTOMATIC`），转 `DisplayTopologyChanged`；系统直接发送到窗口过程，winit 的消息钩子收不到 |
-| session shutdown | 系统会话通知 |
+| session shutdown（#session-end） | 主窗口子类接收 `WM_ENDSESSION`，等待期间用 `MsgWaitForMultipleObjectsEx` 与 `PeekMessageW` 继续派发已投递的消息 |
 | 外部文件监听 | notify 的 Windows backend；回调只发轻量事件 |
 
 这些手段是实现选择；更换实现不改核心契约。

@@ -16,6 +16,7 @@ pub(crate) mod message_box;
 pub(crate) mod monitor;
 pub(crate) mod native_message;
 pub(crate) mod program_dir;
+pub(crate) mod session_end;
 pub(crate) mod shell;
 pub(crate) mod single_instance;
 pub(crate) mod system_theme;

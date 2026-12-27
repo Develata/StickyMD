@@ -490,6 +490,7 @@ const EVERY_SESSION: &[&str] = &[
     "apps/stickymd-win/src/platform/windows/monitor.rs",
     "apps/stickymd-win/src/platform/windows/native_message.rs",
     "apps/stickymd-win/src/platform/windows/program_dir.rs",
+    "apps/stickymd-win/src/platform/windows/session_end.rs",
     "apps/stickymd-win/src/platform/windows/single_instance.rs",
     "apps/stickymd-win/src/platform/windows/system_theme.rs",
     "apps/stickymd-win/src/platform/windows/tool_window.rs",

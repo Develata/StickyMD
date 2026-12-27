@@ -91,6 +91,11 @@ impl<H: Host> DesktopShell<H> {
                     stickymd_app::flow::window::state::WindowIntent::AbandonQuit { guards },
                 );
             }
+            HostSignal::SessionEnding => {
+                self.session_ending = true;
+                self.with_session(|app, _, out| app.save_for_session_end(out));
+                self.answer_session_end();
+            }
             HostSignal::PointerLeft => {
                 if !self.pointer_inside_window {
                     self.dispatch_window_intent(

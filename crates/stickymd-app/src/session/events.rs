@@ -45,6 +45,14 @@ impl AppSession {
         );
     }
 
+    /// The system's session ends, whatever comes of this: one save of what the disk lacks. An open
+    /// conflict or recovery choice still refuses it, since nobody can be asked any more.
+    pub fn save_for_session_end(&mut self, out: &mut ShellEffects) {
+        if self.coordinator.view().dirty || self.persistence.durability_required() {
+            self.request_save(SaveTrigger::Shutdown, out);
+        }
+    }
+
     /// Everything due by `now_ms`: the shown notice's expiry, the note, then Preview, then the
     /// debounced zoom and the window.
     pub fn settle(&mut self, now_ms: u64, out: &mut ShellEffects) {

@@ -104,6 +104,8 @@ mod render;
 mod scroll_application;
 mod scroll_runtime;
 mod search_controller;
+#[cfg(test)]
+mod session_end_tests;
 mod shell_effects;
 #[cfg(test)]
 mod shell_pins_tests;
@@ -201,6 +203,8 @@ pub struct DesktopShell<H: Host> {
     tray_view: TrayView,
     /// The quit barriers finished: the callback that got here ends the event loop.
     exit_pending: bool,
+    /// The host waits for `Host::session_end_answered`.
+    session_ending: bool,
     /// The startup ended early: the callbacks do nothing more and the exit code reports it.
     startup_failed: bool,
     shell_input_enabled: bool,
@@ -297,6 +301,7 @@ impl<H: Host> DesktopShell<H> {
                 always_on_top,
             },
             exit_pending: false,
+            session_ending: false,
             startup_failed: false,
             shell_input_enabled: true,
             move_resize_active: false,

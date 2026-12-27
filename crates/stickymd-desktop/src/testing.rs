@@ -62,6 +62,7 @@ pub enum HostCall {
     HiddenFramesReleased(bool),
     PreviewFramesWanted(bool),
     CompositionDiscarded,
+    SessionEndAnswered,
     PresentedFrame {
         width: u32,
         height: u32,
@@ -383,6 +384,10 @@ impl Host for FakeHost {
 
     fn discard_composition(&mut self) {
         self.record(HostCall::CompositionDiscarded);
+    }
+
+    fn session_end_answered(&mut self) {
+        self.record(HostCall::SessionEndAnswered);
     }
 
     fn caret_overlay(&mut self) -> Option<&mut dyn CaretOverlay> {
