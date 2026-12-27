@@ -58,5 +58,6 @@ impl<H: Host> DesktopShell<H> {
 
     pub(super) fn handle_io_completion(&mut self, completion: IoCompletion) {
         self.with_session(|app, view, out| app.handle_io(completion, view, out));
+        self.answer_session_end();
     }
 }

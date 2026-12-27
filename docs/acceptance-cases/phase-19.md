@@ -151,7 +151,7 @@
 | P19-R01 | 整篇编辑（全选缩进、全部替换、大段粘贴、它们的撤销、`$`）只排版一屏，与笔记长度无关；5,000 行笔记排版不到 80 行 | Automated | `crates/stickymd-render/src/source/projection.rs:1292` `an_edit_of_the_whole_note_lays_out_only_what_shows` | AUTOMATED PASS |
 | P19-R02 | 列表回车的耗时不超过同一次运行中同一文档一次解析的 2 倍（普通笔记、单一长列表、标记下大量空行）；在 1 MiB 笔记开头回车不到一次解析的十分之一；不像列表项的行不解析 | Automated | `crates/stickymd-render/src/list_continuation.rs:303` `phase19_list_enter_costs_one_parse`；`crates/stickymd-render/src/list_continuation.rs:362` `the_lookahead_stops_before_the_rest_of_the_note` | AUTOMATED PASS |
 | P19-R03 | 按词操作只分析所在的无空白片段：片段增大 16 倍，耗时不超过 32 倍；在 1 MiB 普通文本中间与在 1 KiB 中耗时相近（不超过 4 倍） | Automated | `crates/stickymd-app/src/interaction/words.rs:226` `phase19_word_steps_stay_linear` | AUTOMATED PASS |
-| P19-R04 | 逐键编辑的 Source 路径（删除、换行、撤销、绘制）在 100 KiB 与 1 MiB 下不越过 `10` 的失败线 | Automated | `crates/stickymd-desktop/src/shell/mod.rs:886` `phase3_source_pipeline_release_baseline` | AUTOMATED PASS |
+| P19-R04 | 逐键编辑的 Source 路径（删除、换行、撤销、绘制）在 100 KiB 与 1 MiB 下不越过 `10` 的失败线 | Automated | `crates/stickymd-desktop/src/shell/mod.rs:892` `phase3_source_pipeline_release_baseline` | AUTOMATED PASS |
 
 ## 程序判定不了的部分
 
@@ -159,8 +159,8 @@
 
 - **Windows 真实按键与输入法：** 2026-12-23 在实机上逐项试过常用编辑操作，没有发现与合同不符之处，含微软拼音下的 Shift+Space 与英国布局的 AltGr；组字中点击别处的处理合同没有写明（[报告](../report/2026-12-23-windows-combined-check.md)）。微信输入法下的 Shift+Space、其他布局的 AltGr，以及面板与正文之间交接键盘时候选窗的位置仍未测。
 - **macOS 真实应用：** 2026-12-22 在虚拟机中逐项试过常用编辑操作（见 [`coverage-matrix`](../coverage-matrix.md)）；之后的修正（焦点不移动视口、组字期间正文改变、删除一屏后的空白）只有本矩阵的测试，没有在真实应用中再试。
-- **选中文字后组字，其间外部重载、按 `$`、全选或拖选，再选词上屏：** X06、X07 按 winit 的事件顺序（空的 `Preedit`，再 `Commit`）判定；真实输入法在两个平台上都是 `NOT TESTED`，组字时 Ctrl/Cmd+A 是否会到达 StickyMD 也没有试过。
-- **应用取消组字后输入法是否放弃它：** X12、X15 判定宿主被告知与迟到的 `Commit` 不写入；下文 2026-12-24 的 Windows 实测早于这项改动，真实输入法在两个平台上都是 `NOT TESTED`。
+- **选中文字后组字，其间外部重载、按 `$`、全选或拖选，再选词上屏：** X06、X07 按 winit 的事件顺序（空的 `Preedit`，再 `Commit`）判定。Windows 的微软拼音与微信输入法已由脚本实测，与合同相符（[2026-12-27 报告](../report/2026-12-27-windows-pre-release-check.md)）；macOS 真实输入法 `NOT TESTED`。
+- **应用取消组字后输入法是否放弃它：** X12、X15 判定宿主被告知与迟到的 `Commit` 不写入；Windows 的两种输入法已由脚本实测，取消后没有迟到的文字（[2026-12-27 报告](../report/2026-12-27-windows-pre-release-check.md)）；macOS 真实输入法 `NOT TESTED`。
 - **系统双击节奏与触控板手感：** 连击条件用固定的 500 ms 与 3 DIP，不读取系统设置。
 - **观感：** 整段标记、公式提示框的颜色与对比度只判定“画了、在哪里”，不判定是否好看。
 

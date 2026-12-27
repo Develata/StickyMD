@@ -15,9 +15,11 @@ use thiserror::Error;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    MSG, PBT_APMRESUMEAUTOMATIC, SendMessageW, WM_DISPLAYCHANGE, WM_NCDESTROY, WM_NCLBUTTONDOWN,
-    WM_POWERBROADCAST, WM_SETTINGCHANGE,
+    MSG, PBT_APMRESUMEAUTOMATIC, SendMessageW, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_NCDESTROY,
+    WM_NCLBUTTONDOWN, WM_POWERBROADCAST, WM_SETTINGCHANGE,
 };
+
+use super::session_end::{NOTE_WAIT, SessionEnd};
 
 /// Any value works: this program adds no other subclass to the window with this procedure.
 const SUBCLASS_ID: usize = 1;
@@ -32,26 +34,39 @@ pub enum MessageWatchError {
     Refused,
 }
 
-/// Posts what `host_signal` makes of each message the window gets, until the window ends. Call it
-/// on the window's own thread.
-pub fn watch(window: &impl HasWindowHandle, sink: EventSink) -> Result<(), MessageWatchError> {
+/// What the window procedure needs, for as long as the window lives.
+struct Watch {
+    sink: EventSink,
+    session_end: SessionEnd,
+}
+
+/// Posts what `host_signal` makes of each message the window gets, until the window ends, and
+/// waits for the note's last save when the session ends. Call it on the window's own thread.
+pub fn watch(
+    window: &impl HasWindowHandle,
+    sink: EventSink,
+    session_end: SessionEnd,
+) -> Result<(), MessageWatchError> {
     let RawWindowHandle::Win32(handle) = window.window_handle()?.as_raw() else {
         return Err(MessageWatchError::UnsupportedHandle);
     };
-    watch_hwnd(HWND(handle.hwnd.get() as *mut c_void), sink)
+    watch_hwnd(
+        HWND(handle.hwnd.get() as *mut c_void),
+        Watch { sink, session_end },
+    )
 }
 
-fn watch_hwnd(hwnd: HWND, sink: EventSink) -> Result<(), MessageWatchError> {
-    let sink = Box::into_raw(Box::new(sink));
+fn watch_hwnd(hwnd: HWND, watch: Watch) -> Result<(), MessageWatchError> {
+    let watch = Box::into_raw(Box::new(watch));
     // SAFETY: `hwnd` is a live window of this thread. `watch_procedure` has the SUBCLASSPROC
-    // signature and owns `sink` from here until the window's WM_NCDESTROY.
+    // signature and owns `watch` from here until the window's WM_NCDESTROY.
     let installed =
-        unsafe { SetWindowSubclass(hwnd, Some(watch_procedure), SUBCLASS_ID, sink as usize) };
+        unsafe { SetWindowSubclass(hwnd, Some(watch_procedure), SUBCLASS_ID, watch as usize) };
     if installed.as_bool() {
         return Ok(());
     }
     // SAFETY: the subclass was not installed, so nothing else holds the box made above.
-    drop(unsafe { Box::from_raw(sink) });
+    drop(unsafe { Box::from_raw(watch) });
     Err(MessageWatchError::Refused)
 }
 
@@ -67,29 +82,41 @@ fn host_signal(message: u32, wparam: WPARAM) -> Option<HostSignal> {
     }
 }
 
-/// The signal is posted, so the shell handles it after winit has handled this message.
+/// A signal is posted, so the shell handles it after winit has handled this message. Only the end
+/// of the session is waited for here.
 unsafe extern "system" fn watch_procedure(
     hwnd: HWND,
     message: u32,
     wparam: WPARAM,
     lparam: LPARAM,
     _id: usize,
-    sink: usize,
+    watch: usize,
 ) -> LRESULT {
-    let sink = sink as *mut EventSink;
+    let watch = watch as *mut Watch;
     if let Some(signal) = host_signal(message, wparam) {
         // SAFETY: `watch_hwnd` passed this box, and only WM_NCDESTROY, the window's last message,
         // frees it. The borrow ends before the message goes on.
-        unsafe { &*sink }.post(DesktopEvent::Host(signal));
+        unsafe { &*watch }.sink.post(DesktopEvent::Host(signal));
+    } else if message == WM_ENDSESSION && wparam.0 != 0 {
+        // SAFETY: as above. The parts are cloned, so the borrow ends before the wait, which
+        // dispatches further messages to this window.
+        let (sink, session_end) = {
+            let watch = unsafe { &*watch };
+            (watch.sink.clone(), watch.session_end.clone())
+        };
+        session_end.wait_for_note(&sink, NOTE_WAIT);
+        // Zero says the message was dealt with. It goes no further: the wait may have outlived the
+        // window, and winit does nothing with it.
+        return LRESULT(0);
     } else if message == WM_NCDESTROY {
         // SAFETY: this removes the subclass `watch_hwnd` installed, on the window's thread, so no
         // later message reaches the box freed next.
         let _ = unsafe { RemoveWindowSubclass(hwnd, Some(watch_procedure), SUBCLASS_ID) };
         // SAFETY: the box came from `Box::into_raw` in `watch_hwnd` and is freed only here.
-        drop(unsafe { Box::from_raw(sink) });
+        drop(unsafe { Box::from_raw(watch) });
     }
     // SAFETY: the arguments are the ones this procedure was called with; winit's procedure gets
-    // every message, unchanged.
+    // every other message, unchanged.
     unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
 }
 
@@ -147,28 +174,20 @@ fn pack_screen_point(point: POINT) -> u32 {
 #[cfg(test)]
 mod phase8_native_message_tests {
     use std::sync::mpsc;
+    use std::time::{Duration, Instant};
 
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, PBT_APMPOWERSTATUSCHANGE, PBT_APMRESUMESUSPEND,
-        PBT_APMSUSPEND, WINDOW_EX_STYLE, WM_EXITSIZEMOVE, WM_NULL, WS_POPUP,
+        PBT_APMSUSPEND, WINDOW_EX_STYLE, WM_EXITSIZEMOVE, WM_NULL, WM_QUERYENDSESSION, WS_POPUP,
     };
     use windows::core::w;
 
     use super::*;
 
-    /// Each message is sent to a real window, as Windows sends it: the ones the shell needs are
-    /// posted once, the others not, and the window's end lets go of the sink.
-    #[test]
-    fn phase8_sent_messages_reach_the_sink_until_the_window_ends() {
-        let (posted, received) = mpsc::channel();
-        let sink = EventSink::new(move |event| {
-            if let DesktopEvent::Host(signal) = event {
-                posted.send(signal).unwrap();
-            }
-        });
+    fn hidden_window() -> HWND {
         // SAFETY: "STATIC" is a system class; the window stays hidden, belongs to this thread and
-        // is destroyed below.
-        let hwnd = unsafe {
+        // is destroyed by the test.
+        unsafe {
             CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 w!("STATIC"),
@@ -184,8 +203,87 @@ mod phase8_native_message_tests {
                 None,
             )
         }
-        .unwrap();
-        watch_hwnd(hwnd, sink).unwrap();
+        .unwrap()
+    }
+
+    /// Asking whether the session may end, or calling the end off, asks the shell for nothing. The
+    /// end itself asks once and returns with the answer. How the shell gets its events meanwhile is
+    /// `tests/session_end_event_loop.rs`.
+    #[test]
+    fn the_end_of_the_session_asks_the_shell_once_and_takes_its_answer() {
+        let hwnd = hidden_window();
+        let session_end = SessionEnd::default();
+        let (posted, received) = mpsc::channel();
+        let sink = EventSink::new({
+            let session_end = session_end.clone();
+            move |event| {
+                if let DesktopEvent::Host(signal) = event {
+                    if let HostSignal::SessionEnding(request) = signal {
+                        session_end.answer(request);
+                    }
+                    posted.send(signal).unwrap();
+                }
+            }
+        });
+        watch_hwnd(hwnd, Watch { sink, session_end }).unwrap();
+
+        // SAFETY: a live window of this thread, and messages that carry no pointer.
+        let send =
+            |message, wparam| unsafe { SendMessageW(hwnd, message, Some(WPARAM(wparam)), None) };
+        assert_eq!(send(WM_QUERYENDSESSION, 0).0, 1);
+        send(WM_ENDSESSION, 0);
+        assert!(received.try_recv().is_err());
+        for request in 1..=2 {
+            let started = Instant::now();
+            assert_eq!(send(WM_ENDSESSION, 1).0, 0);
+            assert!(started.elapsed() < NOTE_WAIT);
+            assert_eq!(
+                received.try_iter().collect::<Vec<_>>(),
+                [HostSignal::SessionEnding(request)]
+            );
+        }
+        // SAFETY: created above on this thread and not destroyed yet.
+        unsafe { DestroyWindow(hwnd) }.unwrap();
+    }
+
+    /// A shell that never answers holds the end up for the limit and no longer. Its answer to that
+    /// request, coming during the next wait, does not end it, and a wait within a wait adds nothing.
+    #[test]
+    fn the_end_of_the_session_goes_on_without_an_answer() {
+        let limit = Duration::from_millis(60);
+        let session_end = SessionEnd::default();
+        let late = EventSink::new({
+            let session_end = session_end.clone();
+            move |event| {
+                if let DesktopEvent::Host(HostSignal::SessionEnding(request)) = event {
+                    session_end.answer(request - 1);
+                    let nested = Instant::now();
+                    session_end.wait_for_note(&EventSink::new(|_| {}), NOTE_WAIT);
+                    assert!(nested.elapsed() < NOTE_WAIT);
+                }
+            }
+        });
+        for _ in 0..2 {
+            let started = Instant::now();
+            session_end.wait_for_note(&late, limit);
+            assert!(started.elapsed() >= limit);
+            assert!(started.elapsed() < limit + Duration::from_secs(1));
+        }
+    }
+
+    /// Each message is sent to a real window, as Windows sends it: the ones the shell needs are
+    /// posted once, the others not, and the window's end lets go of the sink.
+    #[test]
+    fn phase8_sent_messages_reach_the_sink_until_the_window_ends() {
+        let (posted, received) = mpsc::channel();
+        let sink = EventSink::new(move |event| {
+            if let DesktopEvent::Host(signal) = event {
+                posted.send(signal).unwrap();
+            }
+        });
+        let hwnd = hidden_window();
+        let session_end = SessionEnd::default();
+        watch_hwnd(hwnd, Watch { sink, session_end }).unwrap();
 
         for (message, wparam, expected) in [
             (WM_NULL, 0, None),

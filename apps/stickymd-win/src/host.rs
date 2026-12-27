@@ -28,6 +28,7 @@ use crate::platform::windows::input_method;
 use crate::platform::windows::message_box;
 use crate::platform::windows::native_message;
 use crate::platform::windows::program_dir::RuntimePaths;
+use crate::platform::windows::session_end::SessionEnd;
 use crate::platform::windows::shell::open_target;
 use crate::platform::windows::single_instance::SingleInstanceGuard;
 use crate::platform::windows::system_theme;
@@ -55,6 +56,7 @@ pub struct WinHost {
     window: Option<Arc<Window>>,
     startup_diagnostics: StartupDiagnostics,
     sink: EventSink,
+    session_end: SessionEnd,
 }
 
 impl WinHost {
@@ -76,6 +78,7 @@ impl WinHost {
             window: None,
             startup_diagnostics,
             sink,
+            session_end: SessionEnd::default(),
         }
     }
 
@@ -181,10 +184,13 @@ impl Host for WinHost {
     }
 
     fn window_created(&mut self, window: &Arc<Window>) {
-        // Without it the theme still follows winit's own `ThemeChanged`, which can come late, and a
-        // display change is followed only when it changes the window's DPI.
-        if let Err(error) = native_message::watch(window.as_ref(), self.sink.clone()) {
-            eprintln!("system theme and display changes are not watched: {error}");
+        // Without it the theme still follows winit's own `ThemeChanged`, which can come late, a
+        // display change is followed only when it changes the window's DPI, and the end of the
+        // session does not wait for the note.
+        let watched =
+            native_message::watch(window.as_ref(), self.sink.clone(), self.session_end.clone());
+        if let Err(error) = watched {
+            eprintln!("the system's messages are not watched: {error}");
         }
         self.window = Some(Arc::clone(window));
     }
@@ -227,6 +233,10 @@ impl Host for WinHost {
         if let Some(window) = &self.window {
             input_method::discard_composition(window);
         }
+    }
+
+    fn session_end_answered(&mut self, request: u64) {
+        self.session_end.answer(request);
     }
 
     fn caret_overlay(&mut self) -> Option<&mut dyn CaretOverlay> {

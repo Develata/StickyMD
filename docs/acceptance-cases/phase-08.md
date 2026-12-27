@@ -424,6 +424,34 @@ This supplements the frozen rows above; their statuses are unchanged, and P08-M1
     less than 1 s later. The window in the tray was not checked.
 - Raw data, on the Windows machine only: `dist\diagnostics\2026-12-24-windows-pr53-c127e6a3`.
 
+## 2026-12-27 the end of the Windows session
+
+This supplements the frozen rows above; their statuses are unchanged.
+
+- Contract: [`09` session end](../plan/09_windows_shell.md#session-end) and the immediate save points of
+  [`05`](../plan/05_document_persistence.md#autosave-and-save-queue).
+- Defect: the Windows host did not handle the end of the session. Reported by the Windows session on 2026-12-27 for a
+  Release build of `d18529f`: text typed 50, 100, 200, 300, 400 and 500 ms before the two session messages were sent to
+  the window, and the process ended about 10 ms after they returned, was lost in all six runs; typed 2,500 ms before, it
+  was on disk in both runs. This simulates the end of a session and is no real sign-out. The raw data was not examined
+  here.
+- Expected: `WM_ENDSESSION` returns once no save is running: the newest text is on disk, or its save failed or was
+  refused by an open choice. A save that takes longer is waited for about three seconds.
+- Automated entries:
+  - `cargo test -p stickymd-desktop --locked -- session_end_tests`: the last letters are on disk before the answer, also
+    behind a save already running; a failed save answers and is not followed by another write; a note with nothing to
+    save and an open conflict or recovery choice answer at once; an export hands unsaved text to the worker. Status: `AUTOMATED PASS` (macOS,
+    2026-12-27). It runs the shared shell and a real worker, not Windows' messages.
+  - Windows only: `cargo test -p stickymd-win --locked -- the_end_of_the_session`: the messages sent to a real hidden
+    window, the time limit and late answers; and, in `tests/session_end_event_loop.rs`, a real winit event loop that gets
+    its events during the wait while other posted messages stay queued. Status: `NOT TESTED`; so far they were only
+    checked by clippy for the Windows target.
+- Windows check, status `NOT TESTED`:
+  1. The simulation above again, on a build with this change: the marker is on disk at every interval, and
+     `WM_ENDSESSION` returns well within three seconds.
+  2. A real sign-out right after typing, from a script; after signing in again the marker is in `note.md` and the
+     sign-out was not held up.
+
 ## Current Phase Gate
 
 Phase 8 automated acceptance is **PASS** after the checked-in headless, Release-performance,
