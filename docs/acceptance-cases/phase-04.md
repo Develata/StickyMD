@@ -47,6 +47,6 @@ This supplements the frozen rows above; their statuses are unchanged.
     `a_refused_save_does_not_block_the_saves_after_it` for a leftover whose ACL forbids its deletion. Failures are
     injected before the write, after it and after the flush; a partly written block is not simulated. Status:
     `AUTOMATED PASS` (macOS, 2026-12-28).
-  - `cargo test -p stickymd-win --locked -- persistence::temporary`. Status: `NOT TESTED`; so far only checked by clippy
-    for the Windows target.
+  - `cargo test -p stickymd-win --locked -- persistence::temporary`: five tests. Status: `AUTOMATED PASS` (Windows, CI
+    run `52159134339` on `722b36c`, 2026-12-28).
 - Not covered: a real power cut, and the live `ReplaceFileW` states of P04-M05 above.
