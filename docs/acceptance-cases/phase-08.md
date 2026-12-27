@@ -444,13 +444,14 @@ This supplements the frozen rows above; their statuses are unchanged.
     2026-12-27). It runs the shared shell and a real worker, not Windows' messages.
   - Windows only: `cargo test -p stickymd-win --locked -- the_end_of_the_session`: the messages sent to a real hidden
     window, the time limit and late answers; and, in `tests/session_end_event_loop.rs`, a real winit event loop that gets
-    its events during the wait while other posted messages stay queued. Status: `NOT TESTED`; so far they were only
-    checked by clippy for the Windows target.
-- Windows check, status `NOT TESTED`:
+    its events during the wait while other posted messages stay queued. Status: `AUTOMATED PASS` (Windows, `5d18de9`,
+    2026-12-27, as reported by the Windows session).
+- Windows check; results as reported by the Windows session for `5d18de9`, in the
+  [report's Resolution](../report/2026-12-27-windows-pre-release-check.md#resolution-2026-12-27):
   1. The simulation above again, on a build with this change: the marker is on disk at every interval, and
-     `WM_ENDSESSION` returns well within three seconds.
+     `WM_ENDSESSION` returns well within three seconds. Passed, 12 of 12 runs.
   2. A real sign-out right after typing, from a script; after signing in again the marker is in `note.md` and the
-     sign-out was not held up.
+     sign-out was not held up. `NOT TESTED`.
 
 ## Current Phase Gate
 
