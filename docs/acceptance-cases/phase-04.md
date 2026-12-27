@@ -39,10 +39,13 @@ This supplements the frozen rows above; their statuses are unchanged.
   power cut at that moment lost the note. Reproduced on macOS with 20 saves of 8 MiB while a second thread looked at the
   file: it was missing or incomplete in about 310,000 of 6.4 million looks, and in none of 6.9 million with the change.
   That test was a one-off and is not checked in. On Windows the defect was read from the code, not observed.
-- Expected: at every step, also when the step fails, `note.md.tmp` is whole: the old text or the new one.
+- Expected: with a whole `note.md.tmp` left by an earlier save, it is whole after every step of the next one, also when
+  the step fails: the old text or the new one. A first save without a leftover may still leave an incomplete one.
 - Automated entries, one set per host:
   - `cargo test -p stickymd-mac --locked -- persistence::temporary`, and
-    `a_refused_save_does_not_block_the_saves_after_it` for a leftover whose ACL forbids its deletion. Status: `AUTOMATED PASS` (macOS, 2026-12-28).
+    `a_refused_save_does_not_block_the_saves_after_it` for a leftover whose ACL forbids its deletion. Failures are
+    injected before the write, after it and after the flush; a partly written block is not simulated. Status:
+    `AUTOMATED PASS` (macOS, 2026-12-28).
   - `cargo test -p stickymd-win --locked -- persistence::temporary`. Status: `NOT TESTED`; so far only checked by clippy
     for the Windows target.
 - Not covered: a real power cut, and the live `ReplaceFileW` states of P04-M05 above.

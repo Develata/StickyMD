@@ -39,10 +39,15 @@ fn write_temporary_with(
         Err(_) => Some(None),
     };
     let private = replaced.is_some();
-    let temporary = match directory.open_read(TEMPORARY_NAME) {
+    let temporary = match directory.open_own(TEMPORARY_NAME) {
         Ok(_) => replace_leftover(directory, bytes, private, step)?,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            let mut fresh = directory.create_fresh(TEMPORARY_NAME, private)?;
+            // Exclusive: a file that appeared since is not this save's to replace.
+            let mut fresh = if private {
+                directory.create_private(TEMPORARY_NAME)
+            } else {
+                directory.create_new(TEMPORARY_NAME)
+            }?;
             fresh.write_all(bytes)?;
             fresh
         }
@@ -74,7 +79,13 @@ fn replace_leftover(
     })();
     if let Err(error) = placed {
         let _ = directory.remove_own(STAGING_NAME);
-        return Err(error);
+        // The directory took the staged file, so a missing name is not the directory's own end,
+        // which is what a caller takes `NotFound` for.
+        return Err(if error.kind() == io::ErrorKind::NotFound {
+            io::Error::other("a temporary file of this save disappeared")
+        } else {
+            error
+        });
     }
     Ok(staged)
 }
@@ -135,7 +146,26 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    /// Without a leftover there is one file and one flush, as ever.
+    /// `NotFound` would send the caller to recreate the directory, perhaps another one by now.
+    #[test]
+    fn a_name_that_disappears_is_not_reported_as_a_missing_directory() {
+        for vanishing in [TEMPORARY_NAME, STAGING_NAME] {
+            let (root, handle) = fixture("temporary-vanishing");
+            fs::write(root.join(TEMPORARY_NAME), b"older").unwrap();
+            let mut steps = 0;
+            let error = write_temporary_with(&handle, b"new", || {
+                steps += 1;
+                if steps == 3 {
+                    fs::remove_file(root.join(vanishing)).unwrap();
+                }
+                Ok(())
+            })
+            .unwrap_err();
+            assert_ne!(error.kind(), io::ErrorKind::NotFound);
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
     #[test]
     fn without_a_leftover_the_second_name_is_not_used() {
         let (root, handle) = fixture("temporary-plain");
@@ -150,11 +180,18 @@ mod tests {
         fs::write(root.join("theirs"), b"theirs").unwrap();
         for name in [TEMPORARY_NAME, STAGING_NAME] {
             fs::write(root.join(TEMPORARY_NAME), b"older").unwrap();
-            let _ = fs::remove_file(root.join(name));
+            fs::write(root.join(STAGING_NAME), b"other").unwrap();
+            fs::remove_file(root.join(name)).unwrap();
             fs::hard_link(root.join("theirs"), root.join(name)).unwrap();
             write_temporary(&handle, b"new").unwrap_err();
             assert_eq!(fs::read(root.join("theirs")).unwrap(), b"theirs");
             assert_eq!(fs::read(root.join(name)).unwrap(), b"theirs");
+            let (other, kept) = if name == TEMPORARY_NAME {
+                (STAGING_NAME, b"other")
+            } else {
+                (TEMPORARY_NAME, b"older")
+            };
+            assert_eq!(fs::read(root.join(other)).unwrap(), kept);
             fs::remove_file(root.join(name)).unwrap();
         }
         fs::remove_dir_all(root).unwrap();

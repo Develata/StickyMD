@@ -139,7 +139,6 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    /// Without a leftover there is one file and one flush, as ever.
     #[test]
     fn without_a_leftover_the_second_name_is_not_used() {
         let (root, temporary) = fixture("temporary-plain");
@@ -153,17 +152,23 @@ mod tests {
         let (root, temporary) = fixture("temporary-linked");
         let theirs = root.join("theirs");
         fs::write(&theirs, b"theirs").unwrap();
-        for name in [temporary.clone(), staging_path(&temporary)] {
+        let staging = staging_path(&temporary);
+        for (name, other, kept) in [
+            (&temporary, &staging, b"other"),
+            (&staging, &temporary, b"older"),
+        ] {
             fs::write(&temporary, b"older").unwrap();
-            let _ = fs::remove_file(&name);
-            fs::hard_link(&theirs, &name).unwrap();
+            fs::write(&staging, b"other").unwrap();
+            fs::remove_file(name).unwrap();
+            fs::hard_link(&theirs, name).unwrap();
             assert!(matches!(
                 write_temporary(&temporary, b"new"),
                 Err(AtomicPublishError::UnsafeTemporary { links: 2, .. })
             ));
             assert_eq!(fs::read(&theirs).unwrap(), b"theirs");
-            assert_eq!(fs::read(&name).unwrap(), b"theirs");
-            fs::remove_file(&name).unwrap();
+            assert_eq!(fs::read(name).unwrap(), b"theirs");
+            assert_eq!(fs::read(other).unwrap(), kept);
+            fs::remove_file(name).unwrap();
         }
         fs::remove_dir_all(root).unwrap();
     }

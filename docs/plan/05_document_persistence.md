@@ -275,7 +275,7 @@ pending 被更新 generation 覆盖；中间 generation 无需落盘。成功回
 | --- | --- |
 | 1175 `ERROR_UNABLE_TO_REMOVE_REPLACED` | 检查 target/temp 状态并 fail closed |
 | 1176 `ERROR_UNABLE_TO_MOVE_REPLACEMENT` | target 可能已不存在、temp 可能仍在；保留恢复证据 |
-| 1177 `ERROR_UNABLE_TO_MOVE_REPLACEMENT_2` | partial/ambiguous mutation；程序不自动二次写入，用户再保存时按 #leftover-temporary |
+| 1177 `ERROR_UNABLE_TO_MOVE_REPLACEMENT_2` | partial/ambiguous mutation；同一次保存内禁止二次写入 |
 | 其他错误 | 记录 target/temp 是否存在并返回 typed failure |
 
 ### 首次创建（目标不存在）
@@ -293,10 +293,14 @@ pending 被更新 generation 覆盖；中间 generation 无需落盘。成功回
 1. 新内容写入同目录的 `note.md.tmp.new`，并按平台的要求完整落盘（`FlushFileBuffers`；`F_FULLFSYNC`）。
 2. 以一次改名原子替换 `note.md.tmp`，然后照常检查并发布。
 
-- 任何一步失败，原来的 `note.md.tmp` 不变，保存失败；程序删除自己写的 `note.md.tmp.new`。
+- 改名之前失败，原来的 `note.md.tmp` 不变，保存失败；程序删除自己写的 `note.md.tmp.new`。改名之后它就是完整的新内容，
+  后面的步骤再失败也不变。
 - 写到一半崩溃会留下 `note.md.tmp.new`。它不参与启动恢复，下次用到时覆盖。
 - 两个名字都只接受没有别的名称（硬链接）的普通文件，否则保存失败且不改动它们。
 - 没有残留时不使用第二个名字，仍只有一次写入与落盘。
+- 启动时 `note.md` 不存在而用户选择不恢复临时内容时，新内容是空正文：它同样先换掉 `note.md.tmp`，所以被放弃的内容在空的
+  `note.md` 发布之前就已不在磁盘上。
+- 两步之间其他程序恰好替换了这两个名字下的文件，不在保证之内，与发布前检查的窗口相同（OCC）。
 - 只适用于正文：`config.toml.tmp` 与 `crash.log.tmp` 不含唯一的内容，仍在原名上重写。
 
 <a id="note-size-limit"></a>
