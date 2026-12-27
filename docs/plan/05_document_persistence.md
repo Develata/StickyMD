@@ -63,7 +63,7 @@ USER 批准（2026-11-10，[决定报告](../report/2026-11-09-macos-platform-de
 
 | 操作 | macOS adapter | 与 Windows 的差异 |
 | --- | --- | --- |
-| 写 temp | `openat(O_CREAT \| O_NOFOLLOW \| O_NONBLOCK)`，已有的 temp 须是普通文件且 `st_nlink` 为 1。`config.toml.tmp` 通过检查后才截断；`note.md.tmp` 删除后以 `O_EXCL` 新建。写入后 `F_FULLFSYNC` | 对等 |
+| 写 temp | `openat(O_CREAT \| O_NOFOLLOW \| O_NONBLOCK)`，已有的 temp 须是普通文件且 `st_nlink` 为 1。`config.toml.tmp` 通过检查后才截断；`note.md.tmp` 没有残留时以 `O_EXCL` 新建，有残留时按 #leftover-temporary 换掉。写入后 `F_FULLFSYNC` | 对等 |
 | guard | `O_NOFOLLOW` 打开 target，读取并比对指纹 | 对等 |
 | 发布（已存在） | `renameat` 替换，然后对目录 fd `F_FULLFSYNC`。“保留本地”走同一 guard，不跳过 | 检查与替换之间的 TOCTOU 与 Windows 相同 |
 | 发布（首次） | `renameatx_np(RENAME_EXCL)`，`EEXIST` 转 Conflict | 对等 |
@@ -76,7 +76,7 @@ USER 批准（2026-11-10，[决定报告](../report/2026-11-09-macos-platform-de
 实现规则：
 
 - 保留的内容是权限位、ACL、全部扩展属性（访达标签在其中）、创建时间与所属组；持久化步骤不变，修改时间是这次保存的时刻。
-- `note.md` 存在时，新的 `note.md.tmp` 创建时即为 `0600`，并清掉目录下传的 ACL 项；写完正文后依次复制扩展属性、创建时间、组、ACL、权限位，再与正文一起做那一次 `F_FULLFSYNC`。目录下传的 ACL 项在写入正文之前清掉，不防其他账户抢在创建与清除之间打开这个空文件。
+- `note.md` 存在时，新的 `note.md.tmp` 创建时即为 `0600`，并清掉目录下传的 ACL 项；写完正文后依次复制扩展属性、创建时间、组、ACL、权限位，再与正文一起做那一次 `F_FULLFSYNC`（换掉残留的 temp 时，正文在改名之前已单独落盘一次）。目录下传的 ACL 项在写入正文之前清掉，不防其他账户抢在创建与清除之间打开这个空文件。
 - 复制失败不使保存失败，也不提示：失败只会让新文件更严。组或 ACL 没有复制成功时只保留所有者的权限位；扩展属性或创建时间丢失则照常保存。
 - 没有 `note.md` 可依时（首次创建、外部删除后的重建、移走 invalid canonical 后的恢复）用默认权限。
 - 不复制所有者与 BSD 文件标志（锁定、隐藏）。
@@ -109,6 +109,7 @@ USER 批准（2026-11-10，[决定报告](../report/2026-11-09-macos-platform-de
    ├─ images/          managed + user 图片
    ├─ .trash/          逻辑删除的 managed 图片
    ├─ note.md.tmp      仅在写入事务/崩溃残留中存在
+   ├─ note.md.tmp.new  仅在换掉残留的 note.md.tmp 时存在（#leftover-temporary）
    └─ crash.log        仅在 panic 时写入（#crash-record）
 ```
 
@@ -259,7 +260,7 @@ pending 被更新 generation 覆盖；中间 generation 无需落盘。成功回
 
 ### 目标文件已存在
 
-1. 同目录创建/截断 `note.md.tmp`；canonical `note.md` 从不原地 truncate。
+1. 同目录新建 `note.md.tmp`；已有残留时按 #leftover-temporary。canonical `note.md` 从不原地 truncate。
 2. 写入完整 UTF-8 without BOM bytes。
 3. flush Rust 用户态 buffer。
 4. 在 temp 文件句柄上调用 `FlushFileBuffers`，然后关闭句柄。
@@ -274,7 +275,7 @@ pending 被更新 generation 覆盖；中间 generation 无需落盘。成功回
 | --- | --- |
 | 1175 `ERROR_UNABLE_TO_REMOVE_REPLACED` | 检查 target/temp 状态并 fail closed |
 | 1176 `ERROR_UNABLE_TO_MOVE_REPLACEMENT` | target 可能已不存在、temp 可能仍在；保留恢复证据 |
-| 1177 `ERROR_UNABLE_TO_MOVE_REPLACEMENT_2` | partial/ambiguous mutation；禁止二次写入 |
+| 1177 `ERROR_UNABLE_TO_MOVE_REPLACEMENT_2` | partial/ambiguous mutation；同一次保存内禁止二次写入 |
 | 其他错误 | 记录 target/temp 是否存在并返回 typed failure |
 
 ### 首次创建（目标不存在）
@@ -282,6 +283,25 @@ pending 被更新 generation 覆盖；中间 generation 无需落盘。成功回
 写入并完整 flush 同目录 temp 后，使用 `MoveFileExW(MOVEFILE_WRITE_THROUGH)` publish，
 不带 `MOVEFILE_REPLACE_EXISTING`。不得先创建空 target。竞争中若 target 突然出现，必须
 返回 conflict，不能覆盖未知外部内容。
+
+<a id="leftover-temporary"></a>
+### 残留的 `note.md.tmp`（USER 批准 2026-12-28）
+
+保存失败、转为冲突或崩溃之后，`note.md.tmp` 可能留在原处，也可能是磁盘上唯一完整的便签：替换失败而旧文件已不在（1176）、
+`note.md` 被外部删除，或启动时选择了“恢复临时内容”。因此后来的保存既不清空也不删除它：
+
+1. 新内容写入同目录的 `note.md.tmp.new`，并按平台的要求完整落盘（`FlushFileBuffers`；`F_FULLFSYNC`）。
+2. 以一次改名原子替换 `note.md.tmp`，然后照常检查并发布。
+
+- 改名之前失败，原来的 `note.md.tmp` 不变，保存失败；程序删除自己写的 `note.md.tmp.new`。改名之后它就是完整的新内容，
+  后面的步骤再失败也不变。
+- 写到一半崩溃会留下 `note.md.tmp.new`。它不参与启动恢复，下次用到时覆盖。
+- 两个名字都只接受没有别的名称（硬链接）的普通文件，否则保存失败且不改动它们。
+- 没有残留时不使用第二个名字，仍只有一次写入与落盘。
+- 启动时 `note.md` 不存在而用户选择不恢复临时内容时，新内容是空正文：它同样先换掉 `note.md.tmp`，所以被放弃的内容在空的
+  `note.md` 发布之前就已不在磁盘上。
+- 两步之间其他程序恰好替换了这两个名字下的文件，不在保证之内，与发布前检查的窗口相同（OCC）。
+- 只适用于正文：`config.toml.tmp` 与 `crash.log.tmp` 不含唯一的内容，仍在原名上重写。
 
 <a id="note-size-limit"></a>
 ### 便签大小上限（USER 批准 2026-12-26）
@@ -412,7 +432,7 @@ config.toml.tmp → write/flush/FlushFileBuffers → atomic publish
 | 场景 | 行为 |
 | --- | --- |
 | 目录不可写 | 启动提示并退出，不 fallback |
-| 磁盘写/flush 失败 | 明确 SaveFailed，保持运行和内存文本；temp 可保留 |
+| 磁盘写/flush 失败 | 明确 SaveFailed，保持运行和内存文本；temp 可保留；之前残留的 temp 按 #leftover-temporary |
 | `ReplaceFileW` 失败 | 分类 1175/1176/1177 与现场；保留证据，禁止 blanket fallback |
 | guarded fingerprint mismatch | 不写 target，进入 conflict |
 | 崩溃残留 temp | 启动恢复提示，用户决定 |

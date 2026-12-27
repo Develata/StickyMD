@@ -16,10 +16,12 @@ use stickymd_core::{
 use thiserror::Error;
 
 use crate::platform::windows::atomic_file::{
-    AtomicPublishError, move_file_no_replace, open_for_verified_move, prepare_temporary,
-    publish_prepared_existing, publish_prepared_new, rename_handle_no_replace,
+    AtomicPublishError, move_file_no_replace, open_for_verified_move, publish_prepared_existing,
+    publish_prepared_new, rename_handle_no_replace,
 };
 use crate::platform::windows::file_identity::{OpenFileObservation, observe_open_file};
+
+use super::temporary::write_temporary;
 
 const FILE_ATTRIBUTE_REPARSE_POINT_VALUE: u32 = 0x400;
 
@@ -255,7 +257,7 @@ where
     ensure_note_directory_for_save(target, temporary)?;
     let bytes = LoadedDocument::encode_runtime(&request.text, request.line_ending);
     let fingerprint = hash_bytes(&bytes);
-    prepare_temporary(target, temporary, &bytes).map_err(NoteStorageError::Publish)?;
+    write_temporary(temporary, &bytes).map_err(NoteStorageError::Publish)?;
 
     // This is the final guard and deliberately occurs after temp write+flush,
     // immediately before the publish primitive. The watcher is only a UX hint;
@@ -382,7 +384,7 @@ pub enum NoteStorageError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::platform::windows::atomic_file::{prepare_temporary, publish_prepared};
+    use crate::platform::windows::atomic_file::publish_prepared;
     use crate::test_support::unique_temp_path;
     use std::path::PathBuf;
     use stickymd_core::{
@@ -836,7 +838,7 @@ mod tests {
                 let _fingerprint = hash_bytes(&bytes);
                 hash_us.push(started.elapsed().as_micros() as u64);
                 let started = std::time::Instant::now();
-                prepare_temporary(&target, &temporary, &bytes).unwrap();
+                write_temporary(&temporary, &bytes).unwrap();
                 write_flush_us.push(started.elapsed().as_micros() as u64);
                 let started = std::time::Instant::now();
                 publish_prepared(&target, &temporary).unwrap();

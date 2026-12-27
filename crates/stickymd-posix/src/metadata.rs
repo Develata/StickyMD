@@ -21,11 +21,8 @@ impl DirectoryHandle {
     /// A link, a non-file or a file with another name at `name` is refused, as by
     /// [`Self::create_or_truncate`].
     pub fn create_fresh(&self, name: &str, private: bool) -> io::Result<File> {
-        match self.open_read(name) {
-            Ok(stale) => {
-                if stale.metadata()?.nlink() != 1 {
-                    return Err(io::Error::other("the file has another name"));
-                }
+        match self.open_own(name) {
+            Ok(_) => {
                 // Gone by now is as good: a caller takes `NotFound` for the directory's own end.
                 if let Err(error) = self.remove_own(name)
                     && error.kind() != io::ErrorKind::NotFound
@@ -41,6 +38,15 @@ impl DirectoryHandle {
         } else {
             self.create_new(name)
         }
+    }
+
+    /// Opens for reading a regular file that has no other name; anything else is refused.
+    pub fn open_own(&self, name: &str) -> io::Result<File> {
+        let file = self.open_read(name)?;
+        if file.metadata()?.nlink() != 1 {
+            return Err(io::Error::other("the file has another name"));
+        }
+        Ok(file)
     }
 
     /// A new, empty file for its owner alone; `AlreadyExists` if anything is at `name`.
@@ -64,6 +70,22 @@ impl DirectoryHandle {
             let _ = sys::clear_acl(file.as_raw_fd());
         }
         self.remove_file(name)
+    }
+
+    /// Puts `from` in the place of the program's own file at `to` in one step, also when an ACL
+    /// entry copied onto that by [`keep_metadata`] forbids to delete it. What is at `to` stays
+    /// whole until then; a link or a file with another name there is refused.
+    pub fn replace_own(&self, from: &str, to: &str) -> io::Result<()> {
+        let old = self.open_own(to)?;
+        match self.replace(from, to) {
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                // For its owner alone before the ACL goes, so that no failure lets anyone in.
+                old.set_permissions(Permissions::from_mode(0o600))?;
+                sys::clear_acl(old.as_raw_fd())?;
+                self.replace(from, to)
+            }
+            outcome => outcome,
+        }
     }
 }
 

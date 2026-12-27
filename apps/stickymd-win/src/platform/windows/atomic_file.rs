@@ -108,24 +108,6 @@ where
     publish_prepared(target, temporary)
 }
 
-/// Write and flush the same-directory temporary file without publishing it.
-/// This split lets guarded note persistence perform its final fingerprint check
-/// after expensive encoding/write/flush work and immediately before replacement.
-pub(crate) fn prepare_temporary(
-    target: &Path,
-    temporary: &Path,
-    bytes: &[u8],
-) -> Result<(), AtomicPublishError> {
-    if target.parent() != temporary.parent() {
-        return Err(AtomicPublishError::DifferentDirectories);
-    }
-    let mut file = open_fixed_temporary(temporary)?;
-    file.write_all(bytes)
-        .map_err(AtomicPublishError::TempWrite)?;
-    file.flush().map_err(AtomicPublishError::TempFlush)?;
-    flush_windows_handle(&file).map_err(AtomicPublishError::TempFlush)
-}
-
 /// Opens the regular file at `path` itself for reading and renaming while sharing only reads:
 /// until the handle closes, no other handle can write, delete or rename the file object it names,
 /// so a check made through it still holds when it is renamed through it
@@ -194,8 +176,8 @@ pub(crate) fn rename_handle_no_replace(
 
 /// Create, write and flush a caller-selected temporary path only if it does
 /// not already exist. This gives export cleanup a proof that the path belongs
-/// to the current invocation; canonical note recovery deliberately continues
-/// to use the fixed truncate-capable temporary above.
+/// to the current invocation; the note's own save uses a fixed name, which
+/// startup recovery looks for.
 pub(crate) fn prepare_temporary_exclusive(
     target: &Path,
     temporary: &Path,
@@ -217,40 +199,74 @@ pub(crate) fn prepare_temporary_exclusive(
     flush_windows_handle(&file).map_err(AtomicPublishError::TempFlush)
 }
 
-fn open_fixed_temporary(path: &Path) -> Result<std::fs::File, AtomicPublishError> {
-    let create = || {
-        let mut options = OpenOptions::new();
-        options
-            .read(true)
-            .write(true)
-            .share_mode(SHARE_READ)
-            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT_VALUE);
-        options
-    };
-    match create().create_new(true).open(path) {
+pub(crate) fn write_and_flush(
+    mut file: std::fs::File,
+    bytes: &[u8],
+) -> Result<(), AtomicPublishError> {
+    file.write_all(bytes)
+        .map_err(AtomicPublishError::TempWrite)?;
+    file.flush().map_err(AtomicPublishError::TempFlush)?;
+    flush_windows_handle(&file).map_err(AtomicPublishError::TempFlush)
+}
+
+fn temporary_options() -> OpenOptions {
+    let mut options = OpenOptions::new();
+    options
+        .read(true)
+        .write(true)
+        .share_mode(SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT_VALUE);
+    options
+}
+
+/// Fails with `AlreadyExists` if anything is at `path`.
+pub(crate) fn create_new_temporary(path: &Path) -> std::io::Result<std::fs::File> {
+    temporary_options().create_new(true).open(path)
+}
+
+/// An empty file at a fixed name, for a caller to whom an earlier file there means nothing. The
+/// note's own temporary may be the only copy left and does not go through here (plan 05
+/// #leftover-temporary).
+pub(crate) fn open_fixed_temporary(path: &Path) -> Result<std::fs::File, AtomicPublishError> {
+    match create_new_temporary(path) {
         Ok(file) => Ok(file),
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            let file = create()
+            let file = temporary_options()
                 .open(path)
                 .map_err(AtomicPublishError::TempCreate)?;
-            let metadata = file.metadata().map_err(AtomicPublishError::TempInspect)?;
-            let links = observe_open_file(&file)
-                .map_err(AtomicPublishError::TempInspect)?
-                .link_count();
-            if !metadata.file_type().is_file()
-                || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT_VALUE != 0
-                || links != 1
-            {
-                return Err(AtomicPublishError::UnsafeTemporary {
-                    path: path.to_path_buf(),
-                    links,
-                });
-            }
+            require_own(path, &file)?;
             file.set_len(0).map_err(AtomicPublishError::TempCreate)?;
             Ok(file)
         }
         Err(error) => Err(AtomicPublishError::TempCreate(error)),
     }
+}
+
+/// Refuses a link, a non-file or a file with another name at `path`, and changes nothing.
+pub(crate) fn require_own_temporary(path: &Path) -> Result<(), AtomicPublishError> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT_VALUE)
+        .open(path)
+        .map_err(AtomicPublishError::TempInspect)?;
+    require_own(path, &file)
+}
+
+fn require_own(path: &Path, file: &std::fs::File) -> Result<(), AtomicPublishError> {
+    let metadata = file.metadata().map_err(AtomicPublishError::TempInspect)?;
+    let links = observe_open_file(file)
+        .map_err(AtomicPublishError::TempInspect)?
+        .link_count();
+    if !metadata.file_type().is_file()
+        || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT_VALUE != 0
+        || links != 1
+    {
+        return Err(AtomicPublishError::UnsafeTemporary {
+            path: path.to_path_buf(),
+            links,
+        });
+    }
+    Ok(())
 }
 
 /// Publish a previously flushed temporary file without any fallback retry.
@@ -394,6 +410,8 @@ pub enum AtomicPublishError {
     TempWrite(std::io::Error),
     #[error("cannot flush the temporary file: {0}")]
     TempFlush(std::io::Error),
+    #[error("cannot put the new text in the place of the earlier temporary file: {0}")]
+    TempReplace(std::io::Error),
     #[error(
         "ReplaceFileW failed ({kind:?}, code {raw_code}); target_exists={target_exists}, temp_exists={temporary_exists}: {source}"
     )]
@@ -523,7 +541,7 @@ mod tests {
         fs::create_dir(&root).unwrap();
         let target = root.join("note.md");
         let temporary = root.join("note.md.tmp");
-        prepare_temporary(&target, &temporary, b"local").unwrap();
+        fs::write(&temporary, b"local").unwrap();
         fs::write(&target, b"external").unwrap();
         assert!(publish_prepared_new(&target, &temporary).is_err());
         assert_eq!(fs::read(&target).unwrap(), b"external");

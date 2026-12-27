@@ -28,3 +28,25 @@ from the [release checklist](../release-checklist.md).
 
 Shared entry compatibility (parameter scope, routing, failure and caller-state restoration)
 is verified by [P00-A11](phase-00.md); this does not change this phase's manual status.
+
+## 2026-12-28 a leftover temporary is kept until the new text is durable
+
+This supplements the frozen rows above; their statuses are unchanged.
+
+- Contract: [`05` leftover temporary](../plan/05_document_persistence.md#leftover-temporary).
+- Defect: a save that found a `note.md.tmp` left by an earlier one emptied it (Windows) or removed it (macOS) before it
+  wrote the new text. While `note.md` was missing there was then no whole copy on disk, and a full disk, a crash or a
+  power cut at that moment lost the note. Reproduced on macOS with 20 saves of 8 MiB while a second thread looked at the
+  file: it was missing or incomplete in about 310,000 of 6.4 million looks, and in none of 6.9 million with the change.
+  That test was a one-off and is not checked in. On Windows the defect was read from the code, not observed.
+- Expected: a whole `note.md.tmp` left by an earlier save keeps its old text until the new text is flushed, also when a
+  step before that fails. Then it holds the whole new text until the publish takes it or the save ends without one. A
+  first save without a leftover may still leave an incomplete one.
+- Automated entries, one set per host:
+  - `cargo test -p stickymd-mac --locked -- persistence::temporary`, and
+    `a_refused_save_does_not_block_the_saves_after_it` for a leftover whose ACL forbids its deletion. Failures are
+    injected before the write, after it and after the flush; a partly written block is not simulated. Status:
+    `AUTOMATED PASS` (macOS, 2026-12-28).
+  - `cargo test -p stickymd-win --locked -- persistence::temporary`. Status: `NOT TESTED`; so far only checked by clippy
+    for the Windows target.
+- Not covered: a real power cut, and the live `ReplaceFileW` states of P04-M05 above.
