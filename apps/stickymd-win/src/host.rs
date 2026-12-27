@@ -235,8 +235,8 @@ impl Host for WinHost {
         }
     }
 
-    fn session_end_answered(&mut self) {
-        self.session_end.answer();
+    fn session_end_answered(&mut self, request: u64) {
+        self.session_end.answer(request);
     }
 
     fn caret_overlay(&mut self) -> Option<&mut dyn CaretOverlay> {

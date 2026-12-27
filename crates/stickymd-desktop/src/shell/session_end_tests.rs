@@ -9,10 +9,20 @@ use super::storage_conformance::{enter_conflict, next};
 use crate::host::HostSignal;
 use crate::testing::HostCall;
 
-fn answered(app: &mut HeadlessApp) -> bool {
-    app.host
-        .take_calls()
-        .contains(&HostCall::SessionEndAnswered)
+/// The requests answered since the last look.
+fn answers(app: &mut HeadlessApp) -> Vec<u64> {
+    let calls = app.host.take_calls();
+    calls
+        .into_iter()
+        .filter_map(|call| match call {
+            HostCall::SessionEndAnswered(request) => Some(request),
+            _ => None,
+        })
+        .collect()
+}
+
+fn on_disk(app: &HeadlessApp) -> bool {
+    fs::read_to_string(&app.paths.note_file).unwrap() == app.app.coordinator.view().text
 }
 
 #[test]
@@ -20,42 +30,82 @@ fn the_end_of_the_session_saves_the_last_letters_and_then_answers() {
     let (mut app, receipts) = receipt_fixture("start");
     type_letter(&mut app);
     assert_eq!(saves(&app), 0, "the autosave has not come yet");
-    app.handle_host_signal(HostSignal::SessionEnding);
+    app.handle_host_signal(HostSignal::SessionEnding(1));
     assert_eq!(saves(&app), 1);
-    assert!(!answered(&mut app), "the save is still running");
+    assert!(answers(&mut app).is_empty(), "the save is still running");
     let saved = next(&receipts);
-    assert_eq!(
-        fs::read_to_string(&app.paths.note_file).unwrap(),
-        app.app.coordinator.view().text
-    );
+    assert!(on_disk(&app));
     app.handle_io_completion(saved);
-    assert!(answered(&mut app));
-    // One answer per end: a later receipt has nobody waiting for it.
+    assert_eq!(answers(&mut app), [1]);
+    // One answer per request: a later save has nobody waiting for it.
     type_letter(&mut app);
-    app.handle_host_signal(HostSignal::SessionEnding);
+    app.apply_focus_change(false);
     app.handle_io_completion(next(&receipts));
-    assert!(answered(&mut app));
-    app.handle_host_signal(HostSignal::NoteDirectoryChanged);
-    assert!(!answered(&mut app));
+    assert!(answers(&mut app).is_empty());
 }
 
 #[test]
 fn a_save_already_running_hands_over_to_the_newest_text_before_the_answer() {
     let (mut app, receipts) = receipt_fixture("start");
     type_letter(&mut app);
-    app.handle_host_signal(HostSignal::SessionEnding);
+    app.apply_focus_change(false);
     let older = next(&receipts);
     type_letter(&mut app);
-    app.handle_host_signal(HostSignal::SessionEnding);
+    app.handle_host_signal(HostSignal::SessionEnding(1));
     app.handle_io_completion(older);
-    assert!(!answered(&mut app), "the newest letter is not on disk yet");
-    let newest = next(&receipts);
-    app.handle_io_completion(newest);
-    assert!(answered(&mut app));
-    assert_eq!(
-        fs::read_to_string(&app.paths.note_file).unwrap(),
-        app.app.coordinator.view().text
+    assert!(
+        answers(&mut app).is_empty(),
+        "the newest letter is not on disk yet"
     );
+    let newest = next(&receipts);
+    assert!(on_disk(&app));
+    app.handle_io_completion(newest);
+    assert_eq!(answers(&mut app), [1]);
+}
+
+/// The failure of a save that began earlier says nothing of the text typed since, which gets its
+/// own try. When that fails too, the host is let go.
+#[test]
+fn a_failed_older_save_leaves_the_newest_text_its_own_try() {
+    for blocked_again in [false, true] {
+        let (mut app, receipts) = receipt_fixture("start");
+        // A directory in the note's place refuses the write.
+        fs::create_dir(&app.paths.note_file).unwrap();
+        type_letter(&mut app);
+        app.apply_focus_change(false);
+        let failed = next(&receipts);
+        if !blocked_again {
+            fs::remove_dir(&app.paths.note_file).unwrap();
+        }
+        type_letter(&mut app);
+        app.handle_host_signal(HostSignal::SessionEnding(1));
+        app.handle_io_completion(failed);
+        assert!(answers(&mut app).is_empty());
+        let tried = next(&receipts);
+        assert_eq!(!blocked_again, app.paths.note_file.is_file());
+        app.handle_io_completion(tried);
+        assert_eq!(answers(&mut app), [1]);
+        assert_eq!(app.app.coordinator.view().dirty, blocked_again);
+        if !blocked_again {
+            assert!(on_disk(&app));
+        }
+    }
+}
+
+/// The host stopped waiting for the first request; what ends it later answers the second one.
+#[test]
+fn a_second_request_takes_the_place_of_an_unanswered_one() {
+    let (mut app, receipts) = receipt_fixture("start");
+    type_letter(&mut app);
+    app.handle_host_signal(HostSignal::SessionEnding(1));
+    let first = next(&receipts);
+    type_letter(&mut app);
+    app.handle_host_signal(HostSignal::SessionEnding(2));
+    app.handle_io_completion(first);
+    assert!(answers(&mut app).is_empty());
+    app.handle_io_completion(next(&receipts));
+    assert_eq!(answers(&mut app), [2]);
+    assert!(on_disk(&app));
 }
 
 /// Nothing to write, or nothing that may be written: the end of the session is not held up, and a
@@ -63,45 +113,35 @@ fn a_save_already_running_hands_over_to_the_newest_text_before_the_answer() {
 #[test]
 fn a_note_with_nothing_to_save_or_an_open_choice_answers_at_once() {
     let (mut app, _receipts) = receipt_fixture("start");
-    app.handle_host_signal(HostSignal::SessionEnding);
-    assert!(answered(&mut app));
+    app.handle_host_signal(HostSignal::SessionEnding(1));
+    assert_eq!(answers(&mut app), [1]);
     assert_eq!(saves(&app), 0);
 
     let (mut app, _receipts) = receipt_fixture("start");
     type_letter(&mut app);
     enter_conflict(&mut app);
-    app.handle_host_signal(HostSignal::SessionEnding);
-    assert!(answered(&mut app));
+    app.handle_host_signal(HostSignal::SessionEnding(1));
+    assert_eq!(answers(&mut app), [1]);
     assert_eq!(saves(&app), 0);
 
     let (mut app, _receipts) = receipt_fixture("start");
     type_letter(&mut app);
     offer_recovery(&mut app, Some("start"), None);
-    app.handle_host_signal(HostSignal::SessionEnding);
-    assert!(answered(&mut app));
+    app.handle_host_signal(HostSignal::SessionEnding(1));
+    assert_eq!(answers(&mut app), [1]);
     assert_eq!(saves(&app), 0);
 }
 
+/// The dialog keeps the event loop's thread, so what was just typed is handed to the worker first.
 #[test]
-fn a_save_that_fails_answers_too() {
+fn an_export_hands_unsaved_text_to_the_worker() {
     let (mut app, receipts) = receipt_fixture("start");
-    type_letter(&mut app);
-    // A directory in the note's place refuses the write.
-    fs::create_dir(&app.paths.note_file).unwrap();
-    app.handle_host_signal(HostSignal::SessionEnding);
-    app.handle_io_completion(next(&receipts));
-    assert!(answered(&mut app));
-    assert!(app.app.coordinator.view().dirty);
-}
-
-/// The dialog keeps the event loop's thread, so what was just typed is handed over before it opens.
-#[test]
-fn an_export_saves_the_note_before_its_dialog_opens() {
-    let (mut app, _receipts) = receipt_fixture("start");
     type_letter(&mut app);
     app.request_export();
     assert_eq!(saves(&app), 1);
-    assert!(app.host.take_calls().contains(&HostCall::ChooseExport));
+    // On disk without the event loop's help: the receipt has not been taken in.
+    let _saved = next(&receipts);
+    assert!(on_disk(&app));
 
     let (mut app, _receipts) = receipt_fixture("start");
     app.request_export();

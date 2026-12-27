@@ -105,6 +105,9 @@ unsafe extern "system" fn watch_procedure(
             (watch.sink.clone(), watch.session_end.clone())
         };
         session_end.wait_for_note(&sink, NOTE_WAIT);
+        // Zero says the message was dealt with. It goes no further: the wait may have outlived the
+        // window, and winit does nothing with it.
+        return LRESULT(0);
     } else if message == WM_NCDESTROY {
         // SAFETY: this removes the subclass `watch_hwnd` installed, on the window's thread, so no
         // later message reaches the box freed next.
@@ -113,7 +116,7 @@ unsafe extern "system" fn watch_procedure(
         drop(unsafe { Box::from_raw(watch) });
     }
     // SAFETY: the arguments are the ones this procedure was called with; winit's procedure gets
-    // every message, unchanged.
+    // every other message, unchanged.
     unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
 }
 
@@ -175,8 +178,7 @@ mod phase8_native_message_tests {
 
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, PBT_APMPOWERSTATUSCHANGE, PBT_APMRESUMESUSPEND,
-        PBT_APMSUSPEND, PostMessageW, WINDOW_EX_STYLE, WM_EXITSIZEMOVE, WM_NULL,
-        WM_QUERYENDSESSION, WS_POPUP,
+        PBT_APMSUSPEND, WINDOW_EX_STYLE, WM_EXITSIZEMOVE, WM_NULL, WM_QUERYENDSESSION, WS_POPUP,
     };
     use windows::core::w;
 
@@ -204,36 +206,23 @@ mod phase8_native_message_tests {
         .unwrap()
     }
 
-    /// The shell of this test answers from a posted message, as the real one does from winit's: the
-    /// end of the session returns once that message was dispatched, long before the limit. Asking
-    /// whether the session may end, or calling the end off, asks the shell for nothing.
+    /// Asking whether the session may end, or calling the end off, asks the shell for nothing. The
+    /// end itself asks once and returns with the answer. How the shell gets its events meanwhile is
+    /// `tests/session_end_event_loop.rs`.
     #[test]
-    fn the_end_of_the_session_waits_for_the_answer_a_posted_message_brings() {
+    fn the_end_of_the_session_asks_the_shell_once_and_takes_its_answer() {
         let hwnd = hidden_window();
-        let window = hwnd.0 as usize;
         let session_end = SessionEnd::default();
         let (posted, received) = mpsc::channel();
         let sink = EventSink::new({
             let session_end = session_end.clone();
             move |event| {
-                let DesktopEvent::Host(signal) = event else {
-                    return;
-                };
-                if signal == HostSignal::SessionEnding {
-                    // SAFETY: the window of this test, and a message that carries no pointer.
-                    unsafe {
-                        PostMessageW(
-                            Some(HWND(window as *mut c_void)),
-                            WM_DISPLAYCHANGE,
-                            WPARAM(32),
-                            LPARAM(0),
-                        )
+                if let DesktopEvent::Host(signal) = event {
+                    if let HostSignal::SessionEnding(request) = signal {
+                        session_end.answer(request);
                     }
-                    .unwrap();
-                } else {
-                    session_end.answer();
+                    posted.send(signal).unwrap();
                 }
-                posted.send(signal).unwrap();
             }
         });
         watch_hwnd(hwnd, Watch { sink, session_end }).unwrap();
@@ -244,29 +233,35 @@ mod phase8_native_message_tests {
         assert_eq!(send(WM_QUERYENDSESSION, 0).0, 1);
         send(WM_ENDSESSION, 0);
         assert!(received.try_recv().is_err());
-
-        let started = Instant::now();
-        send(WM_ENDSESSION, 1);
-        assert!(started.elapsed() < NOTE_WAIT);
-        assert_eq!(
-            received.try_iter().collect::<Vec<_>>(),
-            [
-                HostSignal::SessionEnding,
-                HostSignal::DisplayTopologyChanged
-            ]
-        );
+        for request in 1..=2 {
+            let started = Instant::now();
+            assert_eq!(send(WM_ENDSESSION, 1).0, 0);
+            assert!(started.elapsed() < NOTE_WAIT);
+            assert_eq!(
+                received.try_iter().collect::<Vec<_>>(),
+                [HostSignal::SessionEnding(request)]
+            );
+        }
         // SAFETY: created above on this thread and not destroyed yet.
         unsafe { DestroyWindow(hwnd) }.unwrap();
     }
 
-    /// A shell that never answers holds the end up for the limit and no longer.
+    /// A shell that never answers holds the end up for the limit and no longer, and its late answer
+    /// is not taken for one to the next request.
     #[test]
     fn the_end_of_the_session_goes_on_without_an_answer() {
         let limit = Duration::from_millis(60);
-        let started = Instant::now();
-        SessionEnd::default().wait_for_note(&EventSink::new(|_| {}), limit);
-        assert!(started.elapsed() >= limit);
-        assert!(started.elapsed() < NOTE_WAIT);
+        let session_end = SessionEnd::default();
+        let silent = EventSink::new(|_| {});
+        for late in [None, Some(1)] {
+            if let Some(request) = late {
+                session_end.answer(request);
+            }
+            let started = Instant::now();
+            session_end.wait_for_note(&silent, limit);
+            assert!(started.elapsed() >= limit);
+            assert!(started.elapsed() < limit + Duration::from_secs(1));
+        }
     }
 
     /// Each message is sent to a real window, as Windows sends it: the ones the shell needs are

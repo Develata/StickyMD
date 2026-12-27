@@ -422,6 +422,7 @@ const EVERY_SESSION: &[&str] = &[
     "crates/stickymd-desktop/src/shell/scroll_application.rs",
     "crates/stickymd-desktop/src/shell/scroll_runtime.rs",
     "crates/stickymd-desktop/src/shell/search_controller.rs",
+    "crates/stickymd-desktop/src/shell/session_end.rs",
     "crates/stickymd-desktop/src/shell/shell_effects.rs",
     "crates/stickymd-desktop/src/shell/shell_pins/hover.txt",
     "crates/stickymd-desktop/src/shell/shell_pins/press-centres.txt",

@@ -55,8 +55,8 @@ pub enum HostSignal {
     /// A requested quit has run longer than the host can wait for it.
     QuitDeadlinePassed,
     /// The system's session ends now, and the host holds that up for a short time: the shell saves
-    /// the note and then calls `Host::session_end_answered`.
-    SessionEnding,
+    /// the note and then calls `Host::session_end_answered` with the number given here.
+    SessionEnding(u64),
 }
 
 /// The tray. It takes `EventSink`, so it lives here and not with the ports in `stickymd-app`.
@@ -199,9 +199,9 @@ pub trait Host:
     /// the system's termination request with "later" has to take that answer back.
     fn quit_abandoned(&mut self) {}
 
-    /// The answer to `HostSignal::SessionEnding`: no save of the note is running any more. It was
-    /// written, or it cannot be.
-    fn session_end_answered(&mut self) {}
+    /// The answer to `HostSignal::SessionEnding(request)`: no save of the note is running any more.
+    /// It was written, or it cannot be.
+    fn session_end_answered(&mut self, _request: u64) {}
 
     /// For a host's verification probe; `true` ends the event loop.
     fn after_present(&mut self, _facts: &PresentFacts<'_>) -> bool {

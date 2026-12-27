@@ -60,13 +60,4 @@ impl<H: Host> DesktopShell<H> {
         self.with_session(|app, view, out| app.handle_io(completion, view, out));
         self.answer_session_end();
     }
-
-    /// Lets a host go that waits for the note at the end of the session, once no save is running.
-    /// A save that followed another one, for newer text, counts as running.
-    pub(super) fn answer_session_end(&mut self) {
-        if self.session_ending && !self.app.persistence().note_save_in_flight() {
-            self.session_ending = false;
-            self.host.session_end_answered();
-        }
-    }
 }

@@ -1,80 +1,98 @@
 //! The end of the Windows session: the note's last save, for which `WM_ENDSESSION` waits a while.
 //!
 //! Windows may end the process once `WM_ENDSESSION` returns, so the window procedure stays in that
-//! message while the shell saves. The shell runs on the same thread, which is why the wait goes on
-//! dispatching posted messages, winit's own among them. `WM_QUERYENDSESSION` is left alone: its
-//! answer stays yes, and the end can still be called off after it.
+//! message while the shell saves. The shell runs on the same thread, which is why the wait hands it
+//! its events, and only those: any other message could open a menu or a move loop that waits for the
+//! user. `WM_QUERYENDSESSION` is left alone: its answer stays yes, and the end can still be called
+//! off after it.
 //!
 //! plan_ref: docs/plan/09_windows_shell.md#session-end
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use stickymd_desktop::host::{DesktopEvent, EventSink, HostSignal};
+use windows::Win32::Foundation::WAIT_FAILED;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_QS_POSTMESSAGE,
-    PM_QS_SENDMESSAGE, PM_REMOVE, PeekMessageW, PostQuitMessage, QS_POSTMESSAGE, QS_SENDMESSAGE,
-    WM_NCLBUTTONDOWN, WM_QUIT,
+    DispatchMessageW, MSG, MSG_WAIT_FOR_MULTIPLE_OBJECTS_EX_FLAGS, MsgWaitForMultipleObjectsEx,
+    PM_REMOVE, PeekMessageW, PostQuitMessage, QS_POSTMESSAGE, QS_SENDMESSAGE,
+    RegisterWindowMessageW, WM_QUIT,
 };
+use windows::core::w;
 
-/// Windows gives a program five seconds for the message before it offers to end it, or just ends
-/// one without a visible window.
+/// How long the end of the session waits for the note. Windows documents five seconds, after which
+/// it offers to end a program, or just ends one without a visible window.
 pub const NOTE_WAIT: Duration = Duration::from_secs(3);
 
+/// The longest single sleep, so that a wake-up the queue did not signal costs no more than this.
+const SLICE: Duration = Duration::from_millis(20);
+
 /// Shared by the host, which passes on the shell's answer, and the window procedure, which waits
-/// for it. Both are on the event loop's thread.
+/// for it. Both are on the event loop's thread. Requests are numbered, so an answer that comes
+/// after its wait ended is not taken for one to the next.
 #[derive(Clone, Default)]
 pub struct SessionEnd {
-    answered: Arc<AtomicBool>,
+    asked: Arc<AtomicU64>,
+    answered: Arc<AtomicU64>,
 }
 
 impl SessionEnd {
-    pub fn answer(&self) {
-        self.answered.store(true, Ordering::Relaxed);
+    pub fn answer(&self, request: u64) {
+        self.answered.fetch_max(request, Ordering::Relaxed);
     }
 
-    /// Asks the shell to save and returns when it has answered, or after `limit`. A shell that is
-    /// busy, such as behind an open dialog, cannot answer and costs the whole `limit`.
+    /// Asks the shell to save and returns when it has answered, or once `limit` has passed. A shell
+    /// that is busy, such as behind an open dialog, cannot answer and costs the whole `limit`.
     pub fn wait_for_note(&self, sink: &EventSink, limit: Duration) {
-        self.answered.store(false, Ordering::Relaxed);
         let deadline = Instant::now() + limit;
-        sink.post(DesktopEvent::Host(HostSignal::SessionEnding));
-        while !self.answered.load(Ordering::Relaxed) {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() || !dispatch_one(left) {
+        let request = self.asked.fetch_add(1, Ordering::Relaxed) + 1;
+        sink.post(DesktopEvent::Host(HostSignal::SessionEnding(request)));
+        // The message by which winit 0.30.13 tells its loop of one event sent through the proxy
+        // (`USER_EVENT_MSG_ID`). The same name gives every caller the same number.
+        // SAFETY: the name is a literal that outlives the call.
+        let shell_event = unsafe { RegisterWindowMessageW(w!("Winit::WakeupMsg")) };
+        if shell_event == 0 {
+            return;
+        }
+        while self.answered.load(Ordering::Relaxed) < request {
+            if deadline <= Instant::now() || !dispatch_or_wait(shell_event, deadline) {
                 return;
             }
         }
     }
 }
 
-/// Dispatches the next posted message, waiting for it up to `left`; input stays in the queue.
-/// `false` when the event loop has been told to end.
-fn dispatch_one(left: Duration) -> bool {
+/// Dispatches the next `kind` message, or waits a little for one; every other posted message and
+/// all input stay in the queue. `false` when the event loop has been told to end.
+fn dispatch_or_wait(kind: u32, deadline: Instant) -> bool {
     let mut message = MSG::default();
-    let kinds = PM_REMOVE | PM_QS_POSTMESSAGE | PM_QS_SENDMESSAGE;
-    // SAFETY: `message` is a live MSG to write to, and no filter by window or number is set.
-    if !unsafe { PeekMessageW(&mut message, None, 0, 0, kinds) }.as_bool() {
-        // Rounded up, so that the last part of a millisecond is not spent spinning.
-        let timeout = u32::try_from(left.as_millis() + 1).unwrap_or(u32::MAX);
-        let wake = QS_POSTMESSAGE | QS_SENDMESSAGE;
-        // SAFETY: no handles are passed; the call only waits.
-        unsafe { MsgWaitForMultipleObjectsEx(None, timeout, wake, MWMO_INPUTAVAILABLE) };
-        return true;
-    }
-    match message.message {
-        WM_QUIT => {
+    // SAFETY: `message` is a live MSG to write to.
+    if unsafe { PeekMessageW(&mut message, None, kind, kind, PM_REMOVE) }.as_bool() {
+        if message.message == WM_QUIT {
             // SAFETY: puts back, on its own thread, the request just taken from the queue.
             unsafe { PostQuitMessage(message.wParam.0 as i32) };
-            false
+            return false;
         }
-        // winit's drag request: it would start a move loop that waits for the mouse.
-        WM_NCLBUTTONDOWN => true,
-        _ => {
-            // SAFETY: `message` came from this thread's queue just now.
-            unsafe { DispatchMessageW(&message) };
-            true
-        }
+        // SAFETY: `message` came from this thread's queue just now.
+        unsafe { DispatchMessageW(&message) };
+        return true;
     }
+    // Read again: the call above also runs what other threads sent to this one.
+    let slice = SLICE.min(deadline.saturating_duration_since(Instant::now()));
+    let milliseconds = u32::try_from(slice.as_millis()).unwrap_or(0).max(1);
+    // Without `MWMO_INPUTAVAILABLE` a message that is left in the queue does not end every wait.
+    // SAFETY: no handles are passed; the call only waits.
+    let woken = unsafe {
+        MsgWaitForMultipleObjectsEx(
+            None,
+            milliseconds,
+            QS_POSTMESSAGE | QS_SENDMESSAGE,
+            MSG_WAIT_FOR_MULTIPLE_OBJECTS_EX_FLAGS(0),
+        )
+    };
+    if woken == WAIT_FAILED {
+        std::thread::sleep(slice);
+    }
+    true
 }

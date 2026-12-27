@@ -435,13 +435,17 @@ This supplements the frozen rows above; their statuses are unchanged.
   the window, and the process ended about 10 ms after they returned, was lost in all six runs; typed 2,500 ms before, it
   was on disk in both runs. This simulates the end of a session and is no real sign-out. The raw data was not examined
   here.
-- Expected: `WM_ENDSESSION` returns after the newest text is on disk, or after three seconds.
+- Expected: `WM_ENDSESSION` returns once no save is running: the newest text is on disk, or its save failed or was
+  refused by an open choice. It returns after three seconds in any case.
 - Automated entries:
-  - `cargo test -p stickymd-desktop --locked -- session_end_tests`: the last letters are written before the answer, also
-    behind a save already running; a note with nothing to save, an open conflict or recovery choice, and a failed save
-    answer without waiting; an export saves before its dialog opens. Status: `AUTOMATED PASS` (macOS, 2026-12-27).
-  - Windows only: `cargo test -p stickymd-win --locked -- the_end_of_the_session` (the messages sent to a real hidden
-    window, the answer brought by a posted message, and the time limit). Status: `NOT TESTED`; it only compiles on macOS.
+  - `cargo test -p stickymd-desktop --locked -- session_end_tests`: the last letters are on disk before the answer, also
+    behind a save already running, whether that one succeeds or fails; a note with nothing to save and an open conflict or
+    recovery choice answer at once; an export hands unsaved text to the worker. Status: `AUTOMATED PASS` (macOS,
+    2026-12-27). It runs the shared shell and a real worker, not Windows' messages.
+  - Windows only: `cargo test -p stickymd-win --locked -- the_end_of_the_session`: the messages sent to a real hidden
+    window, the time limit and late answers; and, in `tests/session_end_event_loop.rs`, a real winit event loop that gets
+    its events during the wait while other posted messages stay queued. Status: `NOT TESTED`; so far they were only
+    checked by clippy for the Windows target.
 - Windows check, status `NOT TESTED`:
   1. The simulation above again, on a build with this change: the marker is on disk at every interval, and
      `WM_ENDSESSION` returns well within three seconds.

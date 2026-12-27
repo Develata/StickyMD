@@ -96,8 +96,9 @@ All notable changes are recorded here.
   could leave the note without input, or say that saving failed.
 - With the caret in the area that Find or the opacity popup covers, it no longer shows through.
 - Windows: signing out, shutting down or restarting saves what was typed in the last moments; before, up to 0.65 seconds of
-  typing could be lost. StickyMD waits at most three seconds for it and never holds the shutdown back.
-- Opening the export dialog saves the note first.
+  typing could be lost. StickyMD waits about three seconds for it at most and never refuses the shutdown. With an
+  unanswered conflict or recovery choice nothing is saved.
+- Opening the export dialog starts a save of what was just typed; before, it was saved only after the dialog closed.
 - macOS: StickyMD starts also when the socket that a second start uses to bring it forward cannot be made.
 
 ## 0.3.0 - 2026-12-20
