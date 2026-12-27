@@ -16,6 +16,8 @@ All notable changes are recorded here.
 - Hiding the window also frees the drawn characters of the source view, and changing the theme no longer lays the Preview
   out again.
 - An export that fails while it copies an image leaves no temporary folder behind.
+- A save that follows a failed one no longer empties or removes `note.md.tmp` before the new text is on disk. When `note.md`
+  was missing, that file could be the only copy, and a full disk, a crash or a power cut at that moment lost it.
 - Windows: when Windows cannot describe one display, only that one is recognized by its temporary name; before, all
   displays were, and the note could move to the primary display.
 - A new note follows the system's light or dark theme; before, it started in Light. A theme already saved in `config.toml`

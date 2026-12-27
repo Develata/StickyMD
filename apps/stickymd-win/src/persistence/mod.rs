@@ -7,6 +7,7 @@ mod crash_record;
 #[cfg(test)]
 mod phase15_storage_conformance;
 mod storage;
+mod temporary;
 #[cfg(test)]
 mod wiring_tests;
 

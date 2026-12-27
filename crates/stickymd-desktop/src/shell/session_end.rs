@@ -14,8 +14,8 @@ impl<H: Host> DesktopShell<H> {
 
     /// Lets the host go once no save is running. After every receipt: a successful save of older
     /// text is followed by one of the newest, which counts as running. A failed one is not followed
-    /// by another: the next save starts by emptying the temporary file, which after some failures
-    /// holds the only copy left (plan 05).
+    /// by another: what a failed replacement left behind can be ambiguous, and writing again is the
+    /// user's call (plan 05, code 1177).
     pub(super) fn answer_session_end(&mut self) {
         if self.app.persistence().note_save_in_flight() {
             return;

@@ -65,6 +65,20 @@ impl DirectoryHandle {
         }
         self.remove_file(name)
     }
+
+    /// Puts `from` in the place of the program's own file at `to` in one step, also when an ACL
+    /// entry copied onto that by [`keep_metadata`] forbids to delete it. What is at `to` stays
+    /// whole until then; a link or a file with another name there is refused.
+    pub fn replace_own(&self, from: &str, to: &str) -> io::Result<()> {
+        let old = self.open_read(to)?;
+        if old.metadata()?.nlink() != 1 {
+            return Err(io::Error::other("the file has another name"));
+        }
+        // For its owner alone before the ACL goes, so that a failed replacement lets no one in.
+        old.set_permissions(Permissions::from_mode(0o600))?;
+        let _ = sys::clear_acl(old.as_raw_fd());
+        self.replace(from, to)
+    }
 }
 
 /// The permissions the new file may get without letting in anyone the old one kept out. Group and

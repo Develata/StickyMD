@@ -7,6 +7,7 @@ mod crash_record;
 mod storage;
 #[cfg(test)]
 mod storage_conformance;
+mod temporary;
 
 pub use adapter::{MacAssetStore, mac_io_ports};
 pub use crash_record::save_crash_record_in;
