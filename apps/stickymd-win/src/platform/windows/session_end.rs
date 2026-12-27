@@ -9,7 +9,7 @@
 //! plan_ref: docs/plan/09_windows_shell.md#session-end
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use stickymd_desktop::host::{DesktopEvent, EventSink, HostSignal};
@@ -35,6 +35,7 @@ const SLICE: Duration = Duration::from_millis(20);
 pub struct SessionEnd {
     asked: Arc<AtomicU64>,
     answered: Arc<AtomicU64>,
+    waiting: Arc<AtomicBool>,
 }
 
 impl SessionEnd {
@@ -44,7 +45,16 @@ impl SessionEnd {
 
     /// Asks the shell to save and returns when it has answered, or once `limit` has passed. A shell
     /// that is busy, such as behind an open dialog, cannot answer and costs the whole `limit`.
+    /// The message sent again meanwhile returns at once, so that the limits do not add up.
     pub fn wait_for_note(&self, sink: &EventSink, limit: Duration) {
+        if self.waiting.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        self.wait_for_answer(sink, limit);
+        self.waiting.store(false, Ordering::Relaxed);
+    }
+
+    fn wait_for_answer(&self, sink: &EventSink, limit: Duration) {
         let deadline = Instant::now() + limit;
         let request = self.asked.fetch_add(1, Ordering::Relaxed) + 1;
         sink.post(DesktopEvent::Host(HostSignal::SessionEnding(request)));

@@ -246,19 +246,26 @@ mod phase8_native_message_tests {
         unsafe { DestroyWindow(hwnd) }.unwrap();
     }
 
-    /// A shell that never answers holds the end up for the limit and no longer, and its late answer
-    /// is not taken for one to the next request.
+    /// A shell that never answers holds the end up for the limit and no longer. Its answer to that
+    /// request, coming during the next wait, does not end it, and a wait within a wait adds nothing.
     #[test]
     fn the_end_of_the_session_goes_on_without_an_answer() {
         let limit = Duration::from_millis(60);
         let session_end = SessionEnd::default();
-        let silent = EventSink::new(|_| {});
-        for late in [None, Some(1)] {
-            if let Some(request) = late {
-                session_end.answer(request);
+        let late = EventSink::new({
+            let session_end = session_end.clone();
+            move |event| {
+                if let DesktopEvent::Host(HostSignal::SessionEnding(request)) = event {
+                    session_end.answer(request - 1);
+                    let nested = Instant::now();
+                    session_end.wait_for_note(&EventSink::new(|_| {}), NOTE_WAIT);
+                    assert!(nested.elapsed() < NOTE_WAIT);
+                }
             }
+        });
+        for _ in 0..2 {
             let started = Instant::now();
-            session_end.wait_for_note(&silent, limit);
+            session_end.wait_for_note(&late, limit);
             assert!(started.elapsed() >= limit);
             assert!(started.elapsed() < limit + Duration::from_secs(1));
         }

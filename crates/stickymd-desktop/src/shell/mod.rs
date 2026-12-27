@@ -204,8 +204,8 @@ pub struct DesktopShell<H: Host> {
     tray_view: TrayView,
     /// The quit barriers finished: the callback that got here ends the event loop.
     exit_pending: bool,
-    /// The host waits for `Host::session_end_answered`.
-    session_end: Option<session_end::SessionEndRequest>,
+    /// The request whose `Host::session_end_answered` the host waits for.
+    session_end: Option<u64>,
     /// The startup ended early: the callbacks do nothing more and the exit code reports it.
     startup_failed: bool,
     shell_input_enabled: bool,

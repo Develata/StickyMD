@@ -436,11 +436,11 @@ This supplements the frozen rows above; their statuses are unchanged.
   was on disk in both runs. This simulates the end of a session and is no real sign-out. The raw data was not examined
   here.
 - Expected: `WM_ENDSESSION` returns once no save is running: the newest text is on disk, or its save failed or was
-  refused by an open choice. It returns after three seconds in any case.
+  refused by an open choice. A save that takes longer is waited for about three seconds.
 - Automated entries:
   - `cargo test -p stickymd-desktop --locked -- session_end_tests`: the last letters are on disk before the answer, also
-    behind a save already running, whether that one succeeds or fails; a note with nothing to save and an open conflict or
-    recovery choice answer at once; an export hands unsaved text to the worker. Status: `AUTOMATED PASS` (macOS,
+    behind a save already running; a failed save answers and is not followed by another write; a note with nothing to
+    save and an open conflict or recovery choice answer at once; an export hands unsaved text to the worker. Status: `AUTOMATED PASS` (macOS,
     2026-12-27). It runs the shared shell and a real worker, not Windows' messages.
   - Windows only: `cargo test -p stickymd-win --locked -- the_end_of_the_session`: the messages sent to a real hidden
     window, the time limit and late answers; and, in `tests/session_end_event_loop.rs`, a real winit event loop that gets

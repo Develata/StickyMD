@@ -63,32 +63,33 @@ fn a_save_already_running_hands_over_to_the_newest_text_before_the_answer() {
     assert_eq!(answers(&mut app), [1]);
 }
 
-/// The failure of a save that began earlier says nothing of the text typed since, which gets its
-/// own try. When that fails too, the host is let go.
+/// A failed save ends the wait and is not followed by another, whether it held the newest text or an
+/// older one: what the failure left on the disk stays as it is.
 #[test]
-fn a_failed_older_save_leaves_the_newest_text_its_own_try() {
-    for blocked_again in [false, true] {
+fn a_failed_save_lets_the_host_go_without_another_write() {
+    for older_succeeds in [false, true] {
         let (mut app, receipts) = receipt_fixture("start");
-        // A directory in the note's place refuses the write.
-        fs::create_dir(&app.paths.note_file).unwrap();
         type_letter(&mut app);
-        app.apply_focus_change(false);
-        let failed = next(&receipts);
-        if !blocked_again {
-            fs::remove_dir(&app.paths.note_file).unwrap();
+        if !older_succeeds {
+            // A directory in the note's place refuses the write.
+            fs::create_dir(&app.paths.note_file).unwrap();
         }
+        app.apply_focus_change(false);
+        let older = next(&receipts);
         type_letter(&mut app);
         app.handle_host_signal(HostSignal::SessionEnding(1));
-        app.handle_io_completion(failed);
-        assert!(answers(&mut app).is_empty());
-        let tried = next(&receipts);
-        assert_eq!(!blocked_again, app.paths.note_file.is_file());
-        app.handle_io_completion(tried);
-        assert_eq!(answers(&mut app), [1]);
-        assert_eq!(app.app.coordinator.view().dirty, blocked_again);
-        if !blocked_again {
-            assert!(on_disk(&app));
+        if older_succeeds {
+            fs::remove_file(&app.paths.note_file).unwrap();
+            fs::create_dir(&app.paths.note_file).unwrap();
+            app.handle_io_completion(older);
+            assert!(answers(&mut app).is_empty());
+            app.handle_io_completion(next(&receipts));
+        } else {
+            app.handle_io_completion(older);
         }
+        assert_eq!(answers(&mut app), [1]);
+        assert!(!app.app.persistence().note_save_in_flight());
+        assert!(app.app.coordinator.view().dirty);
     }
 }
 
