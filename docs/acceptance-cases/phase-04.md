@@ -39,8 +39,9 @@ This supplements the frozen rows above; their statuses are unchanged.
   power cut at that moment lost the note. Reproduced on macOS with 20 saves of 8 MiB while a second thread looked at the
   file: it was missing or incomplete in about 310,000 of 6.4 million looks, and in none of 6.9 million with the change.
   That test was a one-off and is not checked in. On Windows the defect was read from the code, not observed.
-- Expected: with a whole `note.md.tmp` left by an earlier save, it is whole after every step of the next one, also when
-  the step fails: the old text or the new one. A first save without a leftover may still leave an incomplete one.
+- Expected: a whole `note.md.tmp` left by an earlier save keeps its old text until the new text is flushed, also when a
+  step before that fails. Then it holds the whole new text until the publish takes it or the save ends without one. A
+  first save without a leftover may still leave an incomplete one.
 - Automated entries, one set per host:
   - `cargo test -p stickymd-mac --locked -- persistence::temporary`, and
     `a_refused_save_does_not_block_the_saves_after_it` for a leftover whose ACL forbids its deletion. Failures are

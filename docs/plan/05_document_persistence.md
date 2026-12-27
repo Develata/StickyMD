@@ -76,7 +76,7 @@ USER 批准（2026-11-10，[决定报告](../report/2026-11-09-macos-platform-de
 实现规则：
 
 - 保留的内容是权限位、ACL、全部扩展属性（访达标签在其中）、创建时间与所属组；持久化步骤不变，修改时间是这次保存的时刻。
-- `note.md` 存在时，新的 `note.md.tmp` 创建时即为 `0600`，并清掉目录下传的 ACL 项；写完正文后依次复制扩展属性、创建时间、组、ACL、权限位，再与正文一起做那一次 `F_FULLFSYNC`。目录下传的 ACL 项在写入正文之前清掉，不防其他账户抢在创建与清除之间打开这个空文件。
+- `note.md` 存在时，新的 `note.md.tmp` 创建时即为 `0600`，并清掉目录下传的 ACL 项；写完正文后依次复制扩展属性、创建时间、组、ACL、权限位，再与正文一起做那一次 `F_FULLFSYNC`（换掉残留的 temp 时，正文在改名之前已单独落盘一次）。目录下传的 ACL 项在写入正文之前清掉，不防其他账户抢在创建与清除之间打开这个空文件。
 - 复制失败不使保存失败，也不提示：失败只会让新文件更严。组或 ACL 没有复制成功时只保留所有者的权限位；扩展属性或创建时间丢失则照常保存。
 - 没有 `note.md` 可依时（首次创建、外部删除后的重建、移走 invalid canonical 后的恢复）用默认权限。
 - 不复制所有者与 BSD 文件标志（锁定、隐藏）。
@@ -432,7 +432,7 @@ config.toml.tmp → write/flush/FlushFileBuffers → atomic publish
 | 场景 | 行为 |
 | --- | --- |
 | 目录不可写 | 启动提示并退出，不 fallback |
-| 磁盘写/flush 失败 | 明确 SaveFailed，保持运行和内存文本；temp 可保留，之前残留的 temp 不变 |
+| 磁盘写/flush 失败 | 明确 SaveFailed，保持运行和内存文本；temp 可保留；之前残留的 temp 按 #leftover-temporary |
 | `ReplaceFileW` 失败 | 分类 1175/1176/1177 与现场；保留证据，禁止 blanket fallback |
 | guarded fingerprint mismatch | 不写 target，进入 conflict |
 | 崩溃残留 temp | 启动恢复提示，用户决定 |
