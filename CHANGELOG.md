@@ -15,6 +15,8 @@ Release notes (draft): [`docs/release-notes/0.4.0.md`](docs/release-notes/0.4.0.
   every save reset them.
 - macOS: with displays of different scales, the note comes back to the display it was on; before, it could open on
   another one.
+- macOS: with one display above another, a note brought back to the upper one no longer stays above all windows, and the
+  strip of a note docked at the top of the lower one is above the menu bar.
 - Hiding the window also frees the drawn characters of the source view, and changing the theme no longer lays the Preview
   out again.
 - An export that fails while it copies an image leaves no temporary folder behind.

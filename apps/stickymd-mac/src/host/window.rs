@@ -10,7 +10,7 @@ use stickymd_app::ports::{
 };
 use winit::window::Window;
 
-use super::monitor_source::work_area;
+use super::monitor_source::{DisplayArea, area_of};
 use super::{MacHost, failed};
 use crate::platform::macos::desktop_space::UNITS_PER_POINT;
 use crate::platform::macos::window::{
@@ -25,25 +25,28 @@ fn visibility_of(window: &Window) -> Visibility {
     }
 }
 
+/// Whether `frame` rises into the bar at the top of a display, where it has to be above the menu
+/// bar to be seen: a top-docked strip and the animation to and from it.
+///
+/// Such a frame keeps between the sides of its display's work area, and part of it is below the
+/// screen's upper edge. Every display is asked, not the one the window is on: the frame can be for
+/// another one, and most of a strip is outside its own.
+fn over_the_menu_bar(frame: PhysicalRect, displays: impl IntoIterator<Item = DisplayArea>) -> bool {
+    displays.into_iter().any(|DisplayArea { top, work }| {
+        frame.x >= work.x
+            && frame.right() <= work.right()
+            && frame.y < work.y
+            && frame.bottom() > i64::from(top)
+    })
+}
+
 impl MacHost {
     fn existing_window(&self) -> Result<&Arc<Window>, FailureKind> {
         self.window.as_ref().ok_or(FailureKind::Unavailable)
     }
 
-    /// Whether the frame rises into the bar at the top of its display, where it has to be above
-    /// the menu bar to be seen: a top-docked strip and the animation toward it.
-    fn over_the_menu_bar(&self, window: &Window, frame: PhysicalRect) -> bool {
-        let Some(monitor) = window
-            .current_monitor()
-            .or_else(|| window.primary_monitor())
-        else {
-            return false;
-        };
-        frame.y < work_area(&monitor).y
-    }
-
-    fn apply_level(&self, window: &Window, frame: PhysicalRect) {
-        let wanted = if self.over_the_menu_bar(window, frame) {
+    fn apply_level(&self, window: &Window) {
+        let wanted = if self.over_menu_bar {
             ABOVE_MENU_BAR_LEVEL
         } else if self.wants_topmost {
             FLOATING_LEVEL
@@ -90,12 +93,9 @@ impl WindowHost for MacHost {
         let Some(window) = self.window.clone() else {
             return Ok(TopmostFact { topmost: None });
         };
-        let Some(frame) = native_frame(&window) else {
-            return Err(failed("the window has no position"));
-        };
-        self.apply_level(&window, frame);
+        self.apply_level(&window);
         // Over the menu bar the level says nothing about the choice, which still stands.
-        let topmost = if self.over_the_menu_bar(&window, frame) {
+        let topmost = if self.over_menu_bar {
             on
         } else {
             level(&window).is_some_and(|level| level != NORMAL_LEVEL)
@@ -116,7 +116,9 @@ impl WindowHost for MacHost {
 
     fn apply_frame(&mut self, target: PhysicalRect) -> Result<(), FailureKind> {
         if let Some(window) = self.window.clone() {
-            self.apply_level(&window, target);
+            self.over_menu_bar =
+                over_the_menu_bar(target, window.available_monitors().map(|m| area_of(&m)));
+            self.apply_level(&window);
             if !set_frame(&window, target) {
                 return Err(FailureKind::Unavailable);
             }
@@ -134,5 +136,77 @@ impl WindowHost for MacHost {
 
     fn restore_ordinary_entry(&mut self) {
         use_regular_activation_policy();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use stickymd_app::flow::window::geometry::{
+        MonitorGeometry, MonitorIdentity, WindowPlacement, collapsed_frame, expanded_frame,
+    };
+    use stickymd_app::flow::window::state::DockEdge;
+
+    use super::*;
+
+    const MENU_BAR: i32 = 66;
+
+    /// A display of 3000 x 2000 with a menu bar.
+    fn display(x: i32, y: i32) -> DisplayArea {
+        DisplayArea {
+            top: y,
+            work: PhysicalRect::new(x, y + MENU_BAR, 3000, 2000 - MENU_BAR as u32),
+        }
+    }
+
+    /// The frames of a window on `area`, out and folded, docked to `edge`.
+    fn frames(area: DisplayArea, edge: Option<DockEdge>) -> (PhysicalRect, PhysicalRect) {
+        let monitor = MonitorGeometry::new(MonitorIdentity::new("d"), area.work, 2.0, true)
+            .with_top_sensor_edge(area.top);
+        let placement = WindowPlacement::new(500.0, 600.0, None, 0.5, 0.5, 0.0);
+        let out = expanded_frame(&placement, edge, &monitor);
+        (
+            out,
+            edge.map_or(out, |edge| collapsed_frame(out, edge, &monitor)),
+        )
+    }
+
+    /// Plan 09, macOS "Top 收起": above the menu bar while folded at the top edge and on the way,
+    /// and nowhere else, on every display of every arrangement. The display the window comes from
+    /// does not matter: a window sent to the display above used to stay above everything.
+    #[test]
+    fn only_a_top_strip_rises_over_the_menu_bar_of_any_display() {
+        let main = display(0, 0);
+        for other in [
+            display(0, -2000),
+            display(0, 2000),
+            display(3000, -700),
+            display(3000, 900),
+            display(-3000, 900),
+        ] {
+            let displays = [main, other];
+            for area in displays {
+                for edge in [None, Some(DockEdge::Left), Some(DockEdge::Right)] {
+                    let (out, folded) = frames(area, edge);
+                    for frame in [out, folded] {
+                        assert!(
+                            !over_the_menu_bar(frame, displays),
+                            "{edge:?} {frame:?} {displays:?}"
+                        );
+                    }
+                }
+                let (out, folded) = frames(area, Some(DockEdge::Top));
+                assert!(!over_the_menu_bar(out, displays), "{out:?} {displays:?}");
+                for y in [out.y - 1, (out.y + folded.y) / 2, folded.y] {
+                    let frame = PhysicalRect { y, ..out };
+                    assert!(over_the_menu_bar(frame, displays), "{frame:?} {displays:?}");
+                }
+            }
+        }
+    }
+
+    /// While every display sleeps none is listed.
+    #[test]
+    fn without_displays_nothing_is_over_the_menu_bar() {
+        assert!(!over_the_menu_bar(PhysicalRect::new(0, -10, 100, 100), []));
     }
 }
