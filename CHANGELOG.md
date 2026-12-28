@@ -51,6 +51,10 @@ All notable changes are recorded here.
   at that moment could be lost. The `$` button waits, like the keyboard, until a recovery choice is made.
 - Double-click selects a word and triple-click a line, and dragging on extends by the same unit. Ctrl+Left/Right moves by
   words and Ctrl+Backspace/Delete deletes them (Option on macOS). PageUp and PageDown work in the source view.
+- A selection dragged past the edge of a pane or of the window follows the pointer, and the pane scrolls by itself.
+- Preview wraps a paragraph that holds formulas or images at the width of the window; its text could run past the right side.
+- Clicking elsewhere, switching to another window or changing the view while an input method is composing keeps the text shown;
+  before, it was lost.
 - Enter in a list item starts the next one, and in an empty item ends the list.
 - Preview scrolls from the keyboard: arrows, PageUp/PageDown, Space, Home and End.
 - Switching between the source and Preview keeps the reading position, and in Split, with scroll sync on, Preview follows the
