@@ -49,8 +49,25 @@ fn bounds_in_points(monitor: &MonitorHandle) -> (LogicalPosition<f64>, LogicalSi
     )
 }
 
+/// A display as a docked window meets it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct DisplayArea {
+    /// The whole screen; its upper edge is under the menu bar.
+    pub screen: PhysicalRect,
+    /// What the menu bar and the Dock leave.
+    pub work: PhysicalRect,
+}
+
+pub(super) fn area_of(monitor: &MonitorHandle) -> DisplayArea {
+    let (position, size) = bounds_in_points(monitor);
+    DisplayArea {
+        screen: desktop_space::from_points(position.x, position.y, size.width, size.height),
+        work: work_area(monitor),
+    }
+}
+
 /// What the menu bar and the Dock leave of the display.
-pub(super) fn work_area(monitor: &MonitorHandle) -> PhysicalRect {
+fn work_area(monitor: &MonitorHandle) -> PhysicalRect {
     let (position, size) = bounds_in_points(monitor);
     let insets = display_insets(monitor).unwrap_or(DisplayInsets {
         left: 0.0,
@@ -67,14 +84,13 @@ pub(super) fn work_area(monitor: &MonitorHandle) -> PhysicalRect {
 }
 
 fn geometry_of(monitor: &MonitorHandle, primary: bool) -> MonitorGeometry {
-    let (position, size) = bounds_in_points(monitor);
-    let whole = desktop_space::from_points(position.x, position.y, size.width, size.height);
+    let area = area_of(monitor);
     // The pointer stops at the screen's edge, not under the menu bar (plan 09).
     MonitorGeometry::new(
         identity_of(monitor),
-        work_area(monitor),
+        area.work,
         f64::from(UNITS_PER_POINT),
         primary,
     )
-    .with_top_sensor_edge(whole.y)
+    .with_top_sensor_edge(area.screen.y)
 }

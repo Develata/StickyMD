@@ -152,8 +152,8 @@
   `tools/stickymd-smoke/src/release`（`platform_inputs` 指纹与沿用、`attachments` 附件集合、`macos/` 晋升与 resolver）与
   `tools/stickymd-package`（2026-11-21 起：`platform`、`notices` 按平台、`macos/` 打包、清单与 SBOM）、`qualification/reuse.rs`（Windows 候选接受可沿用的构建来源）、
   `.github/workflows/release-macos.yml`、`promote-release.yml`、`.github/actions/verify-release-candidates`。
-  两个 workflow 已在 `v0.3.0` 上真实运行，macOS 就绪核对（M5）为 `ready=true`，见[候选与发布记录](report/2026-11-26-v0.3.0-candidate-preparation.md)；
-  矩阵中 P18-P04、P08、P09 等行的状态尚未随之更新。
+  两个 workflow 已在 `v0.3.0` 上真实运行，macOS 就绪核对（M5）为 `ready=true`，见[候选与发布记录](report/2026-11-26-v0.3.0-candidate-preparation.md)。
+  P18-P04、P07、P09 的状态已随之更新；P18-P08 因 `release-macos.yml` 此后改过，仍为 `NOT TESTED`。
 - **依据：** [分发报告（修订版）](report/2026-11-19-macos-public-distribution-decision-r2.md)、[安装版报告（修订版）](report/2026-11-19-macos-installed-note-location-r2.md)。
 
 2026-11-14 Phase 17 设计；2026-11-16 起在分支 `feat/phase-17-copy-notices` 实现（随 `v0.3.0` 于 2026-12-20 发布）：

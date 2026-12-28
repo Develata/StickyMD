@@ -55,6 +55,8 @@ pub struct MacHost {
     pointer_band: PointerBandWatch,
     /// What the user chose, apart from the level a window over the menu bar has to take.
     wants_topmost: bool,
+    /// The frame the shell last asked for has to be above the menu bar to be seen.
+    over_menu_bar: bool,
     /// The opt-in view diagnostic (`10` macOS gates); off unless its variable names a file.
     view_report: crate::platform::macos::view_report::ViewReport,
 }
@@ -82,6 +84,7 @@ impl MacHost {
             presenter: Default::default(),
             pointer_band: PointerBandWatch::default(),
             wants_topmost: false,
+            over_menu_bar: false,
             view_report: crate::platform::macos::view_report::ViewReport::from_environment(),
         }
     }

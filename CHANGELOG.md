@@ -2,7 +2,9 @@
 
 All notable changes are recorded here.
 
-## Unreleased
+## 0.4.0 - unreleased
+
+Release notes (draft): [`docs/release-notes/0.4.0.md`](docs/release-notes/0.4.0.md).
 
 - A note holding a rare paragraph separator (U+2029, U+0085, a lone carriage return or U+001C to U+001E) no longer
   crashes the editor or puts clicks on the wrong line. The source view shows such a character as a space; the note and
@@ -13,6 +15,8 @@ All notable changes are recorded here.
   every save reset them.
 - macOS: with displays of different scales, the note comes back to the display it was on; before, it could open on
   another one.
+- macOS: with one display above another, a note brought back to the upper one no longer stays above all windows, and the
+  strip of a note docked at the top of the lower one is above the menu bar.
 - Hiding the window also frees the drawn characters of the source view, and changing the theme no longer lays the Preview
   out again.
 - An export that fails while it copies an image leaves no temporary folder behind.
@@ -51,6 +55,10 @@ All notable changes are recorded here.
   at that moment could be lost. The `$` button waits, like the keyboard, until a recovery choice is made.
 - Double-click selects a word and triple-click a line, and dragging on extends by the same unit. Ctrl+Left/Right moves by
   words and Ctrl+Backspace/Delete deletes them (Option on macOS). PageUp and PageDown work in the source view.
+- A selection dragged past the edge of a pane or of the window follows the pointer, and the pane scrolls by itself.
+- Preview wraps a paragraph that holds formulas or images at the width of the window; its text could run past the right side.
+- Clicking elsewhere, switching to another window or changing the view while an input method is composing keeps the text shown;
+  before, it was lost.
 - Enter in a list item starts the next one, and in an empty item ends the list.
 - Preview scrolls from the keyboard: arrows, PageUp/PageDown, Space, Home and End.
 - Switching between the source and Preview keeps the reading position, and in Split, with scroll sync on, Preview follows the
