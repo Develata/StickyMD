@@ -71,6 +71,10 @@ windows = { version = "0.62.0", default-features = false, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+# The dependencies of a dev or test build only: it makes the tests faster and does not change a release.
+[profile.dev.package."*"]
+opt-level = 2
+
 [profile.release]
 opt-level = 3
 lto = "fat"
