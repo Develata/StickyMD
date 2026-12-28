@@ -93,3 +93,15 @@
 | P16-V05 | 共享层 `crates/stickymd-desktop/src/shell/render.rs`、`crates/stickymd-desktop/src/frame/surface.rs` 改动后的 Windows 桌面回归 | Manual | 只能在 Windows 机器上运行（同 P16-W15 的做法），收据记在 Windows 回归报告里，不用 `mac-ledger receipt`。`f8f56a3` 的 release（100% DPI）在 Windows 11 25H2 上：工作区测试与 Phase 00/05–08/11-B/14/15 smoke 通过；本地桌面 preflight G4-01、G4-02、G4-03、G4-04、G3-02、G5-01、G5-02 通过；G5-03 的 16 张截图与 `v0.1.3` 比对，不透明帧去掉窗口边与标题栏后逐像素相同（只差一处光标闪烁相位）。G5-03 的间歇 alpha 读取错误与 G5-04 的截图不稳定在 `v0.1.3` 上同样出现，不是回归。USER 2026-11-16 在本机用同一 exe 的副本与渲染压力笔记，在三种视图中打字、滚动、拖动缩放、切换视图，目视无撕裂、闪烁、残影（“No issues”）。高 DPI 未测（receipt: [Windows 回归 P16-V05](../report/2026-11-16-windows-p16-v05-regression.md)） | MANUAL PASS |
 
 多屏与混合 DPI 按 USER 决定跳过，保持 `NOT TESTED`。
+
+## 2026-12-28 多块显示器时的窗口层级
+
+补充上面的行，它们的状态不变。
+
+- 合同：[`09` macOS 实现映射](../plan/09_windows_shell.md#macos-adapter-mapping)“Top 收起”：只有收在屏幕顶边的窗口与往返的动画在菜单栏之上。
+- 缺陷（读代码得出，没有在两块显示器上观察）：层级按窗口当时所在的显示器判断，而不是目标位置。两块显示器上下排列时，一次放到上面那块的窗口会停在菜单栏之上，
+  没有置顶也盖住所有窗口，直到下一次移动；收在下面那块顶边的感应条则落在菜单栏之下。
+- 期望：层级由目标位置与全部显示器决定；手动拖动窗口不改变它，切换置顶时沿用最近一次放置的结论。
+- 自动化：`cargo test -p stickymd-mac --locked -- host::window`，五种双屏排列，各含不贴边与三条边的展开、收起和动画途中的位置。
+  状态：`AUTOMATED PASS`（macOS，2026-12-28）。
+- 未覆盖：两块真实显示器上的观察，`NOT TESTED`。
