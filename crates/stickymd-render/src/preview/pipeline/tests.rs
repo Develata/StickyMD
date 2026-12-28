@@ -113,11 +113,13 @@ fn phase11_identical_relayout_only_repaints_but_image_source_change_rebuilds() {
             300,
             1.0,
             0.0,
-            PreviewSelection::default(),
+            // Another selection is no other layout (plan 06, "Preview 文本选择").
+            PreviewSelection::caret(1),
             PreviewTheme::Light,
         )
         .unwrap();
     assert_eq!(pipeline.counters().layouts, initial.layouts);
+    assert_eq!(pipeline.counters().parses, initial.parses);
     assert_eq!(pipeline.counters().paints, initial.paints + 1);
 
     pipeline

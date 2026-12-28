@@ -369,3 +369,13 @@ preview-scheduling contracts. Historical manual and candidate statuses are uncha
   control. Parsing, font setup, paint and teardown are outside the measured layout interval.
   Local timing/fingerprint comparisons are diagnostics, not portable pixel goldens or GUI
   performance acceptance.
+
+## 2026-12-29 a Preview selection repaint lays nothing out
+
+- Contract: [plan 06](../plan/06_markdown_math_rendering.md), "Preview 文本选择" (USER 2026-12-29). A changed selection may
+  project the visible clusters and build the hit rows again from the layout in place; the code already did.
+- Preconditions: a built Preview.
+- Action: ask for the same viewport with another selection.
+- Expected: one more paint, and no parse and no layout.
+- Automated entry: `crates/stickymd-render/src/preview/pipeline/tests.rs:88`
+  `phase11_identical_relayout_only_repaints_but_image_source_change_rebuilds`. Status: `AUTOMATED PASS` (macOS, 2026-12-29).

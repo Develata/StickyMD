@@ -709,6 +709,56 @@ mod tests {
         assert_eq!(&*coordinator.snapshot().text, "a\nb\nc");
     }
 
+    /// Plan 05 #text-encoding-newlines: a lone CR of the file is content that no edit elsewhere
+    /// changes; the text an edit puts in gets LFs.
+    #[test]
+    fn a_lone_cr_of_the_note_stays_while_inserted_text_gets_line_feeds() {
+        let note = "a\rb x x";
+        let mut coordinator = EditorCoordinator::new(
+            DocumentState::loaded(note, stickymd_core::LineEnding::Lf, None),
+            MockClipboard::default(),
+        );
+        let end = Selection::caret(note.len());
+        coordinator
+            .commit_prepared_paste(coordinator.view().generation, end, "\rp\r\n".into(), 1)
+            .unwrap();
+        assert_eq!(coordinator.view().text, "a\rb x x\np\n");
+        coordinator
+            .dispatch(AppIntent::ReplaceAllLiteral {
+                expected_generation: coordinator.view().generation,
+                selection: Selection::caret(0),
+                query: "x".into(),
+                replacement: "\r".into(),
+                options: crate::instruction::LiteralSearchOptions::default(),
+                timestamp_ms: 2,
+            })
+            .unwrap();
+        assert_eq!(coordinator.view().text, "a\rb \n \n\np\n");
+        coordinator
+            .dispatch(AppIntent::ShiftLines {
+                expected_generation: coordinator.view().generation,
+                selection: Selection::caret(0),
+                shift: LineShift::Indent,
+                timestamp_ms: 3,
+            })
+            .unwrap();
+        assert_eq!(coordinator.view().text, "    a\rb \n \n\np\n");
+
+        // Typed over, the CR is gone; undo gives back the CR and not a line feed.
+        coordinator
+            .dispatch(AppIntent::Edit {
+                expected_generation: coordinator.view().generation,
+                selection: Selection::new(5, 6),
+                inserted: "-".into(),
+                kind: EditKind::Typing,
+                timestamp_ms: 4,
+            })
+            .unwrap();
+        assert_eq!(coordinator.view().text, "    a-b \n \n\np\n");
+        coordinator.dispatch(AppIntent::Undo).unwrap();
+        assert_eq!(coordinator.view().text, "    a\rb \n \n\np\n");
+    }
+
     #[test]
     fn copy_reads_canonical_selection() {
         let mut coordinator = EditorCoordinator::empty(MockClipboard::default());
