@@ -2,7 +2,9 @@
 
 All notable changes are recorded here.
 
-## Unreleased
+## 0.4.0 - unreleased
+
+Release notes (draft): [`docs/release-notes/0.4.0.md`](docs/release-notes/0.4.0.md).
 
 - A note holding a rare paragraph separator (U+2029, U+0085, a lone carriage return or U+001C to U+001E) no longer
   crashes the editor or puts clicks on the wrong line. The source view shows such a character as a space; the note and

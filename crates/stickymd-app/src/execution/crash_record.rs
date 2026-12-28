@@ -10,7 +10,7 @@ pub const CRASH_LOG_TEMPORARY_NAME: &str = "crash.log.tmp";
 
 /// The product version. A build may not read it from the environment (plan 11, the product
 /// boundary); a test compares it with Cargo's.
-const VERSION: &str = "0.3.0";
+const VERSION: &str = "0.4.0";
 
 /// A panic can carry the whole value it failed on, the note's text among them.
 const MAX_MESSAGE_CHARS: usize = 1000;
