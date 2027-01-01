@@ -50,3 +50,16 @@ This supplements the frozen rows above; their statuses are unchanged.
   - `cargo test -p stickymd-win --locked -- persistence::temporary`: five tests. Status: `AUTOMATED PASS` (Windows, CI
     run `52159134339` on `722b36c`, 2026-12-28).
 - Not covered: a real power cut, and the live `ReplaceFileW` states of P04-M05 above.
+
+## 2026-12-29 carriage returns: kept from the file, turned into line feeds on input
+
+- Contract: [plan 05](../plan/05_document_persistence.md#text-encoding-newlines), the two rows on `\r` (USER 2026-12-29).
+  The behaviour is not new; the row on input was missing.
+- Preconditions: a note with a lone `\r`.
+- Action: paste text with a lone `\r` and a `\r\n`; replace all matches by a `\r`; indent the line of the lone `\r`; type
+  over it and undo.
+- Expected: what was pasted or replaced in holds `\n` only. The note's own `\r` stays, and the undo brings it back.
+- Automated entries: `crates/stickymd-app/src/flow/editor.rs:715`
+  `a_lone_cr_of_the_note_stays_while_inserted_text_gets_line_feeds`; loading and saving are covered by
+  `flow::note_io::tests::a_lone_cr_before_crlf_survives_every_way_a_file_enters_the_document` and `stickymd-core`'s
+  `line_ending`. Status: `AUTOMATED PASS` (macOS, 2026-12-29).

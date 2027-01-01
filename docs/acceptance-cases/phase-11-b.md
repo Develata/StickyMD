@@ -144,7 +144,7 @@ is verified by [P00-A11](phase-00.md); this does not change this phase's manual 
   `phase11b_math_button_joins_equals_before_recognizing_latex_formulas`（含两次点击）、
   `phase11b_math_button_maps_scope_through_equals_then_delimiters`、
   `phase11b_math_button_refuses_a_result_it_would_change_again`、
-  `crates/stickymd-app/src/flow/editor.rs:1216` `phase11b_math_button_leaves_reference_definition_titles`。Release-only 的
+  `crates/stickymd-app/src/flow/editor.rs:1266` `phase11b_math_button_leaves_reference_definition_titles`。Release-only 的
   `math_action` 的 `phase11b_performance_math_action_one_mib`（1 MiB、1000 个需两步的公式，
   每个单元另含公式外的裸 `=` 行与一个段首有引用定义的段落；计时为 Flow 调用的同一函数：
   一次处理加提交前的再次处理，不含提交；不计时运行 3 轮后计时 100 轮，每轮先解析同一文档一次：

@@ -263,8 +263,11 @@ row y / height（由所在 visible row 持有）
 生命周期与缓存：
 
 - geometry cache key 至少包含 `generation + viewport width/height + scroll + block horizontal offsets + content scale`；影响
-  shaping 的主题/字体 token 也必须使其失效。selection、hover、clipboard copy 不得触发 relayout
-  或重建 cluster map。
+  shaping 的主题/字体 token 也必须使其失效。selection、hover、clipboard copy 不得触发 relayout，
+  hover 与 clipboard copy 也不得重建 cluster map。
+- 选区变化（含拖选）重绘窗格时，可以从已有 layout 重新投影可见内容的 cluster 几何并重建命中表（USER 批准 2026-12-29）。
+  这一步在后台 worker 上进行，只涉及可见内容，不重新解析、shaping 或排版。2026-12-26 实测，沿用命中表几乎不省时间
+  （重绘的中位耗时 1.49 ms，重建为 1.51 ms），所以不为此另设缓存。
 - 构建新 Preview frame 时只投影与 viewport 相交的行和少量既有 overscan；滚动离开后旧 frame
   geometry 可直接释放。不得为整篇长文永久保存每个 glyph/cluster rectangle。
 - stale generation 或不匹配 viewport key 的 frame 必须丢弃。任何非法 UTF-8 boundary、倒序范围

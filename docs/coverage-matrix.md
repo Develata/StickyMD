@@ -1,5 +1,12 @@
 # coverage-matrix.md - 契约覆盖矩阵
 
+2026-12-29 两条合同规则写明现有行为（USER 批准 2026-12-29；产品代码不变）：
+
+- **Plan：** `05` `text-encoding-newlines`（写入正文的 `\r` 转成换行，文件中原有的保留）；`06` “Preview 文本选择”（选区变化可以重建命中表，不得重排）。
+- **功能投影：** 功能文档“自动保存”节的回车符一条；`06` 的规则用户不可见，没有投影。
+- **验收：** [Phase 04](acceptance-cases/phase-04.md) 与 [Phase 05](acceptance-cases/phase-05.md) 末节，均为 Automated。
+- **代码：** `crates/stickymd-app/src/flow/editor.rs` 的 `normalize_runtime_newlines`；`crates/stickymd-render/src/preview/paint.rs` 的 `paint_document`。
+
 2026-12-25 组字替换的范围（USER 同意修复；在分支 `fix/composition-range`）：
 
 - **Plan：** `07` `ime-semantics`（全选与拖选 USER 批准 2026-12-25）、`composition-kept`（应用取消组字时通知输入法、冻结期间的组字一律放弃，USER 批准 2026-12-25）；`09` `drag-selection-autoscroll`。
