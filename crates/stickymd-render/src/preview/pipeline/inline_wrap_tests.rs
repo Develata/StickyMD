@@ -525,19 +525,27 @@ fn a_tab_after_a_formula_reaches_the_next_tab_stop() {
 }
 
 /// A formula and its closing punctuation wider together than the line: like a plain paragraph's
-/// overlong word, cosmic-text breaks them by glyph rather than overflow.
+/// overlong word, cosmic-text breaks them by glyph rather than overflow. The space that ends the
+/// first line may hang past the edge, as in plain text: at the narrower width it does with any
+/// font, at the wider one only with a font whose space is wide.
 #[test]
 fn a_formula_and_punctuation_wider_than_the_line_break_by_glyph() {
-    let (pipeline, _) = frame("一 $x$。", 70);
-    let rows = rows(&pipeline, 0);
-    let row_of = |text: &str| {
-        rows.iter()
-            .position(|row| row.iter().any(|item| item.text == text))
-            .unwrap_or_else(|| panic!("{text:?} is laid out: {rows:#?}"))
-    };
-    assert_ne!(row_of("$x$"), row_of("。"), "{rows:#?}");
-    for item in rows.iter().flatten() {
-        assert!(item.rect.right() <= 70.0 - PADDING + 0.5, "{rows:#?}");
+    for width in [66, 70] {
+        let (pipeline, _) = frame("一 $x$。", width);
+        let rows = rows(&pipeline, 0);
+        let row_of = |text: &str| {
+            rows.iter()
+                .position(|row| row.iter().any(|item| item.text == text))
+                .unwrap_or_else(|| panic!("{text:?} is laid out at {width}: {rows:#?}"))
+        };
+        assert_ne!(row_of("$x$"), row_of("。"), "{width}: {rows:#?}");
+        let items = rows.iter().flatten();
+        for item in items.filter(|item| !item.text.trim().is_empty()) {
+            assert!(
+                item.rect.right() <= width as f32 - PADDING + 0.5,
+                "{width}: {rows:#?}"
+            );
+        }
     }
 }
 
