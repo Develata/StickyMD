@@ -533,34 +533,7 @@ fn runtime_states_accept_real_ime(
 
     crate::window_control::move_to_primary_floating(window)?;
     wait_for_config(program, "dock_edge = \"none\"")?;
-    begin_preedit(program, window, BASELINE, "nihao", ime)
-        .map_err(|error| format!("pre-refocus composition: {error}"))?;
-    crate::window_control::focus_shell_desktop(window)?;
-    // GetForegroundWindow proves the native focus owner changed, but winit's
-    // target event loop has no cross-process acknowledgement for reducing the
-    // paired Focused(false) and set_ime_allowed(false) transition. Keep one
-    // bounded dispatch interval before requesting focus back; this fixture is
-    // floating, so the 700 ms dock-collapse contract cannot race this wait.
-    thread::sleep(Duration::from_millis(100));
-    crate::window_control::request_window_foreground(window)
-        .map_err(|error| format!("post-composition native refocus: {error}"))?;
-    crate::window_control::focus_source_editor(window)
-        .map_err(|error| format!("post-composition refocus: {error}"))?;
-    // A preedit committed by the focus change shows as an unsaved edit and, after the
-    // autosave debounce, on disk; check both before the next composition can mask it.
-    thread::sleep(AUTOSAVE_OBSERVATION);
-    if title_is_dirty(&crate::window_control::title(window)?) {
-        return Err(format!(
-            "{} focus loss committed the active preedit into the document",
-            ime.profile.name()
-        ));
-    }
-    assert_note(
-        program,
-        BASELINE,
-        "focus loss committed or discarded the active preedit into canonical text",
-    )?;
-    ime.record("ime-focus-loss-keeps-text", &[]);
+    focus_loss_keeps_the_composition(program, window, BASELINE, ime)?;
     crate::window_control::press_document_end(window)?;
     begin_preedit(program, window, BASELINE, "zaijian", ime)
         .map_err(|error| format!("refocus preedit: {error}"))?;
@@ -571,6 +544,56 @@ fn runtime_states_accept_real_ime(
     crate::window_control::press_undo(window)?;
     wait_note(program, |text| text == BASELINE)?;
     ime.record("ime-refocus-commit-undo", &[]);
+    Ok(())
+}
+
+/// Losing the focus writes the displayed composition into the note, once and as one undo
+/// entry (`docs/plan/07_editor_and_ime.md#composition-kept`). Leaves `baseline` in the note
+/// and the Source editor focused.
+fn focus_loss_keeps_the_composition(
+    program: &Path,
+    window: WindowHandle,
+    baseline: &str,
+    ime: &mut RealImeSession<'_>,
+) -> Result<(), String> {
+    const ROMANIZATION: &str = "nihao";
+    let name = ime.profile.name();
+    begin_preedit(program, window, baseline, ROMANIZATION, ime)
+        .map_err(|error| format!("pre-refocus composition: {error}"))?;
+    crate::window_control::focus_shell_desktop(window)?;
+    // The write and its save both follow from the focus loss, so wait for them before asking
+    // for the focus back: a text that arrives only then would be a late commit.
+    let kept = wait_note(program, |text| {
+        text.strip_prefix(baseline)
+            .is_some_and(|written| is_displayed_composition(written, ROMANIZATION))
+    })
+    .map_err(|error| {
+        format!(
+            "{name} focus loss did not keep the composition: observed={:?}; {error}",
+            read_note(program)
+        )
+    })?;
+    crate::window_control::request_window_foreground(window)
+        .map_err(|error| format!("post-composition native refocus: {error}"))?;
+    crate::window_control::focus_source_editor(window)
+        .map_err(|error| format!("post-composition refocus: {error}"))?;
+    // A late commit shows as an unsaved edit and, after the autosave debounce, on disk; check
+    // both before the next edit can mask it.
+    thread::sleep(AUTOSAVE_OBSERVATION);
+    if title_is_dirty(&crate::window_control::title(window)?) {
+        return Err(format!(
+            "{name} changed the note again after the focus loss"
+        ));
+    }
+    assert_note(
+        program,
+        &kept,
+        "the composition kept at the focus loss changed afterwards",
+    )?;
+    crate::window_control::press_undo(window)?;
+    wait_note(program, |text| text == baseline)
+        .map_err(|error| format!("one Undo did not remove the kept composition: {error}"))?;
+    ime.record("ime-focus-loss-keeps-text", &[]);
     Ok(())
 }
 
@@ -754,6 +777,22 @@ fn valid_cjk_commit(text: &str) -> bool {
         && !text.bytes().any(|byte| byte.is_ascii_alphabetic())
 }
 
+/// Whether `written` is the composition of `romanization` as an input method displays it: its
+/// letters, once and in order, with at most one separator between two of them.
+fn is_displayed_composition(written: &str, romanization: &str) -> bool {
+    let mut rest = written;
+    for (index, letter) in romanization.chars().enumerate() {
+        if index > 0 {
+            rest = rest.strip_prefix(['\'', '\u{2019}', ' ']).unwrap_or(rest);
+        }
+        match rest.strip_prefix(letter) {
+            Some(after) => rest = after,
+            None => return false,
+        }
+    }
+    rest.is_empty()
+}
+
 fn is_cjk(character: char) -> bool {
     matches!(character, '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}')
 }
@@ -762,7 +801,8 @@ fn is_cjk(character: char) -> bool {
 mod tests {
     use super::{
         ImeProfile, OrdinaryInputRecovery, RecoveryAction, canonical_line_endings,
-        combine_profile_results, replacement_fragment, title_is_dirty, valid_cjk_commit,
+        combine_profile_results, is_displayed_composition, replacement_fragment, title_is_dirty,
+        valid_cjk_commit,
     };
 
     #[test]
@@ -796,6 +836,28 @@ mod tests {
         assert!(!valid_cjk_commit(""));
         assert!(!valid_cjk_commit("shuxue"));
         assert!(!valid_cjk_commit("数学a"));
+    }
+
+    #[test]
+    fn a_kept_composition_is_its_letters_once_with_separators_between_them() {
+        for kept in ["ni'hao", "ni hao", "ni\u{2019}hao", "nihao"] {
+            assert!(is_displayed_composition(kept, "nihao"), "{kept:?}");
+        }
+        for rejected in [
+            "",
+            "ni",
+            "ni'ha",
+            "'nihao",
+            "nihao'",
+            "ni''hao",
+            "ni'haoni'hao",
+            "ni\nhao",
+            "hao'ni",
+            "你好",
+            "ni'hao你好",
+        ] {
+            assert!(!is_displayed_composition(rejected, "nihao"), "{rejected:?}");
+        }
     }
 
     #[test]
